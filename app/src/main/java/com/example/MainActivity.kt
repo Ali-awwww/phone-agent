@@ -35,7 +35,10 @@ class MainActivity : ComponentActivity() {
             )
         )
         val appContainer = AppContainer(applicationContext)
-
+        // فحص عند بدء التشغيل البارد لكشف ما إذا كانت خدمة إمكانية الوصول متوقفة بعد التحديث
+        if (!com.example.permissions.PermissionHelper.isAccessibilityEnabled(this)) {
+            android.util.Log.w("MainActivity", "خدمة إمكانية الوصول متوقفة عند الإطلاق البارد — سيتم عرض رابط التفعيل المباشر بنقرة واحدة")
+        }
         setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 PhoneAgentTheme {
