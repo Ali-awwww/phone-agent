@@ -83,7 +83,7 @@ class Phase9AccessibilityUpdateChatTest {
               }
             ]
         """.trimIndent()
-
+        
         val parsed = appUpdateManager.parseShowcaseResponse(sampleJson)
         assertNotNull(parsed)
         assertEquals("v1.0.13", parsed?.latestVersion)
@@ -104,7 +104,7 @@ class Phase9AccessibilityUpdateChatTest {
               }
             ]
         """.trimIndent()
-
+        
         val parsed = appUpdateManager.parseShowcaseResponse(sampleJson)
         assertNull(parsed)
     }
@@ -120,7 +120,7 @@ class Phase9AccessibilityUpdateChatTest {
             للتثبيت: حمل app-release.apk
             - SHA-256: 123456
         """.trimIndent()
-
+        
         val line = appUpdateManager.extractFirstChangelogLine(body)
         assertTrue(line.contains("أداة فحص وإدارة الملفات"))
         assertFalse(line.startsWith("-"))
@@ -138,25 +138,37 @@ class Phase9AccessibilityUpdateChatTest {
 
     @Test
     fun testAccessibilityOneClickSettingsDirectIntent() {
-        // Test that openAccessibilityServiceSettings returns true (or resolves activity in Robolectric)
-        val launched = PermissionHelper.openAccessibilityServiceSettings(context)
-        // In Robolectric test context with default shadows, it can launch intent or return true
+        var started = false
+        val customContext = object : android.content.ContextWrapper(context) {
+            override fun startActivity(intent: android.content.Intent?) {
+                started = true
+            }
+        }
+        val launched = PermissionHelper.openAccessibilityServiceSettings(customContext)
         assertTrue(launched)
+        assertTrue(started)
     }
 
     @Test
     fun testPermissionHelperOpenPermissionSettingsCallsAccessibilityDirectly() {
-        val result = PermissionHelper.openPermissionSettings(context, AgentPermissionType.ACCESSIBILITY)
+        var started = false
+        val customContext = object : android.content.ContextWrapper(context) {
+            override fun startActivity(intent: android.content.Intent?) {
+                started = true
+            }
+        }
+        val result = PermissionHelper.openPermissionSettings(customContext, AgentPermissionType.ACCESSIBILITY)
         assertTrue(result)
+        assertTrue(started)
     }
 
     @Test
     fun testManualUpdateStatusTransitions() {
         assertEquals(ManualUpdateStatus.Idle, appUpdateManager.manualStatus.value)
-
+        
         val upToDate = ManualUpdateStatus.UpToDate("1.0.12")
         assertEquals("1.0.12", upToDate.currentVersion)
-
+        
         val updateAvailable = ManualUpdateStatus.UpdateAvailable(
             AppUpdateInfo("v1.0.13", "ميزات جديدة", "https://example.com/apk", true)
         )
