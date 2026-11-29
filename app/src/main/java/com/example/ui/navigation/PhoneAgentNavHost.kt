@@ -171,7 +171,8 @@ fun PhoneAgentApp(
         factory = ActionLogViewModel.Factory(
             actionLogRepository = appContainer.actionLogRepository,
             appOrganizer = appContainer.appOrganizer,
-            commandExecutor = appContainer.commandExecutor
+            commandExecutor = appContainer.commandExecutor,
+            phoneFileManager = appContainer.phoneFileManager
         )
     )
     val permissionsViewModel: PermissionsViewModel = viewModel(

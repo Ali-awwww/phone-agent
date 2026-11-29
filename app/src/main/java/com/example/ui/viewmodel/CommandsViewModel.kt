@@ -38,12 +38,15 @@ import com.example.files.FileScanReport
 import com.example.files.PhoneFileManager
 import com.example.files.TrashItemRecord
 import com.example.files.formatFileSize
+import com.example.game.GameAccessGate
 import com.example.game.GeneralGameEngine
 import com.example.model.AgentPlan
 import com.example.model.AgentPlanStep
+import com.example.model.AppFolder
 import com.example.model.StepActionType
 import com.example.model.StepStatus
 import com.example.model.StepVerificationStatus
+import com.example.modes.AgentMode
 import com.example.organizer.AppOrganizer
 import com.example.organizer.InstalledAppInfo
 import com.example.overlay.AgentExecutionController
@@ -203,7 +206,10 @@ data class CommandsScreenState(
     val anonymizedHabitGeminiConsent: Boolean = false,
     val morningRoutineApproved: Boolean = false,
     val networkTier: NetworkTier = NetworkTier.NORMAL,
-    val queuedCommandsCount: Int = 0
+    val queuedCommandsCount: Int = 0,
+    val activeAgentMode: AgentMode = AgentMode.NORMAL,
+    val gameGateBlockedState: Pair<String, String>? = null,
+    val lastUndoableTrashRecords: List<TrashItemRecord> = emptyList()
 ) {
     val isAnyTaskRunning: Boolean
         get() = isBusyWorking || uiState is CommandsUiState.Planning || isExecuting || isGameplayRunning
@@ -458,6 +464,7 @@ class CommandsViewModel(
                 predictiveLearningEnabled = memoryAndHabitPreferences.isPredictiveLearningEnabled(),
                 anonymizedHabitGeminiConsent = memoryAndHabitPreferences.isAnonymizedHabitGeminiConsent(),
                 morningRoutineApproved = memoryAndHabitPreferences.isMorningRoutineApproved(),
+                activeAgentMode = memoryAndHabitPreferences.getActiveAgentMode(),
                 networkTier = initialTier,
                 geminiTimeoutSeconds = resolveTimeoutSeconds(initialTier),
                 modelConnectionStatus = if (initialTier == NetworkTier.OFFLINE) {
@@ -499,8 +506,12 @@ class CommandsViewModel(
             }
         }
         viewModelScope.launch {
-            queuedCommandDao.observePendingCount().collect { count ->
-                _state.update { it.copy(queuedCommandsCount = count) }
+            runCatching {
+                queuedCommandDao.observePendingCount().collect { count ->
+                    _state.update { it.copy(queuedCommandsCount = count) }
+                }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
             }
         }
         viewModelScope.launch {
@@ -540,8 +551,16 @@ class CommandsViewModel(
                 _state.update { it.copy(morningRoutineApproved = approved) }
             }
         }
+        viewModelScope.launch {
+            memoryAndHabitPreferences.activeAgentMode.collect { mode ->
+                _state.update { it.copy(activeAgentMode = mode) }
+            }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             hydrateConversationWindowFromRoom()
+            runCatching { phoneFileManager.purgeExpiredTrash() }
+            val activeTrash = runCatching { phoneFileManager.listTrashItems() }.getOrDefault(emptyList())
+            _state.update { it.copy(trashItems = activeTrash) }
             val installed = runCatching { ensureInstalledAppsLoaded() }.getOrDefault(emptyList())
             runCatching { habitLearningEngine.syncHabits(installed) }
             runCatching { refreshPredictiveSuggestion() }
@@ -1248,11 +1267,19 @@ class CommandsViewModel(
                     } else {
                         userMemoryRepository.buildConciseMemoryContext(600)
                     }
+                    val activeMode = _state.value.activeAgentMode
                     val enrichedScreenSummary = buildString {
                         append(AgentPromptRules.enrichPlanScreenSummary(rawScreenSummary))
                         if (memoryContext.isNotBlank()) {
                             appendLine()
                             append(memoryContext)
+                        }
+                        if (!privacyPreferences.isPrivacyModeEnabled() &&
+                            activeMode != AgentMode.NORMAL &&
+                            activeMode.promptInstructionAr.isNotBlank()
+                        ) {
+                            appendLine()
+                            append(activeMode.promptInstructionAr)
                         }
                     }.trim()
 
@@ -1392,6 +1419,7 @@ class CommandsViewModel(
             is ChatRouteIntent.LocalOpenApp -> handleLocalOpenApp(route, installedApps)
             is ChatRouteIntent.LocalDialPhone -> handleLocalDialPhone(route, cmdText)
             is ChatRouteIntent.LocalToggleWifi -> handleLocalToggleWifi(route, cmdText)
+            is ChatRouteIntent.ActivateAgentMode -> handleActivateAgentMode(route, installedApps)
             is ChatRouteIntent.ConversationalChat -> handleConversationalChat(
                 userMessage = route.message,
                 retryCommand = rawCommand ?: route.message,
@@ -1417,10 +1445,11 @@ class CommandsViewModel(
         )
         recordConversationTurn(commandText, queueMsg)
         chatHistoryRepository.addAgentMessage(queueMsg, ChatMessageType.TEXT)
+        val pendingCount = queuedCommandDao.getPendingCommands().size
         _state.update {
             it.copy(
                 lastSpokenReply = queueMsg,
-                queuedCommandsCount = it.queuedCommandsCount + 1
+                queuedCommandsCount = pendingCount
             )
         }
         speakIfEnabled(queueMsg)
@@ -1453,25 +1482,27 @@ class CommandsViewModel(
             val now = System.currentTimeMillis()
             if (ok) {
                 processedCount++
+                val doneMsg = "✅ عاد الاتصال بالشبكة: نُفّذ الأمر المجدول «${item.commandText}» بنجاح."
+                chatHistoryRepository.addAgentMessage(doneMsg, ChatMessageType.TEXT)
+                showQueuedCommandNotification(item.commandText, success = true)
                 queuedCommandDao.updateStatus(
                     id = item.id,
                     status = QueuedCommandStatus.COMPLETED.name,
                     executedAt = now,
                     errorMessage = null
                 )
-                val doneMsg = "✅ عاد الاتصال بالشبكة: نُفّذ الأمر المجدول «${item.commandText}» بنجاح."
-                chatHistoryRepository.addAgentMessage(doneMsg, ChatMessageType.TEXT)
-                showQueuedCommandNotification(item.commandText, success = true)
             } else {
+                showQueuedCommandNotification(item.commandText, success = false)
                 queuedCommandDao.updateStatus(
                     id = item.id,
                     status = QueuedCommandStatus.FAILED.name,
                     executedAt = now,
                     errorMessage = "تعذر التنفيذ التلقائي بعد عودة الشبكة"
                 )
-                showQueuedCommandNotification(item.commandText, success = false)
             }
         }
+        val remaining = queuedCommandDao.getPendingCommands().size
+        _state.update { it.copy(queuedCommandsCount = remaining) }
         processedCount
     }
 
@@ -1510,6 +1541,8 @@ class CommandsViewModel(
                 .setContentIntent(pendingIntent)
                 .build()
             NotificationManagerCompat.from(appContext).notify(notifId, notification)
+        }.onFailure { error ->
+            android.util.Log.w("CommandsViewModel", "Queued command notification failed", error)
         }
     }
 
@@ -1520,6 +1553,21 @@ class CommandsViewModel(
         when (val match = AppNameMatcher.match(route.appQuery, installedApps)) {
             is AppMatchResult.SingleMatch -> {
                 val app = match.app
+                val gate = GameAccessGate.checkBeforeOpeningApp(
+                    context = appContext,
+                    packageName = app.packageName,
+                    label = app.label,
+                    knownFolder = app.folder
+                )
+                if (!gate.allowed) {
+                    handleBlockedGameLaunch(
+                        appLabel = gate.appLabel,
+                        packageName = app.packageName,
+                        explanationAr = gate.explanationAr,
+                        userCommand = route.rawCommand
+                    )
+                    return
+                }
                 val launchIntent = AppOrganizer.createLaunchIntent(appContext, app.packageName)
                 if (launchIntent == null) {
                     val reply = "تطبيق «${app.label}» مثبّت لكن لا يملك واجهة تشغيل مباشرة."
@@ -1895,7 +1943,18 @@ class CommandsViewModel(
                     if (outcome.failedCount > 0) {
                         append("، وتعذّر نقل ${outcome.failedCount} عنصر")
                     }
-                    append(".")
+                    if (outcome.movedToTrashCount > 0) {
+                        append(". يمكنك التراجع والاستعادة فوراً من الشريط بالأسفل أو من سلة المهملات.")
+                    } else {
+                        append(".")
+                    }
+                }
+                val refreshedTrash = phoneFileManager.listTrashItems()
+                _state.update { current ->
+                    current.copy(
+                        trashItems = refreshedTrash,
+                        lastUndoableTrashRecords = (current.lastUndoableTrashRecords + outcome.trashedRecords).distinctBy { it.id }
+                    )
                 }
                 chatHistoryRepository.addAgentMessage(batchMsg, ChatMessageType.TEXT)
                 advanceOrFinishFileBatches(currentState.pendingFileBatches, currentState.currentFileBatchIndex)
@@ -1941,7 +2000,7 @@ class CommandsViewModel(
             }
         } else {
             val activeTrash = phoneFileManager.listTrashItems()
-            val finalMsg = "اكتملت مراجعة الدفعات: نُقل $fileBatchRunMovedCount عنصر إلى سلة المهملات (المساحة المحررة المؤقتة: ${formatFileSize(fileBatchRunFreedBytes)}، المتخطى: $fileBatchRunSkippedCount). يمكنك قول «سلة المهملات» في أي وقت للاستعادة خلال 7 أيام."
+            val finalMsg = "اكتملت مراجعة الدفعات: نُقل $fileBatchRunMovedCount عنصر إلى سلة المهملات (المساحة المحررة المؤقتة: ${formatFileSize(fileBatchRunFreedBytes)}، المتخطى: $fileBatchRunSkippedCount). يمكنك الضغط على «تراجع / استعادة» أو فتح «سلة المهملات» خلال 7 أيام."
             chatHistoryRepository.addAgentMessage(finalMsg, ChatMessageType.TEXT)
             val truthReport = buildTruthReport(
                 succeeded = fileBatchSucceededList,
@@ -1971,12 +2030,60 @@ class CommandsViewModel(
         }
     }
 
+    fun openTrashDialog() {
+        viewModelScope.launch {
+            runCatching { phoneFileManager.purgeExpiredTrash() }
+            val active = phoneFileManager.listTrashItems()
+            _state.update { it.copy(trashItems = active, showTrashDialog = true) }
+        }
+    }
+
+    fun undoLastTrashedBatch() {
+        val records = _state.value.lastUndoableTrashRecords
+        if (records.isEmpty()) return
+        viewModelScope.launch {
+            val outcome = phoneFileManager.restoreTrashItems(records.map { it.id })
+            val updated = phoneFileManager.listTrashItems()
+            chatHistoryRepository.addAgentMessage(outcome.messageAr, ChatMessageType.TEXT)
+            _state.update {
+                it.copy(
+                    trashItems = updated,
+                    lastUndoableTrashRecords = emptyList(),
+                    lastSpokenReply = outcome.messageAr
+                )
+            }
+            speakIfEnabled(outcome.messageAr)
+        }
+    }
+
     fun restoreTrashItem(id: String) {
         viewModelScope.launch {
             val outcome = phoneFileManager.restoreTrashItem(id)
             val updated = phoneFileManager.listTrashItems()
             chatHistoryRepository.addAgentMessage(outcome.messageAr, ChatMessageType.TEXT)
-            _state.update { it.copy(trashItems = updated, lastSpokenReply = outcome.messageAr) }
+            _state.update { current ->
+                current.copy(
+                    trashItems = updated,
+                    lastUndoableTrashRecords = current.lastUndoableTrashRecords.filterNot { it.id == id },
+                    lastSpokenReply = outcome.messageAr
+                )
+            }
+        }
+    }
+
+    fun restoreAllTrashItems() {
+        viewModelScope.launch {
+            val outcome = phoneFileManager.restoreAllTrashItems()
+            val updated = phoneFileManager.listTrashItems()
+            chatHistoryRepository.addAgentMessage(outcome.messageAr, ChatMessageType.TEXT)
+            _state.update {
+                it.copy(
+                    trashItems = updated,
+                    lastUndoableTrashRecords = emptyList(),
+                    lastSpokenReply = outcome.messageAr
+                )
+            }
+            speakIfEnabled(outcome.messageAr)
         }
     }
 
@@ -1987,7 +2094,32 @@ class CommandsViewModel(
             if (deleted) {
                 chatHistoryRepository.addAgentMessage("تم الحذف النهائي للعنصر من سلة المهملات.", ChatMessageType.TEXT)
             }
-            _state.update { it.copy(trashItems = updated) }
+            _state.update { current ->
+                current.copy(
+                    trashItems = updated,
+                    lastUndoableTrashRecords = current.lastUndoableTrashRecords.filterNot { it.id == id }
+                )
+            }
+        }
+    }
+
+    fun emptyTrashPermanently() {
+        viewModelScope.launch {
+            val outcome = phoneFileManager.emptyTrash()
+            val updated = phoneFileManager.listTrashItems()
+            val msg = if (outcome.purgedCount > 0) {
+                "تم إفراغ سلة المهملات وحذف ${outcome.purgedCount} عنصر نهائياً."
+            } else {
+                "سلة المهملات فارغة بالفعل."
+            }
+            chatHistoryRepository.addAgentMessage(msg, ChatMessageType.TEXT)
+            _state.update {
+                it.copy(
+                    trashItems = updated,
+                    lastUndoableTrashRecords = emptyList(),
+                    lastSpokenReply = msg
+                )
+            }
         }
     }
 
@@ -2421,6 +2553,7 @@ class CommandsViewModel(
         } else {
             userMemoryRepository.buildConciseMemoryContext(800)
         }
+        val activeMode = _state.value.activeAgentMode
         val baseContext = buildString {
             append("تطبيقات محملة: ${cachedInstalledApps.size}. ")
             append(
@@ -2430,6 +2563,10 @@ class CommandsViewModel(
             if (persistentMemoryContext.isNotBlank()) {
                 appendLine()
                 append(persistentMemoryContext)
+            }
+            if (!isPrivacyOn && activeMode != AgentMode.NORMAL && activeMode.promptInstructionAr.isNotBlank()) {
+                appendLine()
+                append(activeMode.promptInstructionAr)
             }
         }
         try {
@@ -2500,6 +2637,18 @@ class CommandsViewModel(
 
     fun startGameplayGoal(goal: String) {
         val resolvedGoal = goal.trim().ifBlank { return }
+        val gate = GameAccessGate.checkBeforeGameplay(appContext)
+        if (!gate.allowed) {
+            viewModelScope.launch {
+                handleBlockedGameLaunch(
+                    appLabel = "الألعاب",
+                    packageName = "",
+                    explanationAr = gate.explanationAr,
+                    userCommand = resolvedGoal
+                )
+            }
+            return
+        }
         lastGameplayGoal = resolvedGoal
         _state.update { it.copy(showPlayFeatureDialog = false, activeError = null, showAppPickerForGameplay = true) }
     }
@@ -2508,11 +2657,40 @@ class CommandsViewModel(
         _state.update { it.copy(showAppPickerForGameplay = false) }
     }
 
+    fun dismissGameGateDialog() {
+        _state.update { it.copy(gameGateBlockedState = null) }
+    }
+
     fun selectAppForGameplay(app: InstalledAppInfo) {
         val chatGoal = lastGameplayGoal?.takeIf { it.isNotBlank() } ?: "العب لعبة"
+        val appGate = GameAccessGate.checkBeforeOpeningApp(
+            context = appContext,
+            packageName = app.packageName,
+            label = app.label,
+            knownFolder = app.folder
+        )
+        val gameplayGate = GameAccessGate.checkBeforeGameplay(appContext, app.label)
+        val blockedDecision = when {
+            !appGate.allowed -> appGate
+            !gameplayGate.allowed -> gameplayGate
+            else -> null
+        }
+        if (blockedDecision != null) {
+            viewModelScope.launch {
+                handleBlockedGameLaunch(
+                    appLabel = app.label,
+                    packageName = app.packageName,
+                    explanationAr = blockedDecision.explanationAr,
+                    userCommand = chatGoal
+                )
+            }
+            return
+        }
+
         val effectiveGoal = "$chatGoal — التطبيق المختار: ${app.label}"
         _state.update { it.copy(showAppPickerForGameplay = false) }
-        launchAppFromChat(app.packageName, app.label)
+        val launched = launchAppFromChat(app.packageName, app.label)
+        if (!launched) return
         viewModelScope.launch {
             kotlinx.coroutines.delay(1200L)
             startGameplayLoop(effectiveGoal)
@@ -2607,7 +2785,53 @@ class CommandsViewModel(
         }
     }
 
-    fun launchAppFromChat(packageName: String, label: String) {
+    private suspend fun handleBlockedGameLaunch(
+        appLabel: String,
+        packageName: String,
+        explanationAr: String,
+        userCommand: String? = null
+    ) {
+        actionLogRepository.logAction(
+            title = "منع فتح لعبة «$appLabel» — إمكانية الوصول معطّلة",
+            details = if (packageName.isNotBlank()) "$packageName | $explanationAr" else explanationAr,
+            status = ActionStatus.CANCELLED,
+            actionType = "GAME_GATE_BLOCKED_ACCESSIBILITY"
+        )
+        if (!userCommand.isNullOrBlank()) {
+            recordConversationTurn(userCommand, explanationAr)
+        }
+        chatHistoryRepository.addAgentMessage(explanationAr, ChatMessageType.ERROR)
+        _state.update {
+            it.copy(
+                uiState = CommandsUiState.Idle,
+                showAppPickerForGameplay = false,
+                showPlayFeatureDialog = false,
+                gameGateBlockedState = appLabel to explanationAr,
+                lastSpokenReply = explanationAr
+            )
+        }
+        speakIfEnabled(explanationAr)
+    }
+
+    fun launchAppFromChat(packageName: String, label: String): Boolean {
+        val knownFolder = _installedAppsByPackage.value[packageName]?.folder
+        val gate = GameAccessGate.checkBeforeOpeningApp(
+            context = appContext,
+            packageName = packageName,
+            label = label,
+            knownFolder = knownFolder
+        )
+        if (!gate.allowed) {
+            viewModelScope.launch {
+                handleBlockedGameLaunch(
+                    appLabel = gate.appLabel,
+                    packageName = packageName,
+                    explanationAr = gate.explanationAr
+                )
+            }
+            return false
+        }
+
         val launchIntent = AppOrganizer.createLaunchIntent(appContext, packageName)
 
         if (launchIntent == null) {
@@ -2615,10 +2839,10 @@ class CommandsViewModel(
                 val msg = "تعذر تشغيل «$label» مباشرة من الجهاز."
                 chatHistoryRepository.addAgentMessage(msg, ChatMessageType.TEXT)
             }
-            return
+            return false
         }
 
-        runCatching {
+        return runCatching {
             appContext.startActivity(launchIntent)
         }.onSuccess {
             viewModelScope.launch {
@@ -2637,7 +2861,7 @@ class CommandsViewModel(
                     ChatMessageType.TEXT
                 )
             }
-        }
+        }.isSuccess
     }
 
     fun toggleTaskCompleted(taskId: Long, completed: Boolean) {
@@ -3594,7 +3818,8 @@ class CommandsViewModel(
     private fun speakIfEnabled(text: String) {
         if (_state.value.voiceConversationMode && text.isNotBlank()) {
             val tier = _state.value.networkTier
-            val maxChars = if (tier == NetworkTier.WEAK_E_2G || tier == NetworkTier.OFFLINE) {
+            val isTravelBrief = _state.value.activeAgentMode == AgentMode.TRAVEL
+            val maxChars = if (tier == NetworkTier.WEAK_E_2G || tier == NetworkTier.OFFLINE || isTravelBrief) {
                 VoiceAssistantManager.WEAK_NETWORK_SPEECH_MAX_CHARS
             } else {
                 VoiceAssistantManager.DEFAULT_SPEECH_MAX_CHARS
@@ -3854,11 +4079,21 @@ class CommandsViewModel(
 
         var openedAppNote = ""
         if (favoriteMorningApp != null && agentPolicy.evaluateCommand("افتح ${favoriteMorningApp.label}").allowed) {
-            val launchIntent = AppOrganizer.createLaunchIntent(appContext, favoriteMorningApp.packageName)
-            if (launchIntent != null) {
-                val started = runCatching { appContext.startActivity(launchIntent) }.isSuccess
-                if (started) {
-                    openedAppNote = "• تم فتح تطبيقك الصباحي المعتاد: «${favoriteMorningApp.label}»."
+            val morningGate = GameAccessGate.checkBeforeOpeningApp(
+                context = appContext,
+                packageName = favoriteMorningApp.packageName,
+                label = favoriteMorningApp.label,
+                knownFolder = favoriteMorningApp.folder
+            )
+            if (!morningGate.allowed) {
+                openedAppNote = "• تم تجاوز فتح «${favoriteMorningApp.label}» لأن خدمة إمكانية الوصول غير مفعّلة للألعاب."
+            } else {
+                val launchIntent = AppOrganizer.createLaunchIntent(appContext, favoriteMorningApp.packageName)
+                if (launchIntent != null) {
+                    val started = runCatching { appContext.startActivity(launchIntent) }.isSuccess
+                    if (started) {
+                        openedAppNote = "• تم فتح تطبيقك الصباحي المعتاد: «${favoriteMorningApp.label}»."
+                    }
                 }
             }
         }
@@ -3955,6 +4190,204 @@ class CommandsViewModel(
             )
         }
         speakIfEnabled(finalReply)
+    }
+
+    // ==================== وظائف المرحلة 8 (الأوضاع كأدوات: التعلّم، التنظيف، السفر) ====================
+
+    fun selectAgentMode(mode: AgentMode) {
+        viewModelScope.launch {
+            val installed = ensureInstalledAppsLoaded()
+            handleActivateAgentMode(
+                route = ChatRouteIntent.ActivateAgentMode(
+                    mode = mode,
+                    enable = mode != AgentMode.NORMAL,
+                    rawCommand = if (mode == AgentMode.NORMAL) "الوضع العادي" else "فعّل ${mode.titleAr}"
+                ),
+                installedApps = installed
+            )
+        }
+    }
+
+    internal suspend fun handleActivateAgentMode(
+        route: ChatRouteIntent.ActivateAgentMode,
+        installedApps: List<InstalledAppInfo>
+    ) {
+        val targetMode = if (!route.enable) AgentMode.NORMAL else route.mode
+        memoryAndHabitPreferences.setActiveAgentMode(targetMode)
+        _state.update { it.copy(activeAgentMode = targetMode, uiState = CommandsUiState.Idle) }
+
+        val cal = Calendar.getInstance()
+        runCatching {
+            userMemoryRepository.recordHabit(
+                actionName = targetMode.titleAr,
+                hourOfDay = cal.get(Calendar.HOUR_OF_DAY),
+                dayOfWeek = HabitLearningEngine.calendarDayToIso(cal.get(Calendar.DAY_OF_WEEK))
+            )
+        }
+
+        when (targetMode) {
+            AgentMode.NORMAL -> {
+                val reply = "تم إيقاف الوضع الخاص والعودة إلى «${AgentMode.NORMAL.titleAr}»."
+                actionLogRepository.logAction(
+                    title = "تفعيل الوضع العادي",
+                    details = reply,
+                    status = ActionStatus.SUCCESS,
+                    actionType = "AGENT_MODE_NORMAL"
+                )
+                recordConversationTurn(route.rawCommand, reply)
+                chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
+                _state.update { it.copy(lastSpokenReply = reply) }
+                speakIfEnabled(reply)
+            }
+
+            AgentMode.LEARNING -> {
+                val studyKeywords = listOf(
+                    "docs", "notes", "keep", "pdf", "translate", "dict", "wiki", "khan",
+                    "coursera", "udemy", "duolingo", "classroom", "quizlet", "quran", "book",
+                    "ملاحظات", "ترجمة", "قاموس", "قران", "قرآن", "كتب", "تعلم", "مذاكرة", "دراسة"
+                )
+                val studyApps = installedApps.filter { app ->
+                    !app.isHidden && (
+                        app.folder == AppFolder.WORK ||
+                            app.folder == AppFolder.TOOLS ||
+                            studyKeywords.any { kw ->
+                                app.label.lowercase().contains(kw) || app.packageName.lowercase().contains(kw)
+                            }
+                        )
+                }.take(12)
+
+                val reply = buildString {
+                    appendLine("🎓 تم تفعيل «${AgentMode.LEARNING.titleAr}» (${AgentMode.LEARNING.toolName}):")
+                    appendLine("• أصبحت ردود الوكيل الآن منظّمة بخطوات تعليمية واضحة ومختصرة للمذاكرة والبحث.")
+                    appendLine("• يمكنك قول «ذكّرني بعد 25 دقيقة بالمذاكرة» لبدء جلسة تركيز.")
+                    if (studyApps.isNotEmpty()) {
+                        append("• أبرز تطبيقات الدراسة والأدوات المتاحة أدناه:")
+                    } else {
+                        append("• اسألني أي سؤال دراسي أو اطلب تلخيص شاشة درس الآن.")
+                    }
+                }.trim()
+
+                actionLogRepository.logAction(
+                    title = "تفعيل وضع التعلّم",
+                    details = "تطبيقات دراسة مرشّحة: ${studyApps.size}",
+                    status = ActionStatus.SUCCESS,
+                    actionType = "AGENT_MODE_LEARNING"
+                )
+                recordConversationTurn(route.rawCommand, reply)
+                if (studyApps.isNotEmpty()) {
+                    val jsonArr = JSONArray().apply {
+                        studyApps.forEach { app ->
+                            put(
+                                JSONObject().apply {
+                                    put("packageName", app.packageName)
+                                    put("label", app.label)
+                                    put("folderAr", app.folder.titleAr)
+                                }
+                            )
+                        }
+                    }
+                    chatHistoryRepository.addAgentMessage(
+                        text = reply,
+                        type = ChatMessageType.APPS_LIST,
+                        payloadJson = jsonArr.toString()
+                    )
+                } else {
+                    chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
+                }
+                _state.update { it.copy(lastSpokenReply = reply) }
+                speakIfEnabled(reply)
+            }
+
+            AgentMode.CLEANING -> {
+                runCatching { phoneFileManager.purgeExpiredTrash() }
+                val activeTrash = runCatching { phoneFileManager.listTrashItems() }.getOrDefault(emptyList())
+                val unusedAppsCount = installedApps.count { it.isUnused && !it.isHidden }
+                val reply = buildString {
+                    appendLine("🧹 تم تفعيل «${AgentMode.CLEANING.titleAr}» (${AgentMode.CLEANING.toolName}):")
+                    appendLine("• التطبيقات غير المستخدمة منذ 30 يوماً: $unusedAppsCount تطبيق.")
+                    appendLine("• عناصر سلة المهملات المحفوظة (7 أيام): ${activeTrash.size} عنصر.")
+                    append("• أبدأ الآن بفحص المجلدات الفارغة والملفات الزائدة مع طلب موافقتك قبل أي نقل للسلة.")
+                }.trim()
+
+                actionLogRepository.logAction(
+                    title = "تفعيل وضع التنظيف",
+                    details = "تطبيقات غير مستخدمة: $unusedAppsCount | سلة المهملات: ${activeTrash.size}",
+                    status = ActionStatus.SUCCESS,
+                    actionType = "AGENT_MODE_CLEANING"
+                )
+                recordConversationTurn(route.rawCommand, reply)
+                chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
+                _state.update { it.copy(trashItems = activeTrash, lastSpokenReply = reply) }
+                handleFileManagement("فحص وتنظيف الهاتف والمجلدات الفارغة", route.rawCommand)
+            }
+
+            AgentMode.TRAVEL -> {
+                val travelKeywords = listOf(
+                    "maps", "waze", "uber", "careem", "bolt", "indrive", "booking", "airbnb",
+                    "flight", "skyscanner", "weather", "translate", "whatsapp", "telegram",
+                    "خرائط", "خريطة", "اوبر", "كريم", "سفر", "طيران", "طقس", "ترجمة", "واتساب", "تليجرام"
+                )
+                val travelApps = installedApps.filter { app ->
+                    !app.isHidden && (
+                        app.folder == AppFolder.COMMUNICATION ||
+                            travelKeywords.any { kw ->
+                                app.label.lowercase().contains(kw) || app.packageName.lowercase().contains(kw)
+                            }
+                        )
+                }.take(12)
+
+                val pendingTasksCount = runCatching {
+                    chatHistoryRepository.getActiveTasks().count { !it.isCompleted && !it.isCancelled }
+                }.getOrDefault(0)
+                val netTier = networkConnectivityMonitor.refreshNow()
+                val netDesc = when (netTier) {
+                    NetworkTier.OFFLINE -> "غير متصل (الأوامر المحلية جاهزة)"
+                    NetworkTier.WEAK_E_2G -> "ضعيف E/2G (ردود سريعة ومختصرة)"
+                    NetworkTier.NORMAL -> "متصل"
+                }
+
+                val reply = buildString {
+                    appendLine("✈️ تم تفعيل «${AgentMode.TRAVEL.titleAr}» (${AgentMode.TRAVEL.toolName}):")
+                    appendLine("• حالة الشبكة الآن: $netDesc — الردود الصوتية ستبقى قصيرة ومركّزة أثناء التنقل.")
+                    appendLine("• المهام والتذكيرات النشطة: $pendingTasksCount.")
+                    if (travelApps.isNotEmpty()) {
+                        append("• أبرز تطبيقات الخرائط والتنقل والتواصل جاهزة بالأسفل:")
+                    } else {
+                        append("• يمكنك قول «افتح الخرائط» أو «شغّل الواي فاي» فوراً دون الحاجة للشبكة.")
+                    }
+                }.trim()
+
+                actionLogRepository.logAction(
+                    title = "تفعيل وضع السفر",
+                    details = "تطبيقات تنقل وتواصل: ${travelApps.size} | مهام نشطة: $pendingTasksCount | الشبكة: ${netTier.name}",
+                    status = ActionStatus.SUCCESS,
+                    actionType = "AGENT_MODE_TRAVEL"
+                )
+                recordConversationTurn(route.rawCommand, reply)
+                if (travelApps.isNotEmpty()) {
+                    val jsonArr = JSONArray().apply {
+                        travelApps.forEach { app ->
+                            put(
+                                JSONObject().apply {
+                                    put("packageName", app.packageName)
+                                    put("label", app.label)
+                                    put("folderAr", app.folder.titleAr)
+                                }
+                            )
+                        }
+                    }
+                    chatHistoryRepository.addAgentMessage(
+                        text = reply,
+                        type = ChatMessageType.APPS_LIST,
+                        payloadJson = jsonArr.toString()
+                    )
+                } else {
+                    chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
+                }
+                _state.update { it.copy(lastSpokenReply = reply) }
+                speakIfEnabled(reply)
+            }
+        }
     }
 
     companion object {

@@ -1,5 +1,7 @@
 package com.example.executor
 
+import com.example.modes.AgentMode
+
 data class ToolParameter(
     val name: String,
     val type: String, // "string", "int", "boolean", "enum"
@@ -174,6 +176,42 @@ object ToolRegistry {
                 category = "PRODUCTIVITY"
             )
         )
+        register(
+            AgentToolDefinition(
+                name = AgentMode.LEARNING.toolName,
+                titleAr = AgentMode.LEARNING.titleAr,
+                descriptionAr = AgentMode.LEARNING.descriptionAr,
+                parameters = listOf(
+                    ToolParameter("enabled", "boolean", "تفعيل أو إيقاف وضع التعلّم", false)
+                ),
+                requiresApproval = false,
+                category = "MODES"
+            )
+        )
+        register(
+            AgentToolDefinition(
+                name = AgentMode.CLEANING.toolName,
+                titleAr = AgentMode.CLEANING.titleAr,
+                descriptionAr = AgentMode.CLEANING.descriptionAr,
+                parameters = listOf(
+                    ToolParameter("enabled", "boolean", "تفعيل أو إيقاف وضع التنظيف", false)
+                ),
+                requiresApproval = false,
+                category = "MODES"
+            )
+        )
+        register(
+            AgentToolDefinition(
+                name = AgentMode.TRAVEL.toolName,
+                titleAr = AgentMode.TRAVEL.titleAr,
+                descriptionAr = AgentMode.TRAVEL.descriptionAr,
+                parameters = listOf(
+                    ToolParameter("enabled", "boolean", "تفعيل أو إيقاف وضع السفر", false)
+                ),
+                requiresApproval = false,
+                category = "MODES"
+            )
+        )
     }
 
     @Synchronized
@@ -229,6 +267,7 @@ object ToolRegistry {
             is ChatRouteIntent.LocalOpenApp -> "open_app"
             is ChatRouteIntent.LocalDialPhone -> "dial_phone"
             is ChatRouteIntent.LocalToggleWifi -> "open_settings"
+            is ChatRouteIntent.ActivateAgentMode -> intent.mode.toolName
             is ChatRouteIntent.ListTasksAndReminders,
             is ChatRouteIntent.CancelTaskOrReminder,
             is ChatRouteIntent.CreateTaskOrReminder,
@@ -262,7 +301,7 @@ object ToolRegistry {
         }
 
         val toolDef = getTool(toolName)
-        if (toolDef == null && toolName != "conversational_chat") {
+        if (toolDef == null && toolName != "conversational_chat" && toolName != AgentMode.NORMAL.toolName) {
             return ToolResolutionResult(
                 toolName = "UNKNOWN",
                 intent = intent,

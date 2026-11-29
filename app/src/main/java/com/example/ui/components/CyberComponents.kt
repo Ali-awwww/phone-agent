@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Mic
@@ -643,6 +644,110 @@ fun PlayFeatureInfoDialog(
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.height(48.dp)
+                ) {
+                    Text("إغلاق", color = CyberTextSecondary)
+                }
+            }
+        }
+    )
+}
+
+@Composable
+fun GameAccessibilityGateDialog(
+    appLabel: String,
+    explanationAr: String,
+    onOpenAccessibilitySettings: () -> Unit,
+    onOpenPermissionsTab: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("game_accessibility_gate_dialog"),
+        containerColor = CyberSurfaceNavy,
+        shape = RoundedCornerShape(22.dp),
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.AccessibilityNew,
+                contentDescription = "خدمة إمكانية الوصول غير مفعّلة",
+                tint = StatusPending
+            )
+        },
+        title = {
+            Text(
+                text = "تفعيل إمكانية الوصول مطلوب للألعاب",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = CyberElectricCyan
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = explanationAr,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CyberTextPrimary
+                )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = StatusPendingContainer,
+                    border = BorderStroke(0.8.dp, StatusPending.copy(alpha = 0.65f))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "حماية بوابة الألعاب («$appLabel»):",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = StatusPending
+                        )
+                        Text(
+                            text = "لن تُفتح أي لعبة قبل التحقق الفعلي من تفعيل خدمة إمكانية الوصول، لضمان قراءة الشاشة وحماية الأزرار والتوقّف الفوري عند الطلب.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CyberTextPrimary
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onOpenAccessibilitySettings,
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("game_gate_open_accessibility_button"),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CyberElectricBlue,
+                    contentColor = CyberOnCyan
+                )
+            ) {
+                Text("فتح إعدادات إمكانية الوصول", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onOpenPermissionsTab,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("game_gate_open_permissions_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, CyberBorderGlow)
+                ) {
+                    Text("تبويب الأذونات", color = CyberElectricCyan)
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("game_gate_dismiss_button")
                 ) {
                     Text("إغلاق", color = CyberTextSecondary)
                 }

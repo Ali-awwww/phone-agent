@@ -8,6 +8,8 @@ import com.example.permissions.PermissionHelper
 import com.example.policy.AgentPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 
 class PhoneFileManager(
@@ -156,12 +158,14 @@ class PhoneFileManager(
             var failed = 0
             var freed = 0L
             val details = mutableListOf<String>()
+            val trashedRecords = mutableListOf<TrashItemRecord>()
 
             for (item in batch.items) {
                 val res = trashManager.moveToTrash(item)
                 if (res.isSuccess) {
                     moved++
                     freed += item.sizeBytes
+                    res.getOrNull()?.let { trashedRecords.add(it) }
                 } else {
                     val msg = res.exceptionOrNull()?.message.orEmpty()
                     when {
@@ -187,15 +191,27 @@ class PhoneFileManager(
                 skippedExcludedOrMissingCount = skippedExcludedOrMissing,
                 failedCount = failed,
                 freedBytes = freed,
-                detailsAr = details
+                detailsAr = details,
+                trashedRecords = trashedRecords
             )
+        }
+
+        val undoPayload = if (outcome.trashedRecords.isNotEmpty()) {
+            JSONObject().apply {
+                put("type", "UNDO_FILE_TRASH")
+                put("trashIds", JSONArray(outcome.trashedRecords.map { it.id }))
+            }.toString()
+        } else {
+            null
         }
 
         actionLogRepository.logAction(
             title = "تنفيذ ${batch.titleAr} بعد موافقة المستخدم",
             details = "نُقل للسلة: ${outcome.movedToTrashCount} | تخطّي: ${outcome.skippedNonEmptyCount + outcome.skippedExcludedOrMissingCount} | فشل: ${outcome.failedCount} | المساحة: ${formatFileSize(outcome.freedBytes)}",
             status = if (outcome.movedToTrashCount > 0 || outcome.failedCount == 0) ActionStatus.SUCCESS else ActionStatus.FAILED,
-            actionType = "FILE_TRASH_BATCH"
+            actionType = "FILE_TRASH_BATCH",
+            canUndo = outcome.trashedRecords.isNotEmpty(),
+            undoPayload = undoPayload
         )
         return outcome
     }
@@ -217,6 +233,34 @@ class PhoneFileManager(
         return outcome
     }
 
+    suspend fun restoreTrashItems(ids: List<String>): TrashBatchRestoreOutcome {
+        val outcome = withContext(Dispatchers.IO) {
+            trashManager.restoreItems(ids)
+        }
+        actionLogRepository.logAction(
+            title = "تراجع واستعادة عناصر من سلة المهملات",
+            details = outcome.messageAr,
+            status = if (outcome.restoredCount > 0) ActionStatus.UNDONE else ActionStatus.FAILED,
+            actionType = "FILE_TRASH_RESTORE_BATCH"
+        )
+        return outcome
+    }
+
+    suspend fun restoreAllTrashItems(): TrashBatchRestoreOutcome {
+        val outcome = withContext(Dispatchers.IO) {
+            trashManager.restoreAll()
+        }
+        if (outcome.restoredCount > 0 || outcome.failedCount > 0) {
+            actionLogRepository.logAction(
+                title = "استعادة كل عناصر سلة المهملات",
+                details = outcome.messageAr,
+                status = if (outcome.restoredCount > 0) ActionStatus.UNDONE else ActionStatus.FAILED,
+                actionType = "FILE_TRASH_RESTORE_ALL"
+            )
+        }
+        return outcome
+    }
+
     suspend fun permanentlyDeleteTrashItem(id: String): Boolean {
         val deleted = withContext(Dispatchers.IO) {
             trashManager.permanentlyDeleteItem(id)
@@ -230,6 +274,21 @@ class PhoneFileManager(
             )
         }
         return deleted
+    }
+
+    suspend fun emptyTrash(): TrashPurgeOutcome {
+        val outcome = withContext(Dispatchers.IO) {
+            trashManager.emptyTrash()
+        }
+        if (outcome.purgedCount > 0) {
+            actionLogRepository.logAction(
+                title = "إفراغ سلة المهملات نهائياً",
+                details = "تم حذف ${outcome.purgedCount} عنصر نهائياً (${formatFileSize(outcome.freedBytes)}).",
+                status = ActionStatus.SUCCESS,
+                actionType = "FILE_TRASH_EMPTY"
+            )
+        }
+        return outcome
     }
 
     suspend fun purgeExpiredTrash(): TrashPurgeOutcome = withContext(Dispatchers.IO) {

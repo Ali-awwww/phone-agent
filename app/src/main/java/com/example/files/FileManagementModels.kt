@@ -101,6 +101,17 @@ data class TrashItemRecord(
         return ((diff + ONE_DAY_MILLIS - 1L) / ONE_DAY_MILLIS).toInt()
     }
 
+    fun remainingDurationAr(nowMillis: Long = System.currentTimeMillis()): String {
+        if (nowMillis >= expiresAtMillis) return "انتهت المهلة"
+        return when (val days = remainingDays(nowMillis)) {
+            0 -> "ينتهي اليوم"
+            1 -> "متبقي يوم واحد"
+            2 -> "متبقي يومان"
+            in 3..10 -> "متبقي $days أيام"
+            else -> "متبقي $days يوماً"
+        }
+    }
+
     companion object {
         const val ONE_DAY_MILLIS: Long = 24L * 60L * 60L * 1000L
     }
@@ -112,7 +123,8 @@ data class BatchDeletionOutcome(
     val skippedExcludedOrMissingCount: Int,
     val failedCount: Int,
     val freedBytes: Long,
-    val detailsAr: List<String>
+    val detailsAr: List<String>,
+    val trashedRecords: List<TrashItemRecord> = emptyList()
 )
 
 data class TrashPurgeOutcome(
@@ -122,6 +134,12 @@ data class TrashPurgeOutcome(
 
 data class TrashRestoreOutcome(
     val restored: Boolean,
+    val messageAr: String
+)
+
+data class TrashBatchRestoreOutcome(
+    val restoredCount: Int,
+    val failedCount: Int,
     val messageAr: String
 )
 

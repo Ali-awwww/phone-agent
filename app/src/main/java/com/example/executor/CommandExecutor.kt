@@ -243,6 +243,16 @@ class CommandExecutor(
         val targetApp = findMatchingAppPackage(step.targetAppName, installedApps)
             ?: return false to "لم أجد التطبيق «${step.targetAppName}» مثبتاً على الجهاز."
 
+        val gameGate = com.example.game.GameAccessGate.checkBeforeOpeningApp(
+            context = context,
+            packageName = targetApp.packageName,
+            label = targetApp.label,
+            knownFolder = targetApp.folder
+        )
+        if (!gameGate.allowed) {
+            return false to gameGate.explanationAr
+        }
+
         val launchIntent = AppOrganizer.createLaunchIntent(context, targetApp.packageName)
             ?: return false to "لا يمكن فتح التطبيق «${targetApp.label}» مباشرة."
 

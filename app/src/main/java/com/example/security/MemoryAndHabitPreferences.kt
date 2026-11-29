@@ -2,6 +2,7 @@ package com.example.security
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.modes.AgentMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +34,11 @@ class MemoryAndHabitPreferences(context: Context) {
     )
     val anonymizedHabitGeminiConsent: StateFlow<Boolean> = _anonymizedHabitGeminiConsent.asStateFlow()
 
+    private val _activeAgentMode = MutableStateFlow(
+        AgentMode.fromName(prefs.getString(KEY_ACTIVE_AGENT_MODE, AgentMode.NORMAL.name))
+    )
+    val activeAgentMode: StateFlow<AgentMode> = _activeAgentMode.asStateFlow()
+
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
             KEY_MORNING_ROUTINE_APPROVED ->
@@ -41,6 +47,10 @@ class MemoryAndHabitPreferences(context: Context) {
                 _predictiveLearningEnabled.value = prefs.getBoolean(KEY_PREDICTIVE_LEARNING_ENABLED, false)
             KEY_ANONYMIZED_HABIT_GEMINI_CONSENT ->
                 _anonymizedHabitGeminiConsent.value = prefs.getBoolean(KEY_ANONYMIZED_HABIT_GEMINI_CONSENT, false)
+            KEY_ACTIVE_AGENT_MODE ->
+                _activeAgentMode.value = AgentMode.fromName(
+                    prefs.getString(KEY_ACTIVE_AGENT_MODE, AgentMode.NORMAL.name)
+                )
         }
     }
 
@@ -115,6 +125,14 @@ class MemoryAndHabitPreferences(context: Context) {
         prefs.edit().remove(KEY_DISMISSED_SUGGESTIONS).commit()
     }
 
+    fun getActiveAgentMode(): AgentMode =
+        AgentMode.fromName(prefs.getString(KEY_ACTIVE_AGENT_MODE, AgentMode.NORMAL.name))
+
+    fun setActiveAgentMode(mode: AgentMode) {
+        prefs.edit().putString(KEY_ACTIVE_AGENT_MODE, mode.name).commit()
+        _activeAgentMode.value = mode
+    }
+
     companion object {
         const val PREFS_NAME = "wakeel_memory_habit_settings"
         const val KEY_MORNING_ROUTINE_APPROVED = "morning_routine_approved"
@@ -124,5 +142,6 @@ class MemoryAndHabitPreferences(context: Context) {
         const val KEY_LAST_SYNCED_ACTION_LOG_TS = "last_synced_action_log_ts"
         const val KEY_LAST_SYNCED_USAGE_TS = "last_synced_usage_ts"
         const val KEY_DISMISSED_SUGGESTIONS = "dismissed_suggestion_keys"
+        const val KEY_ACTIVE_AGENT_MODE = "active_agent_mode"
     }
 }

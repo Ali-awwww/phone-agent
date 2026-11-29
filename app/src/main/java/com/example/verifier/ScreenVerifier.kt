@@ -116,12 +116,27 @@ class ScreenVerifier(
                         reasonAr = "$MSG_ELEMENT_NOT_FOUND (التطبيق «${step.targetAppName}» غير مثبت فعلياً في PackageManager)."
                     )
                 } else {
-                    PreExecutionCheck(
-                        allowed = true,
-                        verificationStatus = StepVerificationStatus.VERIFIED_ON_SCREEN,
-                        reasonAr = "تم التحقق من وجود «${realApp.label}» في التطبيقات المثبتة.",
-                        matchedApp = realApp
+                    val gameGate = com.example.game.GameAccessGate.checkBeforeOpeningApp(
+                        context = context,
+                        packageName = realApp.packageName,
+                        label = realApp.label,
+                        knownFolder = realApp.folder
                     )
+                    if (!gameGate.allowed) {
+                        PreExecutionCheck(
+                            allowed = false,
+                            verificationStatus = StepVerificationStatus.VERIFICATION_FAILED,
+                            reasonAr = gameGate.explanationAr,
+                            matchedApp = realApp
+                        )
+                    } else {
+                        PreExecutionCheck(
+                            allowed = true,
+                            verificationStatus = StepVerificationStatus.VERIFIED_ON_SCREEN,
+                            reasonAr = "تم التحقق من وجود «${realApp.label}» في التطبيقات المثبتة.",
+                            matchedApp = realApp
+                        )
+                    }
                 }
             }
 

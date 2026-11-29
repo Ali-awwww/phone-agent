@@ -133,6 +133,35 @@ class FileTrashManager(
     }
 
     @Synchronized
+    fun restoreItems(ids: List<String>): TrashBatchRestoreOutcome {
+        val distinctIds = ids.distinct()
+        if (distinctIds.isEmpty()) {
+            return TrashBatchRestoreOutcome(0, 0, "لا توجد عناصر محددة للاستعادة.")
+        }
+        var restored = 0
+        var failed = 0
+        for (id in distinctIds) {
+            val outcome = restoreItem(id)
+            if (outcome.restored) restored++ else failed++
+        }
+        val msg = when {
+            restored > 0 && failed == 0 -> "تمت استعادة $restored عنصر من سلة المهملات بنجاح."
+            restored > 0 -> "تمت استعادة $restored عنصر وتعذّرت استعادة $failed عنصر."
+            else -> "تعذّرت استعادة العناصر من سلة المهملات."
+        }
+        return TrashBatchRestoreOutcome(restoredCount = restored, failedCount = failed, messageAr = msg)
+    }
+
+    @Synchronized
+    fun restoreAll(): TrashBatchRestoreOutcome {
+        val active = listActiveItems()
+        if (active.isEmpty()) {
+            return TrashBatchRestoreOutcome(0, 0, "سلة المهملات فارغة حالياً.")
+        }
+        return restoreItems(active.map { it.id })
+    }
+
+    @Synchronized
     fun purgeExpired(nowMillis: Long = System.currentTimeMillis()): TrashPurgeOutcome {
         val records = loadManifestLocked()
         if (records.isEmpty()) return TrashPurgeOutcome(0, 0L)
@@ -153,6 +182,22 @@ class FileTrashManager(
 
         if (purgedCount > 0) {
             saveManifestLocked(remaining)
+        }
+        return TrashPurgeOutcome(purgedCount = purgedCount, freedBytes = freedBytes)
+    }
+
+    @Synchronized
+    fun emptyTrash(): TrashPurgeOutcome {
+        val records = loadManifestLocked()
+        var purgedCount = 0
+        var freedBytes = 0L
+        for (record in records) {
+            deleteTrashPayload(record)
+            purgedCount++
+            freedBytes += record.sizeBytes
+        }
+        if (records.isNotEmpty()) {
+            saveManifestLocked(emptyList())
         }
         return TrashPurgeOutcome(purgedCount = purgedCount, freedBytes = freedBytes)
     }

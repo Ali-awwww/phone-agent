@@ -33,12 +33,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.files.FileCleanupBatch
 import com.example.files.TrashItemRecord
@@ -305,14 +310,238 @@ fun FileCleanupBatchApprovalDialog(
 }
 
 @Composable
+fun TrashBinContent(
+    items: List<TrashItemRecord>,
+    onRestoreItem: (String) -> Unit,
+    onPermanentDeleteItem: (String) -> Unit,
+    onRestoreAll: (() -> Unit)? = null,
+    onEmptyTrash: (() -> Unit)? = null,
+    listMaxHeight: Dp = 380.dp,
+    modifier: Modifier = Modifier
+) {
+    var confirmEmptyTrash by remember { mutableStateOf(false) }
+    val totalBytes = remember(items) { items.sumOf { it.sizeBytes } }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = CyberSurfaceElevated,
+            border = BorderStroke(0.75.dp, CyberBorderGlow.copy(alpha = 0.65f))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = if (items.isEmpty()) {
+                        "سلة المهملات فارغة حالياً"
+                    } else {
+                        "العناصر في السلة: ${items.size} • المساحة المحفوظة: ${formatFileSize(totalBytes)}"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = CyberElectricCyan
+                )
+                Text(
+                    text = "تُحفظ العناصر المحذوفة محلياً لمدة 7 أيام مع إمكانية التراجع والاستعادة، ثم تُحذف نهائياً تلقائياً عند انتهاء المدة.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CyberTextSecondary
+                )
+            }
+        }
+
+        if (items.isNotEmpty() && (onRestoreAll != null || onEmptyTrash != null)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (onRestoreAll != null) {
+                    Button(
+                        onClick = {
+                            confirmEmptyTrash = false
+                            onRestoreAll()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("restore_all_trash_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CyberElectricBlue,
+                            contentColor = CyberOnCyan
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.RestoreFromTrash,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("استعادة الكل", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+                if (onEmptyTrash != null) {
+                    OutlinedButton(
+                        onClick = {
+                            if (confirmEmptyTrash) {
+                                confirmEmptyTrash = false
+                                onEmptyTrash()
+                            } else {
+                                confirmEmptyTrash = true
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("empty_trash_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, StatusCancelled),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = StatusCancelledContainer,
+                            contentColor = StatusCancelled
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteForever,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (confirmEmptyTrash) "تأكيد الإفراغ" else "إفراغ السلة",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        if (items.isEmpty()) {
+            Text(
+                text = "لا توجد ملفات أو مجلدات في سلة المهملات.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = CyberTextSecondary,
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = listMaxHeight),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(items, key = { it.id }) { item ->
+                    Surface(
+                        modifier = Modifier.testTag("trash_item_card_${item.id}"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = CyberBgDeep,
+                        border = BorderStroke(0.8.dp, CyberBorderGlow.copy(alpha = 0.7f))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = item.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CyberTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = item.remainingDurationAr(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = StatusPending,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = "${if (item.isDirectory) "مجلد فارغ" else formatFileSize(item.sizeBytes)} • ${item.originalPath}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CyberTextSecondary
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { onRestoreItem(item.id) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("restore_trash_item_${item.id}"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = CyberElectricBlue,
+                                        contentColor = CyberOnCyan
+                                    )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.RestoreFromTrash,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("استعادة", fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = { onPermanentDeleteItem(item.id) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("delete_trash_item_${item.id}"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, StatusCancelled),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = StatusCancelledContainer,
+                                        contentColor = StatusCancelled
+                                    )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteForever,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("حذف نهائي", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun FileTrashDialog(
     items: List<TrashItemRecord>,
     onRestoreItem: (String) -> Unit,
     onPermanentDeleteItem: (String) -> Unit,
+    onRestoreAll: (() -> Unit)? = null,
+    onEmptyTrash: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("file_trash_dialog"),
         containerColor = CyberSurfaceNavy,
         shape = RoundedCornerShape(22.dp),
         icon = {
@@ -324,116 +553,20 @@ fun FileTrashDialog(
         },
         title = {
             Text(
-                text = "سلة المهملات (تُحفظ 7 أيام)",
+                text = "سلة المهملات المحلية (7 أيام)",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = CyberElectricCyan
             )
         },
         text = {
-            if (items.isEmpty()) {
-                Text(
-                    text = "سلة المهملات فارغة حالياً. تُحفظ العناصر المحذوفة هنا لمدة 7 أيام ثم تُحذف نهائياً تلقائياً.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = CyberTextSecondary
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 380.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(items, key = { it.id }) { item ->
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = CyberBgDeep,
-                            border = BorderStroke(0.8.dp, CyberBorderGlow.copy(alpha = 0.7f))
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = item.name,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = CyberTextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = "متبقي ${item.remainingDays()} أيام",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = StatusPending,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Text(
-                                    text = "${if (item.isDirectory) "مجلد فارغ" else formatFileSize(item.sizeBytes)} • ${item.originalPath}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = CyberTextSecondary
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Button(
-                                        onClick = { onRestoreItem(item.id) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(48.dp)
-                                            .testTag("restore_trash_item_${item.id}"),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = CyberElectricBlue,
-                                            contentColor = CyberOnCyan
-                                        )
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.RestoreFromTrash,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("استعادة", fontWeight = FontWeight.Bold)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { onPermanentDeleteItem(item.id) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(48.dp)
-                                            .testTag("delete_trash_item_${item.id}"),
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, StatusCancelled),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            containerColor = StatusCancelledContainer,
-                                            contentColor = StatusCancelled
-                                        )
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DeleteForever,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("حذف نهائي", fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            TrashBinContent(
+                items = items,
+                onRestoreItem = onRestoreItem,
+                onPermanentDeleteItem = onPermanentDeleteItem,
+                onRestoreAll = onRestoreAll,
+                onEmptyTrash = onEmptyTrash
+            )
         },
         confirmButton = {
             TextButton(

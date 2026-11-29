@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.AlertDialog
@@ -50,6 +52,7 @@ import com.example.R
 import com.example.data.local.ActionLogEntity
 import com.example.data.local.ActionStatus
 import com.example.ui.components.CyberPanelCard
+import com.example.ui.components.TrashBinContent
 import com.example.ui.theme.CyberBorderGlow
 import com.example.ui.theme.CyberElectricBlue
 import com.example.ui.theme.CyberElectricCyan
@@ -76,6 +79,7 @@ fun ActionLogScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showClearLogsConfirmDialog by remember { mutableStateOf(false) }
+    var showTrashSection by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -96,12 +100,12 @@ fun ActionLogScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stringResource(R.string.logs_title),
+                    text = if (showTrashSection) "سلة المهملات المحلية" else stringResource(R.string.logs_title),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = CyberElectricCyan
                 )
-                if (state.logs.isNotEmpty()) {
+                if (!showTrashSection && state.logs.isNotEmpty()) {
                     TextButton(
                         onClick = { showClearLogsConfirmDialog = true },
                         modifier = Modifier.testTag("clear_logs_button")
@@ -111,6 +115,55 @@ fun ActionLogScreen(
                         Text(stringResource(R.string.logs_clear), color = StatusCancelled)
                     }
                 }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = !showTrashSection,
+                    onClick = { showTrashSection = false },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("tab_action_logs"),
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = CyberSurfaceNavy,
+                        labelColor = CyberTextPrimary,
+                        selectedContainerColor = CyberElectricBlue,
+                        selectedLabelColor = Color.White
+                    ),
+                    border = BorderStroke(0.8.dp, if (!showTrashSection) CyberElectricCyan else CyberBorderGlow),
+                    leadingIcon = {
+                        Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                    },
+                    label = { Text("سجل الأفعال (${state.totalCount})") }
+                )
+                FilterChip(
+                    selected = showTrashSection,
+                    onClick = {
+                        showTrashSection = true
+                        viewModel.refreshTrashItems(purgeExpired = true)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("tab_trash_bin"),
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = CyberSurfaceNavy,
+                        labelColor = CyberTextPrimary,
+                        selectedContainerColor = CyberElectricBlue,
+                        selectedLabelColor = Color.White
+                    ),
+                    border = BorderStroke(0.8.dp, if (showTrashSection) CyberElectricCyan else CyberBorderGlow),
+                    leadingIcon = {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                    },
+                    label = { Text("سلة المهملات (${state.trashItems.size})") }
+                )
             }
 
             if (showClearLogsConfirmDialog) {
@@ -163,44 +216,46 @@ fun ActionLogScreen(
                 )
             }
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    FilterChip(
-                        selected = state.selectedFilter == null,
-                        onClick = { viewModel.setFilter(null) },
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = CyberSurfaceNavy,
-                            labelColor = CyberTextPrimary,
-                            selectedContainerColor = CyberElectricBlue,
-                            selectedLabelColor = Color.White
-                        ),
-                        border = BorderStroke(0.8.dp, if (state.selectedFilter == null) CyberElectricCyan else CyberBorderGlow),
-                        label = { Text("الكل") }
+            if (!showTrashSection) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChip(
+                            selected = state.selectedFilter == null,
+                            onClick = { viewModel.setFilter(null) },
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = CyberSurfaceNavy,
+                                labelColor = CyberTextPrimary,
+                                selectedContainerColor = CyberElectricBlue,
+                                selectedLabelColor = Color.White
+                            ),
+                            border = BorderStroke(0.8.dp, if (state.selectedFilter == null) CyberElectricCyan else CyberBorderGlow),
+                            label = { Text("الكل") }
+                        )
+                    }
+                    val primaryStatuses = listOf(
+                        ActionStatus.SUCCESS,
+                        ActionStatus.UNVERIFIED,
+                        ActionStatus.PENDING_APPROVAL,
+                        ActionStatus.CANCELLED,
+                        ActionStatus.FAILED
                     )
-                }
-                val primaryStatuses = listOf(
-                    ActionStatus.SUCCESS,
-                    ActionStatus.UNVERIFIED,
-                    ActionStatus.PENDING_APPROVAL,
-                    ActionStatus.CANCELLED,
-                    ActionStatus.FAILED
-                )
-                items(primaryStatuses) { status ->
-                    val selected = state.selectedFilter == status
-                    FilterChip(
-                        selected = selected,
-                        onClick = { viewModel.setFilter(status) },
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = CyberSurfaceNavy,
-                            labelColor = CyberTextPrimary,
-                            selectedContainerColor = CyberElectricBlue,
-                            selectedLabelColor = Color.White
-                        ),
-                        border = BorderStroke(0.8.dp, if (selected) CyberElectricCyan else CyberBorderGlow),
-                        label = { Text(status.labelAr) }
-                    )
+                    items(primaryStatuses) { status ->
+                        val selected = state.selectedFilter == status
+                        FilterChip(
+                            selected = selected,
+                            onClick = { viewModel.setFilter(status) },
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = CyberSurfaceNavy,
+                                labelColor = CyberTextPrimary,
+                                selectedContainerColor = CyberElectricBlue,
+                                selectedLabelColor = Color.White
+                            ),
+                            border = BorderStroke(0.8.dp, if (selected) CyberElectricCyan else CyberBorderGlow),
+                            label = { Text(status.labelAr) }
+                        )
+                    }
                 }
             }
 
@@ -217,7 +272,12 @@ fun ActionLogScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(msg, style = MaterialTheme.typography.bodyMedium, color = CyberTextPrimary)
+                        Text(
+                            msg,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CyberTextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
                         TextButton(onClick = { viewModel.clearFeedback() }) {
                             Text("إغلاق", color = CyberElectricCyan)
                         }
@@ -225,7 +285,19 @@ fun ActionLogScreen(
                 }
             }
 
-            if (state.logs.isEmpty()) {
+            if (showTrashSection) {
+                TrashBinContent(
+                    items = state.trashItems,
+                    onRestoreItem = { id -> viewModel.restoreTrashItem(id) },
+                    onPermanentDeleteItem = { id -> viewModel.permanentlyDeleteTrashItem(id) },
+                    onRestoreAll = { viewModel.restoreAllTrashItems() },
+                    onEmptyTrash = { viewModel.emptyTrash() },
+                    listMaxHeight = 520.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("action_log_trash_section")
+                )
+            } else if (state.logs.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

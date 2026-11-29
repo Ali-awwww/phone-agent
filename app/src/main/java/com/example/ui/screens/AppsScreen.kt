@@ -70,6 +70,7 @@ import com.example.model.AppFolder
 import com.example.organizer.AppOrganizer
 import com.example.organizer.InstalledAppInfo
 import com.example.ui.components.CyberPanelCard
+import com.example.ui.components.GameAccessibilityGateDialog
 import com.example.ui.components.MarkdownText
 import com.example.ui.components.PlayFeatureInfoDialog
 import com.example.ui.components.PlayWithAgentPromoCard
@@ -523,6 +524,22 @@ fun AppsScreen(
                 showPlayFeatureDialog = false
                 onOpenPermissionsTab()
             }
+        )
+    }
+
+    state.gameGateBlockedState?.let { (appLabel, explanationAr) ->
+        GameAccessibilityGateDialog(
+            appLabel = appLabel,
+            explanationAr = explanationAr,
+            onOpenAccessibilitySettings = {
+                viewModel.dismissGameGateDialog()
+                PermissionHelper.openPermissionSettings(context, AgentPermissionType.ACCESSIBILITY)
+            },
+            onOpenPermissionsTab = {
+                viewModel.dismissGameGateDialog()
+                onOpenPermissionsTab()
+            },
+            onDismiss = { viewModel.dismissGameGateDialog() }
         )
     }
 }

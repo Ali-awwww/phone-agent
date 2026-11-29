@@ -330,9 +330,29 @@ class AppOrganizer(
         app: InstalledAppInfo,
         onProgress: ((String) -> Unit)? = null
     ): String {
+        val gameGate = com.example.game.GameAccessGate.checkBeforeOpeningApp(
+            context = context,
+            packageName = app.packageName,
+            label = app.label,
+            knownFolder = app.folder
+        )
+        if (!gameGate.allowed) {
+            actionLogRepository.logAction(
+                title = "منع فتح لعبة «${app.label}» — إمكانية الوصول معطّلة",
+                details = gameGate.explanationAr,
+                status = ActionStatus.CANCELLED,
+                actionType = "GAME_GATE_BLOCKED_ACCESSIBILITY"
+            )
+            return gameGate.explanationAr
+        }
+
         val service = ScreenStateBridge.getService()
         if (service == null) {
-            val notice = "خدمة إمكانية الوصول غير مفعلة. لا يمكن قراءة شاشة التطبيق دون تفعيلها."
+            val notice = if (gameGate.isGame) {
+                com.example.game.GameAccessGate.buildStepByStepAccessibilityGuideAr(app.label)
+            } else {
+                "خدمة إمكانية الوصول غير مفعلة. لا يمكن قراءة شاشة التطبيق دون تفعيلها."
+            }
             actionLogRepository.logAction(
                 title = "تعذر تلخيص «${app.label}»",
                 details = notice,
@@ -446,12 +466,7 @@ class AppOrganizer(
                 .any { text.contains(it) } -> AppFolder.COMMUNICATION
             listOf("docs", "sheets", "drive", "gmail", "outlook", "office", "slack", "teams", "zoom", "meet", "calendar", "notes", "keep", "عمل", "بريد", "ملاحظات", "تقويم")
                 .any { text.contains(it) } -> AppFolder.WORK
-            listOf(
-                "game", "pubg", "chess", "puzzle", "roblox", "minecraft", "clash", "unity",
-                "arcade", "racing", "shooter", "strategy", "trivia", "sudoku", "candy",
-                "subway", "freefire", "garena", "supercell", "brawl", "ludo", "domino",
-                "ألعاب", "العاب", "لعبة", "شطرنج", "لودو", "سباق", "كلمات"
-            ).any { text.contains(it) } -> AppFolder.GAMES
+            com.example.game.GameAccessGate.matchesGameHeuristic(pkg, label) -> AppFolder.GAMES
             listOf("amazon", "noon", "aliexpress", "ebay", "shop", "store", "market", "shein", "talabat", "hungerstation", "تسوق", "متجر", "طلبات")
                 .any { text.contains(it) } -> AppFolder.SHOPPING
             listOf("youtube", "spotify", "netflix", "music", "video", "camera", "gallery", "photos", "tiktok", "instagram", "twitch", "وسائط", "فيديو", "موسيقى", "كاميرا", "صور")

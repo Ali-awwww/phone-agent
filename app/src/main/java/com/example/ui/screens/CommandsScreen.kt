@@ -34,23 +34,28 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Stop
@@ -94,7 +99,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ChatMessageType
+import com.example.modes.AgentMode
 import com.example.network.NetworkTier
+import com.example.permissions.AgentPermissionType
 import com.example.permissions.PermissionHelper
 import com.example.policy.AgentPromptRules
 import com.example.ui.components.AppPickerForGameplayDialog
@@ -106,6 +113,7 @@ import com.example.ui.components.CyberPlanCard
 import com.example.ui.components.FileCleanupBatchApprovalDialog
 import com.example.ui.components.FilePermissionExplanationDialog
 import com.example.ui.components.FileTrashDialog
+import com.example.ui.components.GameAccessibilityGateDialog
 import com.example.ui.components.MemoryAndHabitsDialog
 import com.example.ui.components.MorningRoutineApprovalDialog
 import com.example.ui.components.PlayFeatureInfoDialog
@@ -125,6 +133,7 @@ import com.example.ui.theme.CyberTextPrimary
 import com.example.ui.theme.CyberTextSecondary
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCancelledContainer
+import com.example.ui.theme.StatusCyanInfoContainer
 import com.example.ui.theme.StatusPending
 import com.example.ui.theme.StatusPendingContainer
 import com.example.ui.theme.StatusSuccess
@@ -221,6 +230,7 @@ fun CommandsScreen(
         listOf(
             "الروتين الصباحي",
             "لخّص يومي",
+            "سلة المهملات",
             "اعرض ألعابي",
             "تولّي اللعب",
             "ماذا فعلت؟",
@@ -326,6 +336,22 @@ fun CommandsScreen(
                                 )
                             }
                             IconButton(
+                                onClick = { viewModel.openTrashDialog() },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("open_trash_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = if (state.trashItems.isNotEmpty()) {
+                                        "سلة المهملات (${state.trashItems.size})"
+                                    } else {
+                                        "سلة المهملات"
+                                    },
+                                    tint = if (state.trashItems.isNotEmpty()) StatusPending else CyberElectricCyan
+                                )
+                            }
+                            IconButton(
                                 onClick = { viewModel.analyzeAndPlanCommand("العب لعبة") },
                                 modifier = Modifier
                                     .size(48.dp)
@@ -408,6 +434,16 @@ fun CommandsScreen(
                     onCheckConnection = { viewModel.checkModelConnection() }
                 )
             }
+
+            AgentModeSelectorBar(
+                activeMode = state.activeAgentMode,
+                enabled = !isAnyTaskRunning,
+                onSelectMode = { mode ->
+                    val nextMode = if (state.activeAgentMode == mode) AgentMode.NORMAL else mode
+                    viewModel.selectAgentMode(nextMode)
+                },
+                onResetMode = { viewModel.selectAgentMode(AgentMode.NORMAL) }
+            )
 
             // 3) منطقة فقاعات الدردشة + الخطة النشطة + فقاعة التنفيذ الحي ضمن التدفق الطبيعي
             LazyColumn(
@@ -536,6 +572,14 @@ fun CommandsScreen(
                     suggestion = suggestion,
                     onPrepareCommand = { viewModel.applyPredictiveSuggestion() },
                     onDismiss = { viewModel.dismissPredictiveSuggestion() }
+                )
+            }
+
+            if (state.lastUndoableTrashRecords.isNotEmpty()) {
+                UndoLastTrashBanner(
+                    count = state.lastUndoableTrashRecords.size,
+                    onUndo = { viewModel.undoLastTrashedBatch() },
+                    onOpenTrash = { viewModel.openTrashDialog() }
                 )
             }
 
@@ -865,7 +909,25 @@ fun CommandsScreen(
             items = state.trashItems,
             onRestoreItem = { id -> viewModel.restoreTrashItem(id) },
             onPermanentDeleteItem = { id -> viewModel.permanentlyDeleteTrashItem(id) },
+            onRestoreAll = { viewModel.restoreAllTrashItems() },
+            onEmptyTrash = { viewModel.emptyTrashPermanently() },
             onDismiss = { viewModel.dismissTrashDialog() }
+        )
+    }
+
+    state.gameGateBlockedState?.let { (appLabel, explanationAr) ->
+        GameAccessibilityGateDialog(
+            appLabel = appLabel,
+            explanationAr = explanationAr,
+            onOpenAccessibilitySettings = {
+                viewModel.dismissGameGateDialog()
+                PermissionHelper.openPermissionSettings(context, AgentPermissionType.ACCESSIBILITY)
+            },
+            onOpenPermissionsTab = {
+                viewModel.dismissGameGateDialog()
+                onOpenPermissionsTab()
+            },
+            onDismiss = { viewModel.dismissGameGateDialog() }
         )
     }
 
@@ -1539,6 +1601,205 @@ private fun DebugAppCheckTokenBox(
                 color = CyberTextSecondary,
                 softWrap = true
             )
+        }
+    }
+}
+
+@Composable
+private fun AgentModeSelectorBar(
+    activeMode: AgentMode,
+    enabled: Boolean,
+    onSelectMode: (AgentMode) -> Unit,
+    onResetMode: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("agent_mode_selector_bar"),
+        shape = RoundedCornerShape(14.dp),
+        color = CyberSurfaceNavy,
+        border = BorderStroke(
+            0.8.dp,
+            if (activeMode != AgentMode.NORMAL) CyberElectricCyan.copy(alpha = 0.7f) else CyberBorderGlow.copy(alpha = 0.55f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "الأوضاع الذكية:",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = CyberTextSecondary
+                )
+                Surface(
+                    modifier = Modifier.testTag("active_mode_badge"),
+                    shape = CircleShape,
+                    color = if (activeMode == AgentMode.NORMAL) CyberSurfaceElevated else StatusCyanInfoContainer,
+                    border = BorderStroke(
+                        0.75.dp,
+                        if (activeMode == AgentMode.NORMAL) CyberBorderGlow else CyberElectricCyan.copy(alpha = 0.7f)
+                    )
+                ) {
+                    Text(
+                        text = activeMode.titleAr,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (activeMode == AgentMode.NORMAL) CyberTextSecondary else CyberElectricCyan,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items(AgentMode.selectableModes, key = { it.name }) { mode ->
+                    val selected = activeMode == mode
+                    val icon = when (mode) {
+                        AgentMode.LEARNING -> Icons.Rounded.School
+                        AgentMode.CLEANING -> Icons.Rounded.CleaningServices
+                        AgentMode.TRAVEL -> Icons.Rounded.FlightTakeoff
+                        AgentMode.NORMAL -> Icons.Rounded.School
+                    }
+                    val tag = when (mode) {
+                        AgentMode.LEARNING -> "mode_chip_learning"
+                        AgentMode.CLEANING -> "mode_chip_cleaning"
+                        AgentMode.TRAVEL -> "mode_chip_travel"
+                        AgentMode.NORMAL -> "mode_chip_normal"
+                    }
+                    FilterChip(
+                        selected = selected,
+                        enabled = enabled,
+                        onClick = { onSelectMode(mode) },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag(tag),
+                        shape = CircleShape,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = CyberSurfaceElevated,
+                            labelColor = CyberTextPrimary,
+                            selectedContainerColor = CyberElectricBlue,
+                            selectedLabelColor = Color.White
+                        ),
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (selected) CyberElectricCyan else CyberBorderGlow.copy(alpha = 0.65f)
+                        ),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = mode.titleAr,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    )
+                }
+
+                if (activeMode != AgentMode.NORMAL) {
+                    item(key = "reset_mode") {
+                        OutlinedButton(
+                            onClick = onResetMode,
+                            enabled = enabled,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("mode_reset_button"),
+                            shape = CircleShape,
+                            border = BorderStroke(0.8.dp, CyberBorderGlow)
+                        ) {
+                            Text(
+                                text = "الوضع العادي",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CyberTextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UndoLastTrashBanner(
+    count: Int,
+    onUndo: () -> Unit,
+    onOpenTrash: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("undo_last_trash_banner"),
+        shape = RoundedCornerShape(14.dp),
+        color = StatusPendingContainer,
+        border = BorderStroke(1.dp, StatusPending.copy(alpha = 0.7f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "نُقل $count عنصر إلى سلة 7 أيام",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = CyberTextPrimary,
+                modifier = Modifier.weight(1f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Button(
+                onClick = onUndo,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("undo_last_trash_button"),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CyberElectricBlue,
+                    contentColor = CyberOnCyan
+                ),
+                contentPadding = PaddingValues(horizontal = 10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Undo,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text("تراجع / استعادة", fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = onOpenTrash,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("banner_open_trash_button"),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(0.8.dp, CyberBorderGlow),
+                contentPadding = PaddingValues(horizontal = 10.dp)
+            ) {
+                Text("السلة", color = CyberElectricCyan, maxLines = 1)
+            }
         }
     }
 }

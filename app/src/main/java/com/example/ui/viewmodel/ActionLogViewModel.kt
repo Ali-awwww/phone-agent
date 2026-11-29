@@ -7,6 +7,8 @@ import com.example.data.local.ActionLogEntity
 import com.example.data.local.ActionLogRepository
 import com.example.data.local.ActionStatus
 import com.example.executor.CommandExecutor
+import com.example.files.PhoneFileManager
+import com.example.files.TrashItemRecord
 import com.example.organizer.AppOrganizer
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,26 +25,30 @@ data class ActionLogUiState(
     val selectedFilter: ActionStatus? = null,
     val feedbackMessage: String? = null,
     val hasMoreLogs: Boolean = false,
-    val totalCount: Int = 0
+    val totalCount: Int = 0,
+    val trashItems: List<TrashItemRecord> = emptyList()
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ActionLogViewModel(
     private val actionLogRepository: ActionLogRepository,
     private val appOrganizer: AppOrganizer,
-    private val commandExecutor: CommandExecutor
+    private val commandExecutor: CommandExecutor,
+    private val phoneFileManager: PhoneFileManager? = null
 ) : ViewModel() {
 
     private val selectedFilter = MutableStateFlow<ActionStatus?>(null)
     private val feedbackMessage = MutableStateFlow<String?>(null)
     private val pageLimit = MutableStateFlow(ActionLogRepository.DEFAULT_PAGE_SIZE)
+    private val trashItems = MutableStateFlow<List<TrashItemRecord>>(emptyList())
 
     val uiState: StateFlow<ActionLogUiState> = combine(
         pageLimit.flatMapLatest { limit -> actionLogRepository.observePagedLogs(limit) },
         actionLogRepository.observeLogsCount(),
         selectedFilter,
-        feedbackMessage
-    ) { logs, totalCount, filter, feedback ->
+        feedbackMessage,
+        trashItems
+    ) { logs, totalCount, filter, feedback, trash ->
         val filtered = if (filter == null) {
             logs
         } else {
@@ -53,7 +59,8 @@ class ActionLogViewModel(
             selectedFilter = filter,
             feedbackMessage = feedback,
             hasMoreLogs = totalCount > logs.size,
-            totalCount = totalCount
+            totalCount = totalCount,
+            trashItems = trash
         )
     }.stateIn(
         scope = viewModelScope,
@@ -61,12 +68,70 @@ class ActionLogViewModel(
         initialValue = ActionLogUiState()
     )
 
+    init {
+        refreshTrashItems(purgeExpired = true)
+    }
+
     fun setFilter(filter: ActionStatus?) {
         selectedFilter.value = filter
     }
 
     fun loadMoreLogs() {
         pageLimit.value += ActionLogRepository.DEFAULT_PAGE_SIZE
+    }
+
+    fun refreshTrashItems(purgeExpired: Boolean = false) {
+        val fm = phoneFileManager ?: return
+        viewModelScope.launch {
+            if (purgeExpired) {
+                runCatching { fm.purgeExpiredTrash() }
+            }
+            trashItems.value = runCatching { fm.listTrashItems() }.getOrDefault(emptyList())
+        }
+    }
+
+    fun restoreTrashItem(id: String) {
+        val fm = phoneFileManager ?: return
+        viewModelScope.launch {
+            val outcome = fm.restoreTrashItem(id)
+            trashItems.value = fm.listTrashItems()
+            feedbackMessage.value = outcome.messageAr
+        }
+    }
+
+    fun restoreAllTrashItems() {
+        val fm = phoneFileManager ?: return
+        viewModelScope.launch {
+            val outcome = fm.restoreAllTrashItems()
+            trashItems.value = fm.listTrashItems()
+            feedbackMessage.value = outcome.messageAr
+        }
+    }
+
+    fun permanentlyDeleteTrashItem(id: String) {
+        val fm = phoneFileManager ?: return
+        viewModelScope.launch {
+            val deleted = fm.permanentlyDeleteTrashItem(id)
+            trashItems.value = fm.listTrashItems()
+            feedbackMessage.value = if (deleted) {
+                "تم الحذف النهائي للعنصر من سلة المهملات."
+            } else {
+                "العنصر غير موجود في سلة المهملات."
+            }
+        }
+    }
+
+    fun emptyTrash() {
+        val fm = phoneFileManager ?: return
+        viewModelScope.launch {
+            val outcome = fm.emptyTrash()
+            trashItems.value = fm.listTrashItems()
+            feedbackMessage.value = if (outcome.purgedCount > 0) {
+                "تم إفراغ سلة المهملات وحذف ${outcome.purgedCount} عنصر نهائياً."
+            } else {
+                "سلة المهملات فارغة بالفعل."
+            }
+        }
     }
 
     fun undoAction(log: ActionLogEntity) {
@@ -90,6 +155,20 @@ class ActionLogViewModel(
                     "CANCEL_REMINDER" -> {
                         val reminderId = json.getInt("reminderId")
                         commandExecutor.cancelScheduledReminder(reminderId)
+                    }
+                    "UNDO_FILE_TRASH" -> {
+                        val fm = phoneFileManager ?: return@runCatching false
+                        val arr = json.optJSONArray("trashIds") ?: return@runCatching false
+                        val ids = buildList {
+                            for (i in 0 until arr.length()) {
+                                val id = arr.optString(i)
+                                if (id.isNotBlank()) add(id)
+                            }
+                        }
+                        if (ids.isEmpty()) return@runCatching false
+                        val outcome = fm.restoreTrashItems(ids)
+                        trashItems.value = fm.listTrashItems()
+                        outcome.restoredCount > 0
                     }
                     else -> false
                 }
@@ -118,11 +197,17 @@ class ActionLogViewModel(
     class Factory(
         private val actionLogRepository: ActionLogRepository,
         private val appOrganizer: AppOrganizer,
-        private val commandExecutor: CommandExecutor
+        private val commandExecutor: CommandExecutor,
+        private val phoneFileManager: PhoneFileManager? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return ActionLogViewModel(actionLogRepository, appOrganizer, commandExecutor) as T
+            return ActionLogViewModel(
+                actionLogRepository = actionLogRepository,
+                appOrganizer = appOrganizer,
+                commandExecutor = commandExecutor,
+                phoneFileManager = phoneFileManager
+            ) as T
         }
     }
 }

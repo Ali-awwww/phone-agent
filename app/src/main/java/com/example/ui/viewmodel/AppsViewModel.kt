@@ -41,6 +41,7 @@ data class AppsUiState(
     val summarizingElapsedSeconds: Int = 0,
     val summarizeBlockedReason: SummarizeBlockedReason? = null,
     val appSummaryResult: Pair<String, String>? = null,
+    val gameGateBlockedState: Pair<String, String>? = null,
     val statusMessage: String? = null
 ) {
     val filteredApps: List<InstalledAppInfo>
@@ -156,6 +157,22 @@ class AppsViewModel(
     }
 
     fun openApp(context: Context, app: InstalledAppInfo) {
+        val gate = com.example.game.GameAccessGate.checkBeforeOpeningApp(
+            context = context,
+            packageName = app.packageName,
+            label = app.label,
+            knownFolder = app.folder
+        )
+        if (!gate.allowed) {
+            _state.update {
+                it.copy(
+                    gameGateBlockedState = gate.appLabel to gate.explanationAr,
+                    statusMessage = "خدمة إمكانية الوصول غير مفعّلة لفتح «${app.label}»."
+                )
+            }
+            return
+        }
+
         val intent = AppOrganizer.createLaunchIntent(context, app.packageName)
         if (intent != null) {
             runCatching { context.startActivity(intent) }
@@ -165,6 +182,10 @@ class AppsViewModel(
         } else {
             _state.update { it.copy(statusMessage = "لا يمكن فتح «${app.label}» مباشرة.") }
         }
+    }
+
+    fun dismissGameGateDialog() {
+        _state.update { it.copy(gameGateBlockedState = null) }
     }
 
     private var summarizeJob: Job? = null

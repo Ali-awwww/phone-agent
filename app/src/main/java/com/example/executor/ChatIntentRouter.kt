@@ -2,6 +2,7 @@ package com.example.executor
 
 import com.example.data.local.AgentTaskType
 import com.example.model.AppFolder
+import com.example.modes.AgentMode
 import org.json.JSONObject
 import java.util.Calendar
 
@@ -55,6 +56,12 @@ sealed interface ChatRouteIntent {
 
     data class LocalToggleWifi(
         val enableHint: Boolean?,
+        val rawCommand: String
+    ) : ChatRouteIntent
+
+    data class ActivateAgentMode(
+        val mode: AgentMode,
+        val enable: Boolean,
         val rawCommand: String
     ) : ChatRouteIntent
 }
@@ -128,6 +135,9 @@ object ChatIntentRouter {
         if (isScreenReadRequest(norm)) {
             return ChatRouteIntent.ReadScreen
         }
+
+        // 1.3 أوضاع الوكيل (وضع التعلّم، وضع التنظيف، وضع السفر، الوضع العادي)
+        detectAgentModeIntent(raw, norm)?.let { return it }
 
         // 1.4 الروتين الصباحي (أمر واحد بعد الموافقة الأولى)
         if (isMorningRoutineRequest(norm)) {
@@ -203,7 +213,56 @@ object ChatIntentRouter {
             is ChatRouteIntent.MorningRoutine,
             is ChatRouteIntent.LocalOpenApp,
             is ChatRouteIntent.LocalDialPhone,
-            is ChatRouteIntent.LocalToggleWifi -> ModelRouteTier.FLASH
+            is ChatRouteIntent.LocalToggleWifi,
+            is ChatRouteIntent.ActivateAgentMode -> ModelRouteTier.FLASH
+        }
+    }
+
+    private fun detectAgentModeIntent(raw: String, norm: String): ChatRouteIntent.ActivateAgentMode? {
+        val cleaned = norm.replace("؟", "").replace("?", "").replace("!", "").trim()
+        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|اشرح|معلومات\\s+عن|كيف\\s+يعمل|what\\s+is)\\b")
+            .containsMatchIn(cleaned)
+        if (isInformationalQuestion) return null
+
+        val disablePattern = Regex("(?:^|\\s)(?:اوقف|ايقاف|عطل|تعطيل|الغ|الغي|الغاء|انهاء|انه|اخرج\\s+من|خروج\\s+من|اطفئ|اطفاء|stop|disable|exit|deactivate|turn\\s+off)(?:\\s|$)")
+        val wantsDisable = disablePattern.containsMatchIn(cleaned)
+
+        val matchesLearning = listOf(
+            "وضع التعلم", "وضع الدراسة", "وضع المذاكرة", "learning mode", "study mode"
+        ).any { cleaned.contains(it) }
+        val matchesCleaning = listOf(
+            "وضع التنظيف", "cleaning mode", "cleanup mode"
+        ).any { cleaned.contains(it) }
+        val matchesTravel = listOf(
+            "وضع السفر", "وضع التنقل", "travel mode"
+        ).any { cleaned.contains(it) }
+        val matchesNormal = listOf(
+            "الوضع العادي", "الوضع الافتراضي", "اوقف الوضع", "الغاء الوضع", "انهاء الوضع",
+            "تعطيل الوضع", "اخرج من الوضع", "normal mode", "reset mode"
+        ).any { cleaned.contains(it) }
+
+        return when {
+            matchesLearning -> ChatRouteIntent.ActivateAgentMode(
+                mode = AgentMode.LEARNING,
+                enable = !wantsDisable,
+                rawCommand = raw
+            )
+            matchesCleaning -> ChatRouteIntent.ActivateAgentMode(
+                mode = AgentMode.CLEANING,
+                enable = !wantsDisable,
+                rawCommand = raw
+            )
+            matchesTravel -> ChatRouteIntent.ActivateAgentMode(
+                mode = AgentMode.TRAVEL,
+                enable = !wantsDisable,
+                rawCommand = raw
+            )
+            matchesNormal -> ChatRouteIntent.ActivateAgentMode(
+                mode = AgentMode.NORMAL,
+                enable = false,
+                rawCommand = raw
+            )
+            else -> null
         }
     }
 
@@ -493,7 +552,7 @@ object ChatIntentRouter {
         knownAppNames: List<String>
     ): Boolean {
         val phoneActionVerbs = listOf(
-            Regex("(?:^|\\s)(?:افتح|شغل|ابحث|اضغط|انقر|مرر|اسحب|تصفح|اضبط|فعل|عطل|اوقف|ثبت|انقل|اخف|اخفاء|صنف|تصنيف|ارفع|اخفض|خفض|زد|نقص|كتم|اكتم|اقفل|اغلق|سكر|اتصل\\s+ب|ارسل\\s+(?:رسالة|واتساب)|جرب\\s+(?:تطبيق|التطبيق|برنامج)|افحص\\s+(?:تطبيق|التطبيق|الشاشة)|لخص\\s+(?:تطبيق|التطبيق|الشاشة)|اقرا\\s+(?:تطبيق|التطبيق|الشاشة|شاشتي))"),
+            Regex("(?:^|\\s)(?:افتح|شغل|ابحث|اضغط|انقر|مرر|اسحب|تصفح|اضبط|فعل|عطل|اوقف|ثبت|انقل|اخف|اخفاء|صنف|تصنيف|ارفع|اخفض|خفض|زد|نقص|كتم|اكتم|اقفل|اغلق|سكر|اتصل\\s+ب|(?:و)?ارسل(?:ها|ه)?\\s+(?:رسالة|واتساب|في|علي|عبر|بـ?)|اكتب\\s+رسالة|جرب\\s+(?:تطبيق|التطبيق|برنامج)|افحص\\s+(?:تطبيق|التطبيق|الشاشة)|لخص\\s+(?:تطبيق|التطبيق|الشاشة)|اقرا\\s+(?:تطبيق|التطبيق|الشاشة|شاشتي))"),
             Regex("(?:رتب|نظم|تنظيم)\\s+(?:تطبيقات|التطبيقات|تطبيقاتي|العابي|الالعاب|مجلد|المجلدات|الشاشة)"),
             Regex("(?:اكتب|ادخل)\\s+(?:في|داخل)\\s+(?:حقل|مربع|التطبيق|الشاشة)"),
             Regex("\\b(?:open|launch|search\\s+(?:in|on|for)|turn\\s+(?:on|off)|enable|disable|toggle|tap|click|swipe|scroll|arrange|organize\\s+apps|send\\s+message|set\\s+alarm)\\b", RegexOption.IGNORE_CASE)

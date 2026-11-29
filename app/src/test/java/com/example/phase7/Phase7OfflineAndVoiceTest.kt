@@ -438,21 +438,35 @@ class Phase7OfflineAndVoiceTest {
         assertTrue(typoMatch is AppMatchResult.SingleMatch)
         assertEquals("WhatsApp", (typoMatch as AppMatchResult.SingleMatch).app.label)
 
-        // التحقق end-to-end من «افتح ايفتبول» عبر CommandsViewModel
+        // التحقق end-to-end من «افتح ايفتبول» عبر CommandsViewModel (مع تفعيل إمكانية الوصول لأن eFootball لعبة تخضع لبوابة الألعاب في المرحلة 8)
         registerFakeLauncherApp("jp.konami.pesam", "eFootball")
-        val (vm, _, _) = buildTestEnvironment(initialTier = NetworkTier.OFFLINE)
-        vm.refreshInstalledAppsCache(forceRefresh = true)
-        delay(200)
+        val a11yComponent = ComponentName(context, PhoneAgentAccessibilityService::class.java).flattenToString()
+        Settings.Secure.putString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            a11yComponent
+        )
+        try {
+            val (vm, _, _) = buildTestEnvironment(initialTier = NetworkTier.OFFLINE)
+            vm.refreshInstalledAppsCache(forceRefresh = true)
+            delay(200)
 
-        vm.analyzeAndPlanCommand("افتح ايفتبول")
-        awaitCondition {
-            chatHistoryRepo.messagesFlow.first().any {
-                it.sender == ChatSender.AGENT.name && it.text.contains("eFootball")
+            vm.analyzeAndPlanCommand("افتح ايفتبول")
+            awaitCondition {
+                chatHistoryRepo.messagesFlow.first().any {
+                    it.sender == ChatSender.AGENT.name && it.text.contains("eFootball")
+                }
             }
+            val launched = Shadows.shadowOf(context as Application).nextStartedActivity
+            assertNotNull(launched)
+            assertEquals("jp.konami.pesam", launched.`package`)
+        } finally {
+            Settings.Secure.putString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                ""
+            )
         }
-        val launched = Shadows.shadowOf(context as Application).nextStartedActivity
-        assertNotNull(launched)
-        assertEquals("jp.konami.pesam", launched.`package`)
     }
 
     @Test
@@ -526,23 +540,27 @@ class Phase7OfflineAndVoiceTest {
         assertTrue(vm.state.value.modelConnectionStatus is ModelConnectionStatus.Disconnected)
         vm.analyzeAndPlanCommand("اكتب رسالة تهنئة وأرسلها في واتساب")
         awaitCondition {
-            db.queuedCommandDao().getPendingCommands().isNotEmpty()
+            db.queuedCommandDao().getPendingCommands().isNotEmpty() &&
+                vm.state.value.queuedCommandsCount == 1
         }
 
         assertEquals(0, planCalls.get())
         assertEquals(1, vm.state.value.queuedCommandsCount)
 
         // عودة الشبكة -> تفريغ الطابور + إشعار
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         monitor.setTestOverride(NetworkTier.NORMAL)
         awaitCondition(timeoutMs = 5000L) {
-            db.queuedCommandDao().getPendingCommands().isEmpty()
+            val recentList = db.queuedCommandDao().getRecentCommands()
+            recentList.isNotEmpty() &&
+                recentList.first().status == QueuedCommandStatus.COMPLETED.name &&
+                Shadows.shadowOf(nm).allNotifications.isNotEmpty()
         }
 
         assertEquals(1, planCalls.get())
         val recent = db.queuedCommandDao().getRecentCommands()
         assertEquals(QueuedCommandStatus.COMPLETED.name, recent.first().status)
 
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val posted = Shadows.shadowOf(nm).allNotifications
         assertTrue("Expected notification after draining queued command", posted.isNotEmpty())
     }
