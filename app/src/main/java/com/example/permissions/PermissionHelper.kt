@@ -252,7 +252,7 @@ object PermissionHelper {
                 // Try next
             }
         }
-        return true
+        return false
     }
 
     fun openPermissionSettings(context: Context, type: AgentPermissionType): Boolean {
