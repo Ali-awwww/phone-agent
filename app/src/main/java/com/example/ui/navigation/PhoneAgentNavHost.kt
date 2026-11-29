@@ -161,7 +161,8 @@ fun PhoneAgentApp(
             memoryAndHabitPreferences = appContainer.memoryAndHabitPreferences,
             habitLearningEngine = appContainer.habitLearningEngine,
             networkConnectivityMonitor = appContainer.networkConnectivityMonitor,
-            queuedCommandDao = appContainer.queuedCommandDao
+            queuedCommandDao = appContainer.queuedCommandDao,
+            appUpdateManager = appContainer.appUpdateManager
         )
     )
     val appsViewModel: AppsViewModel = viewModel(
@@ -180,7 +181,8 @@ fun PhoneAgentApp(
             context = applicationContext,
             privacyPreferences = appContainer.privacyPreferences,
             userMemoryRepository = appContainer.userMemoryRepository,
-            memoryAndHabitPreferences = appContainer.memoryAndHabitPreferences
+            memoryAndHabitPreferences = appContainer.memoryAndHabitPreferences,
+            appUpdateManager = appContainer.appUpdateManager
         )
     )
 

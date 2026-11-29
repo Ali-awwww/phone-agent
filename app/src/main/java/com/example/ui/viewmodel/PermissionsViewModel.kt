@@ -12,6 +12,8 @@ import com.example.permissions.AgentPermissionItem
 import com.example.permissions.PermissionHelper
 import com.example.security.MemoryAndHabitPreferences
 import com.example.security.PrivacyPreferences
+import com.example.update.AppUpdateManager
+import com.example.update.ManualUpdateStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,11 +32,15 @@ class PermissionsViewModel(
             privacyPreferences = privacyPreferences
         )
     },
-    private val memoryAndHabitPreferences: MemoryAndHabitPreferences = MemoryAndHabitPreferences(appContext)
+    private val memoryAndHabitPreferences: MemoryAndHabitPreferences = MemoryAndHabitPreferences(appContext),
+    val appUpdateManager: AppUpdateManager = AppUpdateManager(appContext)
 ) : ViewModel() {
 
     private val _permissions = MutableStateFlow(PermissionHelper.getAllPermissionStatuses(appContext))
     val permissions: StateFlow<List<AgentPermissionItem>> = _permissions.asStateFlow()
+
+    val manualUpdateStatus: StateFlow<ManualUpdateStatus> = appUpdateManager.manualStatus
+    val currentAppVersion: String get() = AppUpdateManager.CURRENT_VERSION
 
     val isPrivacyModeEnabled: StateFlow<Boolean> = privacyPreferences.privacyModeEnabled
 
@@ -84,6 +90,12 @@ class PermissionsViewModel(
         memoryAndHabitPreferences.setMorningRoutineApproved(false)
     }
 
+    fun checkForUpdatesManually() {
+        viewModelScope.launch {
+            appUpdateManager.checkForUpdatesManually()
+        }
+    }
+
     fun refresh() {
         _permissions.value = PermissionHelper.getAllPermissionStatuses(appContext)
     }
@@ -92,7 +104,8 @@ class PermissionsViewModel(
         private val context: Context,
         private val privacyPreferences: PrivacyPreferences = PrivacyPreferences(context),
         private val userMemoryRepository: UserMemoryRepository? = null,
-        private val memoryAndHabitPreferences: MemoryAndHabitPreferences = MemoryAndHabitPreferences(context)
+        private val memoryAndHabitPreferences: MemoryAndHabitPreferences = MemoryAndHabitPreferences(context),
+        private val appUpdateManager: AppUpdateManager? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -105,11 +118,13 @@ class PermissionsViewModel(
                     privacyPreferences = privacyPreferences
                 )
             }
+            val updater = appUpdateManager ?: AppUpdateManager(appCtx)
             return PermissionsViewModel(
                 appContext = appCtx,
                 privacyPreferences = privacyPreferences,
                 userMemoryRepository = repo,
-                memoryAndHabitPreferences = memoryAndHabitPreferences
+                memoryAndHabitPreferences = memoryAndHabitPreferences,
+                appUpdateManager = updater
             ) as T
         }
     }

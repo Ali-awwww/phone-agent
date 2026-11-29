@@ -33,11 +33,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
@@ -210,19 +212,53 @@ fun CommandsScreen(
         Manifest.permission.RECORD_AUDIO
     ) == PackageManager.PERMISSION_GRANTED
 
-    LaunchedEffect(displayMessages.size, plan != null, showInChatExecutionBubble) {
-        val layoutInfo = listState.layoutInfo
-        val currentTotal = layoutInfo.totalItemsCount
-        val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-        val isNearBottom = currentTotal == 0 || lastVisibleIndex >= currentTotal - 3
+    var hasInitialScrolledToBottom by remember { mutableStateOf(false) }
 
+    fun calculateTotalChatItems(): Int {
         val headerCount = if (displayMessages.isEmpty()) 2 else 1
-        val totalItems = headerCount +
+        return headerCount +
             displayMessages.size +
             (if (plan != null) 1 else 0) +
             (if (showInChatExecutionBubble) 1 else 0)
-        if (totalItems > 0 && isNearBottom) {
-            listState.animateScrollToItem(totalItems - 1)
+    }
+
+    // الانتقال فوراً إلى آخر رسالة عند فتح المحادثة وظهور الرسائل
+    LaunchedEffect(displayMessages.size) {
+        if (displayMessages.isNotEmpty() && !hasInitialScrolledToBottom) {
+            val total = calculateTotalChatItems()
+            if (total > 0) {
+                listState.scrollToItem(total - 1)
+                hasInitialScrolledToBottom = true
+            }
+        }
+    }
+
+    // ضمان الانتقال لأسفل عند فتح أو إعادة دخول شاشة المحادثة
+    LaunchedEffect(Unit) {
+        if (displayMessages.isNotEmpty()) {
+            val total = calculateTotalChatItems()
+            if (total > 0) {
+                listState.scrollToItem(total - 1)
+                hasInitialScrolledToBottom = true
+            }
+        }
+    }
+
+    LaunchedEffect(displayMessages.size, plan != null, showInChatExecutionBubble) {
+        val totalItems = calculateTotalChatItems()
+        if (totalItems > 0) {
+            if (!hasInitialScrolledToBottom && displayMessages.isNotEmpty()) {
+                listState.scrollToItem(totalItems - 1)
+                hasInitialScrolledToBottom = true
+            } else {
+                val layoutInfo = listState.layoutInfo
+                val currentTotal = layoutInfo.totalItemsCount
+                val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                val isNearBottom = currentTotal == 0 || lastVisibleIndex >= currentTotal - 4
+                if (isNearBottom) {
+                    listState.animateScrollToItem(totalItems - 1)
+                }
+            }
         }
     }
 
@@ -285,7 +321,13 @@ fun CommandsScreen(
                         Surface(
                             modifier = Modifier
                                 .heightIn(min = 34.dp)
-                                .clickable(onClick = onOpenPermissionsTab),
+                                .clickable(onClick = {
+                                    if (!isAccessibilityConnected) {
+                                        PermissionHelper.openAccessibilityServiceSettings(context)
+                                    } else {
+                                        onOpenPermissionsTab()
+                                    }
+                                }),
                             shape = CircleShape,
                             color = if (isAccessibilityConnected) StatusSuccessContainer else StatusPendingContainer,
                             border = BorderStroke(
@@ -400,6 +442,35 @@ fun CommandsScreen(
                         }
                     }
                 }
+            }
+
+            // فحص إمكانية الوصول عند الإطلاق وعرض رابط مباشر بنقرة واحدة عند توقف الخدمة
+            if (!isAccessibilityConnected && !state.isAccessibilityAlertDismissed) {
+                AccessibilityOneClickRecoveryCard(
+                    onEnableOneClick = {
+                        PermissionHelper.openAccessibilityServiceSettings(context)
+                    },
+                    onDismiss = {
+                        viewModel.dismissAccessibilityAlert()
+                    }
+                )
+            }
+
+            // بطاقة التحديث الجديد عند وجود إصدار أحدث
+            val updateInfo = state.updateInfo
+            if (updateInfo != null && updateInfo.isUpdateAvailable && !state.isUpdateCardDismissed) {
+                InAppUpdateCard(
+                    info = updateInfo,
+                    onUpdateClick = {
+                        PermissionHelper.openExternalBrowser(context, updateInfo.apkUrl)
+                    },
+                    onMuteTodayClick = {
+                        viewModel.muteUpdateForToday()
+                    },
+                    onDismissClick = {
+                        viewModel.dismissUpdateCard()
+                    }
+                )
             }
 
             // 2) مؤشر الاتصال الصادق وطابور الانتظار + بطاقة الخطأ أو حالة النموذج
@@ -1803,3 +1874,219 @@ private fun UndoLastTrashBanner(
         }
     }
 }
+
+@Composable
+fun AccessibilityOneClickRecoveryCard(
+    onEnableOneClick: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("accessibility_recovery_card"),
+        shape = RoundedCornerShape(16.dp),
+        color = StatusPendingContainer,
+        border = BorderStroke(1.dp, StatusPending.copy(alpha = 0.8f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AccessibilityNew,
+                        contentDescription = "خدمة إمكانية الوصول متوقفة",
+                        tint = StatusPending,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = "خدمة إمكانية الوصول متوقفة",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = StatusPending,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("dismiss_accessibility_alert_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "إغلاق التنبيه",
+                        tint = CyberTextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = "يُسقط النظام إذن الخدمة تلقائياً بعد تثبيت التحديث. فعّل خدمة «وكيل الهاتف - المساعد الذكي» لتشغيل الوكيل وقراءة الشاشة وتنفيذ الأوامر.",
+                style = MaterialTheme.typography.bodySmall,
+                color = CyberTextPrimary,
+                softWrap = true
+            )
+
+            Button(
+                onClick = onEnableOneClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("accessibility_one_click_link"),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CyberElectricBlue,
+                    contentColor = CyberOnCyan
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AccessibilityNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "تفعيل خدمة الوكيل مباشرة (بنقرة واحدة)",
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun InAppUpdateCard(
+    info: com.example.update.AppUpdateInfo,
+    onUpdateClick: () -> Unit,
+    onMuteTodayClick: () -> Unit,
+    onDismissClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("in_app_update_card"),
+        shape = RoundedCornerShape(16.dp),
+        color = StatusSuccessContainer,
+        border = BorderStroke(1.2.dp, StatusSuccess.copy(alpha = 0.85f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = "تحديث جديد",
+                        tint = StatusSuccess,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "يوجد تحديث جديد ${info.latestVersion}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = StatusSuccess,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                IconButton(
+                    onClick = onDismissClick,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("dismiss_update_card_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "إغلاق التنبيه",
+                        tint = CyberTextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = info.changelogLine,
+                style = MaterialTheme.typography.bodySmall,
+                color = CyberTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onUpdateClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("update_action_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CyberElectricBlue,
+                        contentColor = CyberOnCyan
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "تحديث",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onMuteTodayClick,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("mute_update_today_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, CyberBorderGlow)
+                ) {
+                    Text(
+                        text = "لا تذكرني اليوم",
+                        color = CyberElectricCyan,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+

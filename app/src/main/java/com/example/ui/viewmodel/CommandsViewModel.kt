@@ -209,7 +209,10 @@ data class CommandsScreenState(
     val queuedCommandsCount: Int = 0,
     val activeAgentMode: AgentMode = AgentMode.NORMAL,
     val gameGateBlockedState: Pair<String, String>? = null,
-    val lastUndoableTrashRecords: List<TrashItemRecord> = emptyList()
+    val lastUndoableTrashRecords: List<TrashItemRecord> = emptyList(),
+    val updateInfo: com.example.update.AppUpdateInfo? = null,
+    val isUpdateCardDismissed: Boolean = false,
+    val isAccessibilityAlertDismissed: Boolean = false
 ) {
     val isAnyTaskRunning: Boolean
         get() = isBusyWorking || uiState is CommandsUiState.Planning || isExecuting || isGameplayRunning
@@ -257,7 +260,8 @@ class CommandsViewModel(
         agentPolicy = agentPolicy
     ),
     private val networkConnectivityMonitor: NetworkConnectivityMonitor = NetworkConnectivityMonitor(appContext),
-    private val queuedCommandDao: QueuedCommandDao = PhoneAgentDatabase.getInstance(appContext).queuedCommandDao()
+    private val queuedCommandDao: QueuedCommandDao = PhoneAgentDatabase.getInstance(appContext).queuedCommandDao(),
+    val appUpdateManager: com.example.update.AppUpdateManager = com.example.update.AppUpdateManager(appContext)
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CommandsScreenState())
@@ -578,6 +582,19 @@ class CommandsViewModel(
         if (BuildConfig.DEBUG && initialTier != NetworkTier.OFFLINE) {
             checkModelConnection(isInitialSelfCheck = true)
         }
+        viewModelScope.launch {
+            appUpdateManager.updateCardInfo.collect { info ->
+                _state.update { it.copy(updateInfo = info) }
+            }
+        }
+        viewModelScope.launch {
+            appUpdateManager.isCardDismissedThisSession.collect { dismissed ->
+                _state.update { it.copy(isUpdateCardDismissed = dismissed) }
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            appUpdateManager.checkSilentOnStartup()
+        }
     }
 
     private suspend fun hydrateConversationWindowFromRoom() {
@@ -615,6 +632,20 @@ class CommandsViewModel(
                 uiState = if (it.uiState is CommandsUiState.Error) CommandsUiState.Idle else it.uiState
             )
         }
+    }
+
+    fun dismissUpdateCard() {
+        appUpdateManager.dismissCardForSession()
+        _state.update { it.copy(isUpdateCardDismissed = true) }
+    }
+
+    fun muteUpdateForToday() {
+        appUpdateManager.muteForToday()
+        _state.update { it.copy(isUpdateCardDismissed = true, updateInfo = null) }
+    }
+
+    fun dismissAccessibilityAlert() {
+        _state.update { it.copy(isAccessibilityAlertDismissed = true) }
     }
 
     fun retryActiveError() {
@@ -4460,7 +4491,8 @@ class CommandsViewModel(
         private val memoryAndHabitPreferences: MemoryAndHabitPreferences = MemoryAndHabitPreferences(appContext),
         private val habitLearningEngine: HabitLearningEngine? = null,
         private val networkConnectivityMonitor: NetworkConnectivityMonitor? = null,
-        private val queuedCommandDao: QueuedCommandDao? = null
+        private val queuedCommandDao: QueuedCommandDao? = null,
+        private val appUpdateManager: com.example.update.AppUpdateManager? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -4481,6 +4513,7 @@ class CommandsViewModel(
             )
             val resolvedNetworkMonitor = networkConnectivityMonitor ?: NetworkConnectivityMonitor(appContext)
             val resolvedQueuedDao = queuedCommandDao ?: db.queuedCommandDao()
+            val resolvedAppUpdateManager = appUpdateManager ?: com.example.update.AppUpdateManager(appContext)
             return CommandsViewModel(
                 geminiRepository = geminiRepository,
                 commandExecutor = commandExecutor,
@@ -4501,7 +4534,8 @@ class CommandsViewModel(
                 memoryAndHabitPreferences = memoryAndHabitPreferences,
                 habitLearningEngine = resolvedHabitEngine,
                 networkConnectivityMonitor = resolvedNetworkMonitor,
-                queuedCommandDao = resolvedQueuedDao
+                queuedCommandDao = resolvedQueuedDao,
+                appUpdateManager = resolvedAppUpdateManager
             ) as T
         }
     }

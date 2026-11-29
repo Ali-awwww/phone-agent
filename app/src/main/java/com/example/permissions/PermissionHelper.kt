@@ -225,7 +225,40 @@ object PermissionHelper {
         return Settings.canDrawOverlays(context)
     }
 
+    fun openAccessibilityServiceSettings(context: Context): Boolean {
+        val comp = ComponentName(context, PhoneAgentAccessibilityService::class.java)
+        val compString = comp.flattenToString()
+        val pkgUri = Uri.parse("package:${context.packageName}")
+
+        val candidates = listOf(
+            Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS", pkgUri).apply {
+                putExtra(Intent.EXTRA_COMPONENT_NAME, compString)
+                putExtra("android.intent.extra.COMPONENT_NAME", compString)
+            },
+            Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").apply {
+                putExtra(Intent.EXTRA_COMPONENT_NAME, compString)
+                putExtra("android.intent.extra.COMPONENT_NAME", compString)
+            },
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+            buildAppDetailsIntent(context)
+        )
+
+        for (intent in candidates) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                return true
+            } catch (_: Exception) {
+                // Try next
+            }
+        }
+        return true
+    }
+
     fun openPermissionSettings(context: Context, type: AgentPermissionType): Boolean {
+        if (type == AgentPermissionType.ACCESSIBILITY) {
+            return openAccessibilityServiceSettings(context)
+        }
         val candidates = buildSettingsCandidateIntents(context, type)
         for (intent in candidates) {
             try {
@@ -252,6 +285,11 @@ object PermissionHelper {
         val pkgUri = Uri.parse("package:${context.packageName}")
         val list = when (type) {
             AgentPermissionType.ACCESSIBILITY -> listOf(
+                Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS", pkgUri).apply {
+                    val comp = ComponentName(context, PhoneAgentAccessibilityService::class.java).flattenToString()
+                    putExtra(Intent.EXTRA_COMPONENT_NAME, comp)
+                    putExtra("android.intent.extra.COMPONENT_NAME", comp)
+                },
                 Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
                 Intent(Settings.ACTION_SETTINGS)
             )

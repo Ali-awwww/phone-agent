@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mic
@@ -34,8 +36,10 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +47,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import com.example.update.ManualUpdateStatus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -227,6 +232,18 @@ fun PermissionsScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                val manualStatus by viewModel.manualUpdateStatus.collectAsStateWithLifecycle()
+                UpdatesSectionCard(
+                    currentVersion = viewModel.currentAppVersion,
+                    status = manualStatus,
+                    onCheckForUpdates = { viewModel.checkForUpdatesManually() },
+                    onDownloadUpdate = { apkUrl ->
+                        PermissionHelper.openExternalBrowser(context, apkUrl)
+                    }
+                )
             }
 
             item {
@@ -537,3 +554,233 @@ private fun PermissionItemCard(
         }
     }
 }
+
+@Composable
+private fun UpdatesSectionCard(
+    currentVersion: String,
+    status: ManualUpdateStatus,
+    onCheckForUpdates: () -> Unit,
+    onDownloadUpdate: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    CyberPanelCard(
+        containerColor = CyberSurfaceNavy,
+        borderColor = CyberElectricCyan.copy(alpha = 0.5f),
+        modifier = modifier.testTag("updates_section_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = CyberElectricCyan,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "التحديثات",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = CyberTextPrimary
+                        )
+                        Text(
+                            text = "الإصدار الحالي: v$currentVersion",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CyberTextSecondary
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = onCheckForUpdates,
+                    enabled = status !is ManualUpdateStatus.Checking,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("check_update_manual_button"),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = com.example.ui.theme.CyberElectricBlue,
+                        contentColor = CyberOnCyan
+                    )
+                ) {
+                    if (status is ManualUpdateStatus.Checking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = CyberOnCyan
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("جارٍ الفحص...", fontWeight = FontWeight.Bold)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("التحقق من وجود تحديث", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            when (status) {
+                is ManualUpdateStatus.Idle -> {
+                    Text(
+                        text = "يتم التحقق تلقائياً من التحديثات يومياً عبر معرض التطبيقات. يمكنك أيضاً الفحص يدوياً في أي وقت.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CyberTextSecondary
+                    )
+                }
+                is ManualUpdateStatus.Checking -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                        color = CyberSurfaceElevated,
+                        border = BorderStroke(0.8.dp, CyberBorderGlow)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = CyberElectricCyan
+                            )
+                            Text(
+                                text = "جارٍ الاتصال بمعرض التطبيقات والتحقق من التحديثات...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CyberElectricCyan
+                            )
+                        }
+                    }
+                }
+                is ManualUpdateStatus.UpToDate -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                        color = StatusSuccessContainer,
+                        border = BorderStroke(0.8.dp, StatusSuccess.copy(alpha = 0.7f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = StatusSuccess,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "أنت تستخدم أحدث إصدار متاح (v${status.currentVersion}).",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = StatusSuccess
+                            )
+                        }
+                    }
+                }
+                is ManualUpdateStatus.UpdateAvailable -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        color = StatusSuccessContainer,
+                        border = BorderStroke(1.dp, StatusSuccess)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = StatusSuccess,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "يوجد تحديث جديد: ${status.info.latestVersion}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StatusSuccess
+                                )
+                            }
+                            Text(
+                                text = status.info.changelogLine,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CyberTextPrimary
+                            )
+                            Button(
+                                onClick = { onDownloadUpdate(status.info.apkUrl) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("manual_download_update_button"),
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = com.example.ui.theme.CyberElectricBlue,
+                                    contentColor = CyberOnCyan
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("تحديث الآن (تنزيل APK)", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+                is ManualUpdateStatus.Error -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                        color = com.example.ui.theme.StatusCancelledContainer,
+                        border = BorderStroke(0.8.dp, com.example.ui.theme.StatusCancelled.copy(alpha = 0.7f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = com.example.ui.theme.StatusCancelled,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = status.messageAr,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = com.example.ui.theme.StatusCancelled
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

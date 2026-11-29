@@ -123,6 +123,10 @@ class AppContainer(context: Context) {
         )
     }
 
+    val appUpdateManager by lazy {
+        com.example.update.AppUpdateManager(appContext)
+    }
+
     init {
         initScope.launch {
             runCatching { appOrganizer.seedInitialOrganizationsOnce() }

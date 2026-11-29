@@ -1,0 +1,244 @@
+package com.example.update
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.util.Log
+import com.example.permissions.PermissionHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class AppUpdateInfo(
+    val latestVersion: String,
+    val changelogLine: String,
+    val apkUrl: String,
+    val isUpdateAvailable: Boolean
+)
+
+sealed interface ManualUpdateStatus {
+    data object Idle : ManualUpdateStatus
+    data object Checking : ManualUpdateStatus
+    data class UpToDate(val currentVersion: String) : ManualUpdateStatus
+    data class UpdateAvailable(val info: AppUpdateInfo) : ManualUpdateStatus
+    data class Error(val messageAr: String) : ManualUpdateStatus
+}
+
+class AppUpdateManager(private val context: Context) {
+
+    private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(
+        PREFS_NAME,
+        Context.MODE_PRIVATE
+    )
+
+    private val _updateCardInfo = MutableStateFlow<AppUpdateInfo?>(null)
+    val updateCardInfo: StateFlow<AppUpdateInfo?> = _updateCardInfo.asStateFlow()
+
+    private val _isCardDismissedThisSession = MutableStateFlow(false)
+    val isCardDismissedThisSession: StateFlow<Boolean> = _isCardDismissedThisSession.asStateFlow()
+
+    private val _manualStatus = MutableStateFlow<ManualUpdateStatus>(ManualUpdateStatus.Idle)
+    val manualStatus: StateFlow<ManualUpdateStatus> = _manualStatus.asStateFlow()
+
+    fun dismissCardForSession() {
+        _isCardDismissedThisSession.value = true
+    }
+
+    fun muteForToday() {
+        val today = getTodayDateString()
+        prefs.edit().putString(KEY_MUTED_DATE, today).apply()
+        _isCardDismissedThisSession.value = true
+        _updateCardInfo.value = null
+    }
+
+    fun isMutedForToday(): Boolean {
+        val muted = prefs.getString(KEY_MUTED_DATE, null)
+        return muted == getTodayDateString()
+    }
+
+    private fun getTodayDateString(): String {
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    }
+
+    private fun hasCheckedToday(): Boolean {
+        val lastChecked = prefs.getString(KEY_LAST_CHECK_DATE, null)
+        return lastChecked == getTodayDateString()
+    }
+
+    private fun recordCheckToday() {
+        prefs.edit().putString(KEY_LAST_CHECK_DATE, getTodayDateString()).apply()
+    }
+
+    suspend fun checkSilentOnStartup() = withContext(Dispatchers.IO) {
+        try {
+            if (isMutedForToday()) {
+                Log.d(TAG, "Update card muted for today.")
+                return@withContext
+            }
+            if (hasCheckedToday()) {
+                Log.d(TAG, "Update already checked today, loading cached if present.")
+                val cachedVersion = prefs.getString(KEY_CACHED_UPDATE_VERSION, null)
+                val cachedChangelog = prefs.getString(KEY_CACHED_UPDATE_CHANGELOG, "") ?: ""
+                val cachedApkUrl = prefs.getString(KEY_CACHED_UPDATE_APK_URL, "") ?: ""
+                if (!cachedVersion.isNullOrBlank() && isNewerVersion(cachedVersion, CURRENT_VERSION)) {
+                    _updateCardInfo.value = AppUpdateInfo(
+                        latestVersion = cachedVersion,
+                        changelogLine = cachedChangelog,
+                        apkUrl = cachedApkUrl.ifBlank { PermissionHelper.OUR_APPS_SHOWCASE_URL },
+                        isUpdateAvailable = true
+                    )
+                }
+                return@withContext
+            }
+
+            val result = queryShowcaseApi()
+            recordCheckToday()
+            if (result != null && result.isUpdateAvailable) {
+                prefs.edit()
+                    .putString(KEY_CACHED_UPDATE_VERSION, result.latestVersion)
+                    .putString(KEY_CACHED_UPDATE_CHANGELOG, result.changelogLine)
+                    .putString(KEY_CACHED_UPDATE_APK_URL, result.apkUrl)
+                    .apply()
+
+                if (!isMutedForToday()) {
+                    _updateCardInfo.value = result
+                }
+            } else if (result != null && !result.isUpdateAvailable) {
+                prefs.edit()
+                    .remove(KEY_CACHED_UPDATE_VERSION)
+                    .remove(KEY_CACHED_UPDATE_CHANGELOG)
+                    .remove(KEY_CACHED_UPDATE_APK_URL)
+                    .apply()
+                _updateCardInfo.value = null
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Silent update check completed silently: ${e.message}")
+        }
+    }
+
+    suspend fun checkForUpdatesManually() = withContext(Dispatchers.IO) {
+        _manualStatus.value = ManualUpdateStatus.Checking
+        try {
+            val result = queryShowcaseApi()
+            recordCheckToday()
+            if (result == null) {
+                _manualStatus.value = ManualUpdateStatus.Error("تعذر العثور على تحديثات لتطبيق وكيل الهاتف في المعرض.")
+            } else if (result.isUpdateAvailable) {
+                _manualStatus.value = ManualUpdateStatus.UpdateAvailable(result)
+                if (!isMutedForToday()) {
+                    _updateCardInfo.value = result
+                }
+            } else {
+                _manualStatus.value = ManualUpdateStatus.UpToDate(CURRENT_VERSION)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Manual update check failed", e)
+            _manualStatus.value = ManualUpdateStatus.Error("تعذر التحقق من التحديث. تأكد من اتصال الإنترنت وحاول ثانية.")
+        }
+    }
+
+    private fun queryShowcaseApi(): AppUpdateInfo? {
+        val url = URL(API_URL)
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = TIMEOUT_MS
+            readTimeout = TIMEOUT_MS
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "PhoneAgent-Android/$CURRENT_VERSION")
+        }
+
+        return try {
+            val responseCode = connection.responseCode
+            if (responseCode == HttpURLConnection.HTTP_OK) {
+                val responseText = connection.inputStream.bufferedReader().use { it.readText() }
+                parseShowcaseResponse(responseText)
+            } else {
+                Log.w(TAG, "API returned response code: $responseCode")
+                null
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    fun parseShowcaseResponse(jsonString: String): AppUpdateInfo? {
+        val jsonArray = JSONArray(jsonString)
+        for (i in 0 until jsonArray.length()) {
+            val item = jsonArray.optJSONObject(i) ?: continue
+            val repo = item.optString("repo")
+            val name = item.optString("name")
+            if (repo == "phone-agent" || name == "وكيل الهاتف") {
+                val tag = item.optString("tag")
+                val apkUrl = item.optString("apkUrl").ifBlank {
+                    PermissionHelper.OUR_APPS_SHOWCASE_URL
+                }
+                val body = item.optString("body")
+                val changelogLine = extractFirstChangelogLine(body)
+                val isNewer = isNewerVersion(tag, CURRENT_VERSION)
+                return AppUpdateInfo(
+                    latestVersion = tag,
+                    changelogLine = changelogLine,
+                    apkUrl = apkUrl,
+                    isUpdateAvailable = isNewer
+                )
+            }
+        }
+        return null
+    }
+
+    fun extractFirstChangelogLine(body: String): String {
+        val lines = body.lines()
+        for (line in lines) {
+            val trimmed = line.trim()
+            if (trimmed.isBlank()) continue
+            if (trimmed.startsWith("#")) continue
+            if (trimmed.startsWith("للتثبيت") || trimmed.startsWith("البصمة") || trimmed.startsWith("- SHA")) continue
+            val cleaned = trimmed.removePrefix("-").removePrefix("*").removePrefix("•").trim()
+            if (cleaned.isNotBlank()) {
+                return if (cleaned.length > 90) cleaned.take(87) + "..." else cleaned
+            }
+        }
+        return "تحسينات عامة وإصلاحات في الأداء."
+    }
+
+    companion object {
+        const val CURRENT_VERSION: String = "1.0.11" // Will be updated to 1.0.12 in final step
+        const val API_URL: String = "https://apps-showcase.pages.dev/api/latest"
+        const val TIMEOUT_MS: Int = 30_000 // 30 seconds
+
+        const val PREFS_NAME = "wakeel_update_preferences"
+        const val KEY_LAST_CHECK_DATE = "last_update_check_date"
+        const val KEY_MUTED_DATE = "muted_update_date"
+        const val KEY_CACHED_UPDATE_VERSION = "cached_update_version"
+        const val KEY_CACHED_UPDATE_CHANGELOG = "cached_update_changelog"
+        const val KEY_CACHED_UPDATE_APK_URL = "cached_update_apk_url"
+
+        private const val TAG = "AppUpdateManager"
+
+        fun isNewerVersion(remoteVersion: String, currentVersion: String): Boolean {
+            val cleanRemote = remoteVersion.trim().removePrefix("v").removePrefix("V")
+                .substringBefore("+").substringBefore("-")
+            val cleanCurrent = currentVersion.trim().removePrefix("v").removePrefix("V")
+                .substringBefore("+").substringBefore("-")
+
+            val remoteParts = cleanRemote.split(".").mapNotNull { it.toIntOrNull() }
+            val currentParts = cleanCurrent.split(".").mapNotNull { it.toIntOrNull() }
+
+            val maxLen = maxOf(remoteParts.size, currentParts.size)
+            for (i in 0 until maxLen) {
+                val r = remoteParts.getOrElse(i) { 0 }
+                val c = currentParts.getOrElse(i) { 0 }
+                if (r > c) return true
+                if (r < c) return false
+            }
+            return false
+        }
+    }
+}
