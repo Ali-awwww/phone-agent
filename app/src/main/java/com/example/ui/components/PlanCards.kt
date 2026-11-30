@@ -108,7 +108,7 @@ fun CyberPlanCard(
                     text = "خطة التنفيذ المرقّمة",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = CyberElectricCyan
+                    color = CyberTextPrimary
                 )
                 Text(
                     text = "${plan.steps.size} خطوات",
@@ -319,6 +319,8 @@ private fun CyberStepRow(step: AgentPlanStep, isExecuting: Boolean) {
             modifier = Modifier.padding(10.dp),
             verticalAlignment = Alignment.Top
         ) {
+            // أيقونة داكنة فوق النيون السماوي، وبيضاء فوق الأخضر/الأحمر/الكهرماني
+            val stepIconTint = if (isDone || isFailed || isUnverified) Color.White else CyberOnCyan
             Surface(
                 shape = CircleShape,
                 color = when {
@@ -337,28 +339,28 @@ private fun CyberStepRow(step: AgentPlanStep, isExecuting: Boolean) {
                         Icon(
                             imageVector = Icons.Filled.CheckCircle,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = stepIconTint,
                             modifier = Modifier.size(17.dp)
                         )
                     } else if (isFailed) {
                         Icon(
                             imageVector = Icons.Filled.Cancel,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = stepIconTint,
                             modifier = Modifier.size(17.dp)
                         )
                     } else if (isUnverified) {
                         Icon(
                             imageVector = Icons.Outlined.PendingActions,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = stepIconTint,
                             modifier = Modifier.size(17.dp)
                         )
                     } else {
                         Icon(
                             imageVector = stepIcon,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = stepIconTint,
                             modifier = Modifier.size(17.dp)
                         )
                     }
@@ -448,7 +450,7 @@ fun SensitiveStepApprovalDialog(
                     text = "الخطوة ${step.stepNumber}: ${step.titleAr}",
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Bold,
-                    color = CyberElectricCyan
+                    color = CyberTextPrimary
                 )
                 Text(
                     text = step.descriptionAr,
@@ -485,7 +487,7 @@ fun SensitiveStepApprovalDialog(
                                 text = "الخطوة التالية في الخطة: ${resolvedNextStep.stepNumber}. ${resolvedNextStep.titleAr}",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = CyberElectricCyan
+                                color = CyberTextPrimary
                             )
                             if (resolvedNextStep.descriptionAr.isNotBlank()) {
                                 Text(
