@@ -2,32 +2,34 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// لوحة iPhone / iOS الفاتحة الرسمية - iOS Light Mode Palette
-val CyberBgDeep = Color(0xFFF2F2F7)            // iOS System Grouped Background
-val CyberSurfaceNavy = Color(0xFFFFFFFF)       // iOS Elevated White Card
-val CyberSurfaceElevated = Color(0xFFE5E5EA)   // iOS Secondary System Fill
-val CyberSurfaceVariant = Color(0xFFD1D1D6)    // iOS Tertiary Control Surface
+// لوحة HIG+Cyber الداكنة — المعتمدة من علي (2026-11-27)
+// القاعدة: خلفية داكنة، النيون السماوي للحدود والتوهج فقط، النص أبيض نظيف على الداكن.
+// أسماء القيم كما هي لتعمل كل الاستخدامات الحالية دون تغيير — تغيّرت القيم فقط.
+val CyberBgDeep = Color(0xFF05060B)            // خلفية التطبيق العميقة (أسود مزرق)
+val CyberSurfaceNavy = Color(0xFF101019)       // بطاقات داكنة
+val CyberSurfaceElevated = Color(0xFF1B1B28)   // حقول الإدخال والأسطح المرتفعة
+val CyberSurfaceVariant = Color(0xFF262633)    // تعبئة ثانوية وخطوط فاصلة داكنة
 
-val CyberElectricCyan = Color(0xFF007AFF)      // iOS System Blue
-val CyberElectricBlue = Color(0xFF007AFF)      // iOS iMessage Blue
-val CyberSoftCyan = Color(0xFF0051A8)          // Deep Accessible Blue Accent on Light
-val CyberBorderGlow = Color(0xFFC6C6C8)        // iOS Hairline Separator
-val CyberGridLine = Color(0xFFE5E5EA)
+val CyberElectricCyan = Color(0xFF00E5FF)      // نيون سماوي — التمييز والحدود والأيقونات
+val CyberElectricBlue = Color(0xFF00E5FF)      // لون الأزرار المملوءة (نفس النيون)
+val CyberSoftCyan = Color(0xFF00B8D4)          // سماوي عميق لنصوص التمييز الصغيرة
+val CyberBorderGlow = Color(0xFF00E5FF)        // لون حدود التوهج (يُستخدم دائماً مع alpha)
+val CyberGridLine = Color(0xFF1F1F2C)          // خطوط الشبكة الخافتة
 
-val CyberTextPrimary = Color(0xFF000000)       // Primary Black Label
-val CyberTextSecondary = Color(0xFF6C6C70)     // iOS Secondary Label
-val CyberOnCyan = Color(0xFFFFFFFF)
-val CyberOnBlue = Color(0xFFFFFFFF)
+val CyberTextPrimary = Color(0xFFFFFFFF)       // نص أبيض نظيف
+val CyberTextSecondary = Color(0xFFA8A8B8)     // نص ثانوي رمادي مزرق
+val CyberOnCyan = Color(0xFF04222A)            // نص داكن فوق النيون السماوي (أزرار وفقاعات)
+val CyberOnBlue = Color(0xFF04222A)
 
-// ألوان حالات iOS النظامية عالية التباين للسمة الفاتحة
-val StatusSuccess = Color(0xFF1F7A36)          // Accessible iOS Green
-val StatusSuccessContainer = Color(0xFFE7F8EC)
+// ألوان حالات داكنة متوافقة (نفس المعنى، حاويات داكنة بدل الفاتحة)
+val StatusSuccess = Color(0xFF34D399)          // أخضر ساطع مقروء على الداكن
+val StatusSuccessContainer = Color(0xFF0D2B1D)
 
-val StatusPending = Color(0xFF6B4800)          // Readable Dark Amber/Brown on Yellow
-val StatusPendingContainer = Color(0xFFFFF5CC) // Calm Soft Yellow
+val StatusPending = Color(0xFFFFB020)          // كهرماني
+val StatusPendingContainer = Color(0xFF2E230A)
 
-val StatusCancelled = Color(0xFFD70015)        // Accessible iOS Red
-val StatusCancelledContainer = Color(0xFFFFECEA)
+val StatusCancelled = Color(0xFFFF453A)        // أحمر iOS الداكن
+val StatusCancelledContainer = Color(0xFF381512)
 
-val StatusCyanInfo = Color(0xFF007AFF)
-val StatusCyanInfoContainer = Color(0xFFEAF3FF)
+val StatusCyanInfo = Color(0xFF00E5FF)
+val StatusCyanInfoContainer = Color(0xFF0A2E38)
