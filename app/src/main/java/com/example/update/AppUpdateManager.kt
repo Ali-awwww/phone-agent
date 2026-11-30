@@ -209,7 +209,7 @@ class AppUpdateManager(private val context: Context) {
     }
 
     companion object {
-        const val CURRENT_VERSION: String = "1.0.12"
+        const val CURRENT_VERSION: String = "1.0.13"
         const val API_URL: String = "https://apps-showcase.pages.dev/api/latest"
         const val TIMEOUT_MS: Int = 30_000 // 30 seconds
 
