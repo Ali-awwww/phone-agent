@@ -537,7 +537,7 @@ fun CommandsScreen(
                                     text = "أهلاً بك في دردشة وكيل الهاتف",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = CyberElectricCyan
+                                    color = CyberTextPrimary
                                 )
                                 Text(
                                     text = "جميع الميزات مجانية 100%: الدردشة النصية والصوتية، عرض ألعابك وتطبيقاتك وتشغيلها، قراءة شاشتك الحقيقية، إدارة المهام والتذكيرات والمنبهات، وتنفيذ الأوامر خطوة بخطوة. تذكّر أن الوكيل ليس لحظياً ويحتاج بضع ثوانٍ للتفكير في كل خطوة.",
@@ -806,7 +806,7 @@ fun CommandsScreen(
                                     imageVector = Icons.AutoMirrored.Rounded.Send,
                                     contentDescription = "إرسال",
                                     tint = if (state.inputText.isNotBlank() && !isAnyTaskRunning) {
-                                        Color.White
+                                        CyberOnCyan
                                     } else {
                                         CyberTextSecondary
                                     }
@@ -1761,7 +1761,7 @@ private fun AgentModeSelectorBar(
                             containerColor = CyberSurfaceElevated,
                             labelColor = CyberTextPrimary,
                             selectedContainerColor = CyberElectricBlue,
-                            selectedLabelColor = Color.White
+                            selectedLabelColor = CyberOnCyan
                         ),
                         border = BorderStroke(
                             0.8.dp,

@@ -126,7 +126,7 @@ fun AppsScreen(
                         text = stringResource(R.string.apps_title),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
-                        color = CyberElectricCyan
+                        color = CyberTextPrimary
                     )
                     Text(
                         text = "${state.filteredApps.size} تطبيق",
@@ -144,7 +144,7 @@ fun AppsScreen(
                         containerColor = CyberSurfaceNavy,
                         labelColor = CyberTextPrimary,
                         selectedContainerColor = CyberElectricBlue,
-                        selectedLabelColor = Color.White
+                        selectedLabelColor = CyberOnCyan
                     ),
                     border = BorderStroke(0.8.dp, if (state.showHiddenApps) CyberElectricCyan else CyberBorderGlow),
                     leadingIcon = {
@@ -249,7 +249,7 @@ fun AppsScreen(
                             containerColor = CyberSurfaceNavy,
                             labelColor = CyberTextPrimary,
                             selectedContainerColor = CyberElectricBlue,
-                            selectedLabelColor = Color.White
+                            selectedLabelColor = CyberOnCyan
                         ),
                         border = BorderStroke(0.8.dp, if (state.selectedFolder == null) CyberElectricCyan else CyberBorderGlow),
                         leadingIcon = {
@@ -269,7 +269,7 @@ fun AppsScreen(
                             containerColor = CyberSurfaceNavy,
                             labelColor = CyberTextPrimary,
                             selectedContainerColor = CyberElectricBlue,
-                            selectedLabelColor = Color.White
+                            selectedLabelColor = CyberOnCyan
                         ),
                         border = BorderStroke(0.8.dp, if (selected) CyberElectricCyan else CyberBorderGlow),
                         leadingIcon = {
@@ -364,7 +364,7 @@ fun AppsScreen(
             onDismissRequest = { moveDialogApp = null },
             containerColor = CyberSurfaceNavy,
             shape = MaterialTheme.shapes.large,
-            title = { Text("نقل «${app.label}» إلى مجلد", color = CyberElectricCyan) },
+            title = { Text("نقل «${app.label}» إلى مجلد", color = CyberTextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     AppFolder.entries.forEach { folder ->
@@ -415,7 +415,7 @@ fun AppsScreen(
             onDismissRequest = { viewModel.setSummarizeBlockedReason(null) },
             containerColor = CyberSurfaceNavy,
             shape = MaterialTheme.shapes.large,
-            title = { Text(title, color = CyberElectricCyan) },
+            title = { Text(title, color = CyberTextPrimary) },
             text = { Text(message, color = CyberTextPrimary) },
             confirmButton = {
                 Button(
@@ -446,7 +446,7 @@ fun AppsScreen(
             onDismissRequest = { viewModel.cancelSummarizing() },
             containerColor = CyberSurfaceNavy,
             shape = MaterialTheme.shapes.large,
-            title = { Text("جاري استكشاف وتلخيص «${state.summarizingAppName}»", color = CyberElectricCyan) },
+            title = { Text("جاري استكشاف وتلخيص «${state.summarizingAppName}»", color = CyberTextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -492,7 +492,7 @@ fun AppsScreen(
             containerColor = CyberSurfaceNavy,
             shape = MaterialTheme.shapes.large,
             icon = { Icon(Icons.Rounded.Summarize, contentDescription = null, tint = CyberElectricCyan) },
-            title = { Text("ملخص تطبيق «$appName»", color = CyberElectricCyan) },
+            title = { Text("ملخص تطبيق «$appName»", color = CyberTextPrimary) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     MarkdownText(text = summary, color = CyberTextPrimary)
@@ -655,7 +655,7 @@ private fun AppItemCard(
                     shape = MaterialTheme.shapes.small,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = CyberElectricBlue,
-                        contentColor = Color.White
+                        contentColor = CyberOnCyan
                     ),
                     modifier = Modifier
                         .weight(1f)

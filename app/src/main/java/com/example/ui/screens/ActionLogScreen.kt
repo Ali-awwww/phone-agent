@@ -56,6 +56,7 @@ import com.example.ui.components.TrashBinContent
 import com.example.ui.theme.CyberBorderGlow
 import com.example.ui.theme.CyberElectricBlue
 import com.example.ui.theme.CyberElectricCyan
+import com.example.ui.theme.CyberOnCyan
 import com.example.ui.theme.CyberSurfaceElevated
 import com.example.ui.theme.CyberSurfaceNavy
 import com.example.ui.theme.CyberTextPrimary
@@ -103,7 +104,7 @@ fun ActionLogScreen(
                     text = if (showTrashSection) "سلة المهملات المحلية" else stringResource(R.string.logs_title),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                    color = CyberElectricCyan
+                    color = CyberTextPrimary
                 )
                 if (!showTrashSection && state.logs.isNotEmpty()) {
                     TextButton(
@@ -133,7 +134,7 @@ fun ActionLogScreen(
                         containerColor = CyberSurfaceNavy,
                         labelColor = CyberTextPrimary,
                         selectedContainerColor = CyberElectricBlue,
-                        selectedLabelColor = Color.White
+                        selectedLabelColor = CyberOnCyan
                     ),
                     border = BorderStroke(0.8.dp, if (!showTrashSection) CyberElectricCyan else CyberBorderGlow),
                     leadingIcon = {
@@ -156,7 +157,7 @@ fun ActionLogScreen(
                         containerColor = CyberSurfaceNavy,
                         labelColor = CyberTextPrimary,
                         selectedContainerColor = CyberElectricBlue,
-                        selectedLabelColor = Color.White
+                        selectedLabelColor = CyberOnCyan
                     ),
                     border = BorderStroke(0.8.dp, if (showTrashSection) CyberElectricCyan else CyberBorderGlow),
                     leadingIcon = {
@@ -227,7 +228,7 @@ fun ActionLogScreen(
                                 containerColor = CyberSurfaceNavy,
                                 labelColor = CyberTextPrimary,
                                 selectedContainerColor = CyberElectricBlue,
-                                selectedLabelColor = Color.White
+                                selectedLabelColor = CyberOnCyan
                             ),
                             border = BorderStroke(0.8.dp, if (state.selectedFilter == null) CyberElectricCyan else CyberBorderGlow),
                             label = { Text("الكل") }
@@ -250,7 +251,7 @@ fun ActionLogScreen(
                                 containerColor = CyberSurfaceNavy,
                                 labelColor = CyberTextPrimary,
                                 selectedContainerColor = CyberElectricBlue,
-                                selectedLabelColor = Color.White
+                                selectedLabelColor = CyberOnCyan
                             ),
                             border = BorderStroke(0.8.dp, if (selected) CyberElectricCyan else CyberBorderGlow),
                             label = { Text(status.labelAr) }

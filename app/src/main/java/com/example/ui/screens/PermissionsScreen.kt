@@ -144,7 +144,7 @@ fun PermissionsScreen(
                             text = stringResource(R.string.permissions_title),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
-                            color = CyberElectricCyan
+                            color = CyberTextPrimary
                         )
                         Text(
                             text = stringResource(R.string.permissions_subtitle),
@@ -414,7 +414,7 @@ fun PermissionsScreen(
                             text = "كيف تفعّل خدمة إمكانية الوصول خطوة بخطوة؟",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = CyberElectricCyan
+                            color = CyberTextPrimary
                         )
                         Text(
                             text = "1. اضغط على «تفعيل الآن» بجانب خدمة إمكانية الوصول.\n" +
