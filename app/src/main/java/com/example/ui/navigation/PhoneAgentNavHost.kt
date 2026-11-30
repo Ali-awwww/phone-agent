@@ -209,8 +209,8 @@ fun PhoneAgentApp(
                 bottomBar = {
                     if (!useRail) {
                         Surface(
-                            color = Color(0xF5F9F9FB),
-                            border = BorderStroke(0.5.dp, CyberBorderGlow.copy(alpha = 0.75f))
+                            color = Color(0xFF0B0B13),
+                            border = BorderStroke(1.dp, CyberBorderGlow.copy(alpha = 0.30f))
                         ) {
                             NavigationBar(containerColor = Color.Transparent) {
                                 destinations.forEach { dest ->
@@ -229,7 +229,7 @@ fun PhoneAgentApp(
                                         colors = NavigationBarItemDefaults.colors(
                                             selectedIconColor = CyberElectricCyan,
                                             selectedTextColor = CyberElectricCyan,
-                                            indicatorColor = CyberElectricCyan.copy(alpha = 0.12f),
+                                            indicatorColor = CyberElectricCyan.copy(alpha = 0.14f),
                                             unselectedIconColor = CyberTextSecondary,
                                             unselectedTextColor = CyberTextSecondary
                                         ),
@@ -247,7 +247,7 @@ fun PhoneAgentApp(
                         .padding(innerPadding)
                 ) {
                     if (useRail) {
-                        NavigationRail(containerColor = Color(0xF5F9F9FB)) {
+                        NavigationRail(containerColor = Color(0xFF0B0B13)) {
                             destinations.forEach { dest ->
                                 val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
                                 val label = stringResource(dest.labelRes)
@@ -264,7 +264,7 @@ fun PhoneAgentApp(
                                     colors = NavigationRailItemDefaults.colors(
                                         selectedIconColor = CyberElectricCyan,
                                         selectedTextColor = CyberElectricCyan,
-                                        indicatorColor = CyberElectricCyan.copy(alpha = 0.12f),
+                                        indicatorColor = CyberElectricCyan.copy(alpha = 0.14f),
                                         unselectedIconColor = CyberTextSecondary,
                                         unselectedTextColor = CyberTextSecondary
                                     ),
@@ -277,7 +277,7 @@ fun PhoneAgentApp(
                     Column(modifier = Modifier.fillMaxSize()) {
                         // شريط التحذير الأصفر ثابت وظاهر دائماً في كل الشاشات الأربع (بما فيها شاشة الدردشة)
                         AgentSafetyWarningBanner()
-                        HorizontalDivider(color = CyberBorderGlow.copy(alpha = 0.45f), thickness = 0.5.dp)
+                        HorizontalDivider(color = CyberBorderGlow.copy(alpha = 0.25f), thickness = 0.5.dp)
 
                         NavHost(
                             navController = navController,
