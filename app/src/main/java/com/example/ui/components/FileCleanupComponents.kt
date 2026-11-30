@@ -85,7 +85,7 @@ fun FilePermissionExplanationDialog(
                 text = "صلاحية فحص ملفات الهاتف",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = CyberElectricCyan
+                color = CyberTextPrimary
             )
         },
         text = {
@@ -188,7 +188,7 @@ fun FileCleanupBatchApprovalDialog(
                     text = "موافقة على حذف ${batch.titleAr}",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = CyberElectricCyan
+                    color = CyberTextPrimary
                 )
                 Text(
                     text = "عدد العناصر: ${batch.items.size} • الحجم الإجمالي: $totalSizeLabel",
@@ -556,7 +556,7 @@ fun FileTrashDialog(
                 text = "سلة المهملات المحلية (7 أيام)",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = CyberElectricCyan
+                color = CyberTextPrimary
             )
         },
         text = {

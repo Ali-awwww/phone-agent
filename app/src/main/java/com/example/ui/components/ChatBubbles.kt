@@ -82,6 +82,7 @@ import com.example.ui.theme.CyberBgDeep
 import com.example.ui.theme.CyberBorderGlow
 import com.example.ui.theme.CyberElectricBlue
 import com.example.ui.theme.CyberElectricCyan
+import com.example.ui.theme.CyberOnCyan
 import com.example.ui.theme.CyberSoftCyan
 import com.example.ui.theme.CyberSurfaceElevated
 import com.example.ui.theme.CyberSurfaceNavy
@@ -281,7 +282,7 @@ fun ChatLiveExecutionBubble(
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = CyberElectricBlue,
-                                contentColor = Color.White
+                                contentColor = CyberOnCyan
                             ),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                         ) {
@@ -510,7 +511,7 @@ fun ChatMessageBubble(
         msgType == ChatMessageType.ERROR -> StatusCancelled.copy(alpha = 0.6f)
         msgType == ChatMessageType.STOPPED -> StatusPending.copy(alpha = 0.65f)
         msgType == ChatMessageType.SCREEN_READ || msgType == ChatMessageType.PLAN -> CyberElectricCyan.copy(alpha = 0.45f)
-        else -> CyberBorderGlow.copy(alpha = 0.7f)
+        else -> CyberBorderGlow.copy(alpha = 0.30f)
     }
 
     Row(
@@ -588,7 +589,7 @@ fun ChatMessageBubble(
                 Text(
                     text = displayedText,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (isUser) Color.White else CyberTextPrimary,
+                    color = if (isUser) CyberOnCyan else CyberTextPrimary,
                     softWrap = true
                 )
 

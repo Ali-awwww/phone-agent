@@ -47,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -83,12 +84,12 @@ fun CyberGeometricBackground(
             .fillMaxSize()
             .background(CyberBgDeep)
     ) {
-        // توهّج أزرق سماوي هادئ للغاية بأسلوب iOS Light Mode
+        // توهّج سماوي نيون هادئ + شبكة خافتة بأسلوب HIG+Cyber الداكن
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        CyberElectricBlue.copy(alpha = 0.06f),
+                        CyberElectricCyan.copy(alpha = 0.10f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.5f, 0f),
@@ -100,7 +101,7 @@ fun CyberGeometricBackground(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        CyberElectricCyan.copy(alpha = 0.04f),
+                        CyberElectricCyan.copy(alpha = 0.07f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.88f, size.height * 0.85f),
@@ -109,6 +110,19 @@ fun CyberGeometricBackground(
                 center = Offset(size.width * 0.88f, size.height * 0.85f),
                 radius = size.width * 0.6f
             )
+            // شبكة سايبرانية خافتة جداً (خطوط كل 56dp بشفافية 2.5%)
+            val gridStep = 56.dp.toPx()
+            val gridColor = Color.White.copy(alpha = 0.025f)
+            var gridX = 0f
+            while (gridX <= size.width) {
+                drawLine(gridColor, Offset(gridX, 0f), Offset(gridX, size.height), strokeWidth = 1f)
+                gridX += gridStep
+            }
+            var gridY = 0f
+            while (gridY <= size.height) {
+                drawLine(gridColor, Offset(0f, gridY), Offset(size.width, gridY), strokeWidth = 1f)
+                gridY += gridStep
+            }
         }
         content()
     }
@@ -122,13 +136,23 @@ fun CyberPanelCard(
     glowAccent: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // توهج النيون على الحدود فقط — بطاقة مميزة تحصل على ظل سماوي خافت
+    val glowModifier = if (glowAccent) {
+        Modifier.shadow(
+            elevation = 12.dp,
+            shape = RoundedCornerShape(18.dp),
+            spotColor = CyberElectricCyan.copy(alpha = 0.35f)
+        )
+    } else {
+        Modifier
+    }
     Card(
-        modifier = modifier,
+        modifier = modifier.then(glowModifier),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
         border = BorderStroke(
-            width = if (glowAccent) 1.dp else 0.75.dp,
-            color = if (glowAccent) CyberElectricCyan.copy(alpha = 0.55f) else borderColor.copy(alpha = 0.7f)
+            width = 1.dp,
+            color = if (glowAccent) CyberElectricCyan.copy(alpha = 0.65f) else borderColor.copy(alpha = 0.30f)
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         content = content
@@ -145,8 +169,8 @@ fun AgentSafetyWarningBanner(
             .padding(horizontal = 14.dp, vertical = 6.dp)
             .testTag("agent_safety_warning_banner"),
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFFFFF5CC),
-        border = BorderStroke(0.85.dp, Color(0xFFE6C86E))
+        color = Color(0xFF241C07),
+        border = BorderStroke(1.dp, Color(0xFFFFB020).copy(alpha = 0.45f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -156,14 +180,14 @@ fun AgentSafetyWarningBanner(
             Icon(
                 imageVector = Icons.Rounded.WarningAmber,
                 contentDescription = "تحذير أمان",
-                tint = Color(0xFF7A5200),
+                tint = Color(0xFFFFB020),
                 modifier = Modifier.size(18.dp)
             )
             Text(
                 text = "تنبيه: الوكيل قد يخطئ أحياناً، راجع الأفعال الحساسة قبل الموافقة عليها",
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
-                color = Color(0xFF5C4300),
+                color = Color(0xFFFFD479),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -183,7 +207,7 @@ fun PlayWithAgentPromoCard(
             .fillMaxWidth()
             .border(
                 width = 0.85.dp,
-                color = CyberBorderGlow.copy(alpha = 0.75f),
+                color = CyberBorderGlow.copy(alpha = 0.35f),
                 shape = RoundedCornerShape(18.dp)
             ),
         shape = RoundedCornerShape(18.dp),
@@ -194,9 +218,9 @@ fun PlayWithAgentPromoCard(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            Color(0xFFFFFFFF),
-                            Color(0xFFF5F9FF),
-                            Color(0xFFECF3FF)
+                            Color(0xFF151522),
+                            Color(0xFF0D1E2A),
+                            Color(0xFF0A1826)
                         )
                     )
                 )
@@ -310,7 +334,7 @@ fun PlayWithAgentPromoCard(
                             .height(48.dp)
                             .testTag("explain_play_feature_button"),
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, CyberBorderGlow)
+                        border = BorderStroke(1.dp, CyberElectricCyan.copy(alpha = 0.6f))
                     ) {
                         Text(
                             text = "التفاصيل والمعاينة",
@@ -335,7 +359,7 @@ fun FloatingPillShowcaseCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(32.dp),
         color = Color(0xB8141418),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+        border = BorderStroke(1.dp, CyberElectricCyan.copy(alpha = 0.25f))
     ) {
         Row(
             modifier = Modifier
@@ -428,7 +452,7 @@ fun MiniChatBarShowcaseCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         color = Color(0xB8141418),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
+        border = BorderStroke(1.dp, CyberElectricCyan.copy(alpha = 0.25f))
     ) {
         Column(
             modifier = Modifier
@@ -491,7 +515,7 @@ fun MiniChatBarShowcaseCard(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(20.dp),
                     color = Color(0xFF1C1C1E),
-                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.15f))
+                    border = BorderStroke(0.8.dp, CyberBorderGlow.copy(alpha = 0.30f))
                 ) {
                     Text(
                         text = "اكتب أمرك للوكيل…",
@@ -519,13 +543,13 @@ fun MiniChatBarShowcaseCard(
                 Surface(
                     modifier = Modifier.size(38.dp),
                     shape = CircleShape,
-                    color = Color(0xFF007AFF)
+                    color = CyberElectricCyan
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Send,
                             contentDescription = "إرسال",
-                            tint = Color.White,
+                            tint = CyberOnCyan,
                             modifier = Modifier.size(17.dp)
                         )
                     }
@@ -545,7 +569,7 @@ fun PlayFeatureInfoDialog(
         onDismissRequest = onDismiss,
         containerColor = CyberSurfaceNavy,
         shape = RoundedCornerShape(24.dp),
-        titleContentColor = CyberElectricCyan,
+        titleContentColor = CyberTextPrimary,
         textContentColor = CyberTextPrimary,
         title = {
             Row(
@@ -558,7 +582,7 @@ fun PlayFeatureInfoDialog(
                     tint = CyberElectricCyan
                 )
                 Text(
-                    text = "العب مع الوكيل — iOS v1.0.11",
+                    text = "العب مع الوكيل — v1.0.12",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -594,7 +618,7 @@ fun PlayFeatureInfoDialog(
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = CyberBgDeep,
-                border = BorderStroke(0.8.dp, CyberBorderGlow)
+                border = BorderStroke(0.8.dp, CyberBorderGlow.copy(alpha = 0.30f))
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
@@ -636,7 +660,7 @@ fun PlayFeatureInfoDialog(
                         onClick = onOpenPermissions,
                         modifier = Modifier.height(48.dp),
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, CyberBorderGlow)
+                        border = BorderStroke(1.dp, CyberElectricCyan.copy(alpha = 0.6f))
                     ) {
                         Text("الأذونات", color = CyberElectricCyan)
                     }
@@ -677,7 +701,7 @@ fun GameAccessibilityGateDialog(
                 text = "تفعيل إمكانية الوصول مطلوب للألعاب",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = CyberElectricCyan
+                color = CyberTextPrimary
             )
         },
         text = {
@@ -739,7 +763,7 @@ fun GameAccessibilityGateDialog(
                         .height(48.dp)
                         .testTag("game_gate_open_permissions_button"),
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, CyberBorderGlow)
+                    border = BorderStroke(1.dp, CyberElectricCyan.copy(alpha = 0.6f))
                 ) {
                     Text("تبويب الأذونات", color = CyberElectricCyan)
                 }
@@ -756,7 +780,7 @@ fun GameAccessibilityGateDialog(
     )
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFF2F2F7, locale = "ar")
+@Preview(showBackground = true, backgroundColor = 0xFF05060B, locale = "ar")
 @Composable
 private fun FloatingControlsShowcasePreview() {
     PhoneAgentTheme {

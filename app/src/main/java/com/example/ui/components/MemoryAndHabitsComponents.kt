@@ -112,7 +112,7 @@ fun PredictiveSuggestionCard(
                         text = suggestion.titleAr,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = CyberElectricCyan,
+                        color = CyberTextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
