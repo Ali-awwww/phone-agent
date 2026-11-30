@@ -27,11 +27,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(
             // السمة داكنة: أشرطة نظام داكنة بأيقونات فاتحة
             statusBarStyle = SystemBarStyle.dark(
-                android.graphics.Color.TRANSPARENT,
                 android.graphics.Color.TRANSPARENT
             ),
             navigationBarStyle = SystemBarStyle.dark(
-                android.graphics.Color.TRANSPARENT,
                 android.graphics.Color.TRANSPARENT
             )
         )
