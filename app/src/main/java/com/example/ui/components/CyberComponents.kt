@@ -582,7 +582,7 @@ fun PlayFeatureInfoDialog(
                     tint = CyberElectricCyan
                 )
                 Text(
-                    text = "العب مع الوكيل — v1.0.12",
+                    text = "العب مع الوكيل — v1.0.13",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
