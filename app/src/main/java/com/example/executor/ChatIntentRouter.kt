@@ -662,7 +662,7 @@ object ChatIntentRouter {
      * هنا عمداً (parseBrightnessDelta يشترط كلمة «سطوع»).
      */
     private fun detectLocalSetBrightnessIntent(raw: String, norm: String): ChatRouteIntent.LocalSetBrightness? {
-        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)\\b")
+        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)(?:\\s|$)")
             .containsMatchIn(norm)
         if (isInformationalQuestion) return null
 
@@ -693,7 +693,7 @@ object ChatIntentRouter {
      * والمركبة تُترك لمسارها المعتاد.
      */
     private fun detectLocalOpenAppInfoIntent(raw: String, norm: String): ChatRouteIntent.LocalOpenAppInfo? {
-        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)\\b")
+        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)(?:\\s|$)")
             .containsMatchIn(norm)
         if (isInformationalQuestion) return null
 

@@ -46,7 +46,7 @@ object LocalPlanBuilder {
 
     private fun isInformationalQuestion(norm: String): Boolean {
         val cleaned = norm.replace("؟", "").replace("?", "").trim()
-        return Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|معلومات\\s+عن|what\\s+is)\\b")
+        return Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|معلومات\\s+عن|what\\s+is)(?:\\s|$)")
             .containsMatchIn(cleaned)
     }
 
