@@ -266,7 +266,7 @@ object ChatIntentRouter {
 
     private fun detectAgentModeIntent(raw: String, norm: String): ChatRouteIntent.ActivateAgentMode? {
         val cleaned = norm.replace("؟", "").replace("?", "").replace("!", "").trim()
-        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|اشرح|معلومات\\s+عن|كيف\\s+يعمل|what\\s+is)\\b")
+        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|اشرح|معلومات\\s+عن|كيف\\s+يعمل|what\\s+is)(?:\\s|$)")
             .containsMatchIn(cleaned)
         if (isInformationalQuestion) return null
 
@@ -514,7 +514,7 @@ object ChatIntentRouter {
     }
 
     private fun detectTaskIntentOrPrompt(raw: String, norm: String): ChatRouteIntent? {
-        if (Regex("^(?:افتح|شغل|تشغيل|فتح)\\s+(?:تطبيق\\s+|برنامج\\s+)?(?:ال)?(?:منبه|ساعة|الساعة)\\b").containsMatchIn(norm)) {
+        if (Regex("^(?:افتح|شغل|تشغيل|فتح)\\s+(?:تطبيق\\s+|برنامج\\s+)?(?:ال)?(?:منبه|ساعة|الساعة)(?:\\s|$)").containsMatchIn(norm)) {
             return null
         }
         val isReminder = Regex("(?:ذكرني|نبهني|تذكير|اضبط تذكير|انشئ تذكير|remind me)").containsMatchIn(norm)
@@ -634,7 +634,7 @@ object ChatIntentRouter {
     }
 
     private fun detectLocalToggleWifiIntent(raw: String, norm: String): ChatRouteIntent.LocalToggleWifi? {
-        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)\\b")
+        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)(?:\\s|$)")
             .containsMatchIn(norm)
         if (isInformationalQuestion) return null
 
@@ -712,7 +712,7 @@ object ChatIntentRouter {
      * الأوامر المركبة («... ثم افتح ...») تُترك لمخطط Gemini بدل التنفيذ المحلي.
      */
     private fun detectLocalSetRingerModeIntent(raw: String, norm: String): ChatRouteIntent.LocalSetRingerMode? {
-        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)\\b")
+        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)(?:\\s|$)")
             .containsMatchIn(norm)
         if (isInformationalQuestion) return null
 
