@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ConversationSummaryEntity::class,
         QueuedCommandEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class PhoneAgentDatabase : RoomDatabase() {
@@ -131,6 +131,79 @@ abstract class PhoneAgentDatabase : RoomDatabase() {
             }
         }
 
+
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // v1.0.14 crash fix: AgentTaskEntity gained isMissed /
+                // recurrencePattern / conditionalPackage (phases 5-6,
+                // 2026-11-28) but no migration ever added those columns
+                // to `agent_tasks`. Any database created before that
+                // change crashes on open with
+                // "Migration didn't properly handle: agent_tasks"
+                // (Room 2.7.0 validates the schema field by field,
+                // including default values). A plain ALTER TABLE cannot
+                // fix it: adding the NOT NULL column `isMissed` needs a
+                // DEFAULT, and that default ('0') would still mismatch
+                // the expected schema (no default) — verified with
+                // sqlite3. So this migration recreates the table with
+                // EXACTLY the schema Room generates from the entity,
+                // and copies the existing rows over with explicit values
+                // for the new columns, so no user data is lost.
+                val existingColumns = db.query("PRAGMA table_info(`agent_tasks`)").use { cursor ->
+                    val names = mutableSetOf<String>()
+                    val nameIndex = cursor.getColumnIndexOrThrow("name")
+                    while (cursor.moveToNext()) {
+                        names.add(cursor.getString(nameIndex))
+                    }
+                    names
+                }
+                val hasIsMissed = "isMissed" in existingColumns
+                val hasRecurrencePattern = "recurrencePattern" in existingColumns
+                val hasConditionalPackage = "conditionalPackage" in existingColumns
+                if (hasIsMissed && hasRecurrencePattern && hasConditionalPackage) {
+                    // Databases created fresh by v1.0.12/v1.0.13 already
+                    // have the full schema; nothing to migrate.
+                    return
+                }
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `agent_tasks_new` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `taskType` TEXT NOT NULL,
+                        `dueAtMillis` INTEGER,
+                        `hour` INTEGER,
+                        `minute` INTEGER,
+                        `alarmRequestCode` INTEGER,
+                        `isCompleted` INTEGER NOT NULL,
+                        `isCancelled` INTEGER NOT NULL,
+                        `isMissed` INTEGER NOT NULL,
+                        `recurrencePattern` TEXT,
+                        `conditionalPackage` TEXT,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                val isMissedExpr = if (hasIsMissed) "isMissed" else "0"
+                val recurrenceExpr = if (hasRecurrencePattern) "recurrencePattern" else "NULL"
+                val conditionalExpr = if (hasConditionalPackage) "conditionalPackage" else "NULL"
+                db.execSQL(
+                    """
+                    INSERT INTO `agent_tasks_new`
+                        (`id`, `title`, `taskType`, `dueAtMillis`, `hour`, `minute`,
+                         `alarmRequestCode`, `isCompleted`, `isCancelled`, `isMissed`,
+                         `recurrencePattern`, `conditionalPackage`, `createdAt`)
+                    SELECT `id`, `title`, `taskType`, `dueAtMillis`, `hour`, `minute`,
+                         `alarmRequestCode`, `isCompleted`, `isCancelled`, $isMissedExpr,
+                         $recurrenceExpr, $conditionalExpr, `createdAt`
+                    FROM `agent_tasks`
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE IF EXISTS `agent_tasks`")
+                db.execSQL("ALTER TABLE `agent_tasks_new` RENAME TO `agent_tasks`")
+            }
+        }
+
         fun getInstance(context: Context): PhoneAgentDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -138,10 +211,11 @@ abstract class PhoneAgentDatabase : RoomDatabase() {
                     PhoneAgentDatabase::class.java,
                     "phone_agent.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { INSTANCE = it }
             }
         }
     }
 }
+
