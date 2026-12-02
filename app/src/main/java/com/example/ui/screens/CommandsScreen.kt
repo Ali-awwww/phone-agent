@@ -77,6 +77,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -144,6 +145,7 @@ import com.example.ui.theme.StatusSuccessContainer
 import com.example.ui.viewmodel.CommandsUiState
 import com.example.ui.viewmodel.CommandsViewModel
 import com.example.ui.viewmodel.CompactErrorState
+import com.example.night.NightDates
 import com.example.night.NightRunLog
 import com.example.ui.viewmodel.ModelConnectionStatus
 import java.text.SimpleDateFormat
@@ -168,6 +170,8 @@ fun CommandsScreen(
     val isAccessibilityConnected by viewModel.isAccessibilityConnected.collectAsStateWithLifecycle()
     // v1.0.21 (N1): سجل آخر تشغيل لإعادة الجدولة بعد الإقلاع.
     val nightRunLog by viewModel.nightRunLog.collectAsStateWithLifecycle()
+    // v1.0.22 (N2/N3): مفتاح الوكيل الليلي (متوقف افتراضياً).
+    val nightAgentEnabled by viewModel.nightAgentEnabled.collectAsStateWithLifecycle()
     var showClearChatConfirmDialog by remember { mutableStateOf(false) }
 
     // حاويات قابلة للطي (v1.0.19): مطوية افتراضياً لتتسع منطقة المحادثة وتظهر عدة رسائل دفعة واحدة
@@ -521,8 +525,12 @@ fun CommandsScreen(
                     )
                 }
 
-                // v1.0.21 (N1): سجل آخر تشغيل لإعادة الجدولة بعد الإقلاع.
-                NightRunLogRow(log = nightRunLog)
+                // v1.0.22 (N2/N3): مفتاح الوكيل الليلي + سجل آخر تشغيل ليلي.
+                NightAgentToggleRow(
+                    enabled = nightAgentEnabled,
+                    onToggle = { viewModel.setNightAgentEnabled(it) }
+                )
+                NightRunLogRow(log = nightRunLog, nightEnabled = nightAgentEnabled)
             }
 
 
@@ -2196,15 +2204,74 @@ fun InAppUpdateCard(
 
 
 /**
- * v1.0.21 (N1): صف صغير داخل حاوية «الحالة» يعرض سجل آخر تشغيل لإعادة
- * جدولة التذكيرات بعد الإقلاع — بصدق: إن لم يعمل بعد يظهر «لم يعمل بعد»
- * بدل رقم كاذب، وإن سُحب إذن المنبه الدقيق يظهر تنبيه بذلك.
+ * v1.0.22 (N2/N3): مفتاح «الوكيل الليلي» داخل حاوية «الحالة» — متوقف
+ * افتراضياً حتى يفعّله علي بنفسه؛ التفعيل يجدول فحص 03:00 والعمل الليلي،
+ * والإيقاف يلغيهما.
+ */
+@Composable
+private fun NightAgentToggleRow(
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("night_agent_toggle_row"),
+        shape = RoundedCornerShape(12.dp),
+        color = CyberSurfaceElevated,
+        border = BorderStroke(0.8.dp, CyberBorderGlow.copy(alpha = 0.6f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "الوكيل الليلي",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = CyberTextPrimary
+                )
+                Text(
+                    text = if (enabled) {
+                        "مفعّل — فحص التذكيرات 03:00، وتجهيز ملخص اليوم وفحص " +
+                            "التحديث ~04:00. بلا إشعارات ليلية."
+                    } else {
+                        "متوقف — لا عمل ليلي حتى تفعّله. التذكيرات بعد الإقلاع " +
+                            "تعمل دائماً دون هذا المفتاح."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CyberTextSecondary
+                )
+            }
+            Switch(
+                checked = enabled,
+                onCheckedChange = onToggle
+            )
+        }
+    }
+}
+
+/**
+ * v1.0.22 (N2/N3): صف صغير داخل حاوية «الحالة» يعرض سجل آخر تشغيل ليلي
+ * — بصدق: إن كان الوكيل متوقفاً يظهر ذلك، وإن كان مفعّلاً ولم يعمل
+ * الليلة يظهر «لم يعمل الليلة» بدل رقم كاذب، وإن عمل يعرض نتيجة كل
+ * مهمة (N1 إعادة الجدولة، N2 الملخص، N3 التحديث)، وإن سُحب إذن المنبه
+ * الدقيق يظهر تنبيه بذلك.
  */
 @Composable
 private fun NightRunLogRow(
     log: NightRunLog,
+    nightEnabled: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val ranTonight = log.hasRun &&
+        NightDates.isSameLocalDay(log.lastRunAtMillis, System.currentTimeMillis())
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -2220,7 +2287,7 @@ private fun NightRunLogRow(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Schedule,
-                contentDescription = "سجل إعادة الجدولة بعد الإقلاع",
+                contentDescription = "سجل الوكيل الليلي",
                 tint = CyberElectricCyan,
                 modifier = Modifier.size(16.dp)
             )
@@ -2228,26 +2295,60 @@ private fun NightRunLogRow(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = "إعادة الجدولة بعد الإقلاع",
+                    text = "الوكيل الليلي — آخر تشغيل",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = CyberTextPrimary
                 )
                 Text(
-                    text = if (!log.hasRun) {
-                        "لم يعمل بعد — ستظهر هنا نتيجة إعادة جدولة التذكيرات بعد " +
-                            "إعادة تشغيل الهاتف. إن أعدت التشغيل ولم تظهر نتيجة، " +
-                            "تحقق من التشغيل التلقائي."
-                    } else {
-                        val time = SimpleDateFormat("dd/MM HH:mm", Locale("ar"))
-                            .format(Date(log.lastRunAtMillis))
-                        "آخر تشغيل $time — أُعيدت جدولة ${log.rescheduledCount} · " +
-                            "فائت ${log.missedCount} · تم تخطيه ${log.skippedCount}"
+                    text = when {
+                        !nightEnabled -> "متوقف — فعّل «الوكيل الليلي» من المفتاح أعلاه " +
+                            "ليعمل فحص 03:00 وتجهيز ملخص اليوم وفحص التحديث ليلاً."
+                        !ranTonight -> "لم يعمل الليلة بعد — سيعمل عند 03:00 إن كان " +
+                            "الهاتف يعمل. إن لم يعمل، تحقق من التشغيل التلقائي " +
+                            "وإعفاء البطارية."
+                        else -> {
+                            val time = SimpleDateFormat("dd/MM HH:mm", Locale("ar"))
+                                .format(Date(log.lastRunAtMillis))
+                            "آخر تشغيل $time — أُعيدت جدولة ${log.rescheduledCount} · " +
+                                "فائت ${log.missedCount} · تم تخطيه ${log.skippedCount}"
+                        }
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = CyberTextSecondary
                 )
-                if (log.hasRun && !log.exactAlarmAvailable) {
+                if (ranTonight && log.hasSummary) {
+                    val preparedTime = SimpleDateFormat("HH:mm", Locale("ar"))
+                        .format(Date(log.summaryPreparedAtMillis))
+                    Text(
+                        text = "ملخص اليوم مُجهز $preparedTime — ${log.summaryTaskCount} مهام · " +
+                            "${log.summaryReminderCount} تذكيرات · ${log.summaryMessageCount} رسائل",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CyberTextSecondary
+                    )
+                }
+                if (ranTonight) {
+                    Text(
+                        text = when {
+                            !log.updateChecked && log.updateCheckFailed -> "التحديث: تعذّر فحصه الليلة — سيُعاد الفحص غداً."
+                            !log.updateChecked -> "التحديث: لم يُفحص الليلة (بلا شبكة)."
+                            log.updateAvailable -> "التحديث: يوجد تحديث " +
+                                "${log.updateLatestVersion ?: ""} — ستظهر بطاقته في المحادثة."
+                            else -> "التحديث: لا يوجد تحديث جديد."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CyberTextSecondary
+                    )
+                }
+                if (ranTonight && log.duplicateCodeCount > 0) {
+                    Text(
+                        text = "تنبيه: ${log.duplicateCodeCount} مهمة أُسقطت لرمز طلب مكرر — " +
+                            "مهام مختلفة تشترك في رمز المنبه نفسه، بالوقت نفسه أو بأوقات مختلفة.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusPending
+                    )
+                }
+                if (ranTonight && !log.exactAlarmAvailable) {
                     Text(
                         text = "تنبيه: إذن المنبه الدقيق غير ممنوح — تُجدول التذكيرات بلا دقة.",
                         style = MaterialTheme.typography.bodySmall,
