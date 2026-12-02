@@ -3,6 +3,7 @@ package com.example.update
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.example.BuildConfig
 import com.example.permissions.PermissionHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -209,7 +210,7 @@ class AppUpdateManager(private val context: Context) {
     }
 
     companion object {
-        const val CURRENT_VERSION: String = "1.0.13"
+        val CURRENT_VERSION: String get() = BuildConfig.VERSION_NAME
         const val API_URL: String = "https://apps-showcase.pages.dev/api/latest"
         const val TIMEOUT_MS: Int = 30_000 // 30 seconds
 
@@ -242,3 +243,4 @@ class AppUpdateManager(private val context: Context) {
         }
     }
 }
+
