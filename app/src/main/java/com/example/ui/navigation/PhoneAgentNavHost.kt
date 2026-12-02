@@ -295,7 +295,7 @@ fun PhoneAgentApp(
                     }
 
                     Column(modifier = Modifier.fillMaxSize()) {
-                        // شريط التحذير الأصفر ثابت وظاهر دائماً في كل الشاشات الأربع (بما فيها شاشة الدردشة)
+                        // شريط التحذير الأصفر ثابت وظاهر دائماً في كل الشاشات الخمس (بما فيها شاشة الدردشة)
                         AgentSafetyWarningBanner()
                         HorizontalDivider(color = CyberBorderGlow.copy(alpha = 0.25f), thickness = 0.5.dp)
 
