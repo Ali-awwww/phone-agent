@@ -16,8 +16,8 @@ android {
         applicationId = "com.aistudio.phoneagent.wakeel"
         minSdk = 24
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.0.21"
+        versionCode = 23
+        versionName = "1.0.22"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -109,6 +109,8 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.room.ktx)
     implementation(libs.androidx.room.runtime)
+    // v1.0.22 (الوكيل الليلي): العمل الدوري N2+N3 عبر WorkManager.
+    implementation(libs.androidx.work.runtime.ktx)
     // implementation(libs.coil.compose)
     // implementation(libs.converter.moshi)
     implementation(libs.firebase.ai)
@@ -142,7 +144,9 @@ dependencies {
     androidTestImplementation(libs.androidx.runner)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    // v1.0.22 (الوكيل الليلي): ترقية قاعدة البيانات v6→v7 تحتاج معالجة
+    // Room لملفات الاختبار أيضاً (قاعدة v6 الاختبارية في NightMigrationTest).
     "ksp"(libs.androidx.room.compiler)
+    kspTest(libs.androidx.room.compiler)
     // "ksp"(libs.moshi.kotlin.codegen)
 }
-
