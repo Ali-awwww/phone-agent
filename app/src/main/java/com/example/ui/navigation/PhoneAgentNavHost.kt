@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Shield
@@ -58,6 +60,7 @@ import com.example.ui.screens.ActionLogScreen
 import com.example.ui.screens.AppsScreen
 import com.example.ui.screens.CommandsScreen
 import com.example.ui.screens.PermissionsScreen
+import com.example.ui.screens.TestLoopScreen
 import com.example.ui.theme.CyberBgDeep
 import com.example.ui.theme.CyberBorderGlow
 import com.example.ui.theme.CyberElectricCyan
@@ -69,6 +72,7 @@ import com.example.ui.viewmodel.ActionLogViewModel
 import com.example.ui.viewmodel.AppsViewModel
 import com.example.ui.viewmodel.CommandsViewModel
 import com.example.ui.viewmodel.PermissionsViewModel
+import com.example.ui.viewmodel.TestLoopViewModel
 
 sealed class AgentDestination(
     val route: String,
@@ -88,6 +92,14 @@ sealed class AgentDestination(
         labelRes = R.string.nav_apps,
         selectedIcon = Icons.Rounded.Apps,
         unselectedIcon = Icons.Outlined.Apps
+    )
+
+    /** تبويب حلقة «اختبر وبلّغ» (v1.0.16). */
+    data object TestLoop : AgentDestination(
+        route = "testloop",
+        labelRes = R.string.nav_testloop,
+        selectedIcon = Icons.Rounded.BugReport,
+        unselectedIcon = Icons.Outlined.BugReport
     )
 
     data object Logs : AgentDestination(
@@ -114,6 +126,7 @@ fun PhoneAgentApp(
     val destinations = listOf(
         AgentDestination.Commands,
         AgentDestination.Apps,
+        AgentDestination.TestLoop,
         AgentDestination.Logs,
         AgentDestination.Permissions
     )
@@ -167,6 +180,13 @@ fun PhoneAgentApp(
     )
     val appsViewModel: AppsViewModel = viewModel(
         factory = AppsViewModel.Factory(appContainer.appOrganizer)
+    )
+    val testLoopViewModel: TestLoopViewModel = viewModel(
+        factory = TestLoopViewModel.Factory(
+            appOrganizer = appContainer.appOrganizer,
+            testLoopRunner = appContainer.testLoopRunner,
+            appContext = applicationContext
+        )
     )
     val actionLogViewModel: ActionLogViewModel = viewModel(
         factory = ActionLogViewModel.Factory(
@@ -301,6 +321,9 @@ fun PhoneAgentApp(
                                     },
                                     onOpenPermissionsTab = { navigateTo(AgentDestination.Permissions.route) }
                                 )
+                            }
+                            composable(AgentDestination.TestLoop.route) {
+                                TestLoopScreen(viewModel = testLoopViewModel)
                             }
                             composable(AgentDestination.Logs.route) {
                                 ActionLogScreen(viewModel = actionLogViewModel)
