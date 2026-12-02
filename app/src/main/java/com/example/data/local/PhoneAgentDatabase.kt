@@ -16,9 +16,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         UserMemoryEntity::class,
         HabitLogEntity::class,
         ConversationSummaryEntity::class,
-        QueuedCommandEntity::class
+        QueuedCommandEntity::class,
+        NightSummaryEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class PhoneAgentDatabase : RoomDatabase() {
@@ -30,6 +31,7 @@ abstract class PhoneAgentDatabase : RoomDatabase() {
     abstract fun habitLogDao(): HabitLogDao
     abstract fun conversationSummaryDao(): ConversationSummaryDao
     abstract fun queuedCommandDao(): QueuedCommandDao
+    abstract fun nightSummaryDao(): NightSummaryDao
 
     companion object {
         @Volatile
@@ -204,6 +206,18 @@ abstract class PhoneAgentDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // v1.0.22 (N2): جدول جديد واحد `night_summaries` لملخص اليوم
+                // المجهز ليلاً — إضافة جدول فقط، بلا أي تغيير في الجداول
+                // الثمانية القائمة وبلا مساس ببياناتها. الجملة هي نفسها
+                // التي تولّدها Room من NightSummaryEntity (انظر
+                // NightSummaryTable.CREATE_TABLE_SQL)؛ أي اختلاف عنها
+                // يكشفه اختبار الهجرة NightMigrationTest عند الفتح.
+                db.execSQL(NightSummaryTable.CREATE_TABLE_SQL)
+            }
+        }
+
         fun getInstance(context: Context): PhoneAgentDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -211,11 +225,10 @@ abstract class PhoneAgentDatabase : RoomDatabase() {
                     PhoneAgentDatabase::class.java,
                     "phone_agent.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .build()
                     .also { INSTANCE = it }
             }
         }
     }
 }
-
