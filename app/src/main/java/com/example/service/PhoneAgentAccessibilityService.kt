@@ -641,6 +641,15 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         return performGlobalAction(GLOBAL_ACTION_BACK)
     }
 
+    /**
+     * يفتح ستارة الإشعارات (v1.0.16 — حلقة الاختبار: للنقر على إشعار
+     * «تم التقاط تقرير الأخطاء» وفتح شاشة مشاركته). إجراء نظام عادي من
+     * خدمة إمكانية الوصول — بلا إذن جديد.
+     */
+    fun openNotifications(): Boolean {
+        return performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+    }
+
     private fun collectNodes(
         node: AccessibilityNodeInfo?,
         depth: Int,
