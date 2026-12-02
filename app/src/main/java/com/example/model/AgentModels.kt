@@ -1,5 +1,6 @@
 package com.example.model
 
+import android.media.AudioManager
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Chat
@@ -36,6 +37,8 @@ enum class StepActionType {
     SET_REMINDER,
     SEND_MESSAGE,
     CHANGE_SETTING,
+    /** v1.0.17: ضبط وضع الرنين مباشرة (صامت / اهتزاز / عادي) عبر AudioManager. */
+    SET_RINGER_MODE,
     TAP_ELEMENT,
     INPUT_TEXT,
     SCROLL_SCREEN,
@@ -154,3 +157,41 @@ data class ScreenVerificationResult(
     val suggestedFixAr: String = "",
     val sensitiveUiDetected: Boolean = false
 )
+
+/**
+ * تحليل وضع الرنين المطلوب من نص الأمر (v1.0.17).
+ *
+ * دالة واحدة مشتركة بين التنفيذ (`CommandExecutor`) والتحقق
+ * (`ScreenVerifier`) والموجّه المحلي (`ChatIntentRouter`) حتى لا تنحرف
+ * القواعد بين الأماكن الثلاثة. التطبيع هنا هو نفسه المعتمد في بقية
+ * الكود (إزالة التشكيل، توحيد الألف والياء).
+ *
+ * يعيد أحد ثوابت `AudioManager.RINGER_MODE_*` أو null إن لم يُذكر وضع واضح.
+ * ملاحظة: «ارفع/اخفض الصوت» مستوى صوت وسائط وليس وضع رنين — لا يطابق هنا عمداً.
+ */
+fun parseRingerMode(text: String): Int? {
+    val norm = text
+        .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
+        .replace('أ', 'ا')
+        .replace('إ', 'ا')
+        .replace('آ', 'ا')
+        .replace('ى', 'ي')
+        .lowercase()
+    return when {
+        norm.contains("صامت") || norm.contains("كتم") ||
+            norm.contains("silent") || norm.contains("mute") -> AudioManager.RINGER_MODE_SILENT
+        norm.contains("اهتزاز") || norm.contains("هزاز") ||
+            norm.contains("vibrate") -> AudioManager.RINGER_MODE_VIBRATE
+        norm.contains("عادي") || norm.contains("طبيعي") || norm.contains("رجع الصوت") ||
+            norm.contains("normal") || norm.contains("ring") -> AudioManager.RINGER_MODE_NORMAL
+        else -> null
+    }
+}
+
+/** تسمية عربية لوضع رنين من ثوابت `AudioManager.RINGER_MODE_*`. */
+fun ringerModeLabelAr(mode: Int): String = when (mode) {
+    AudioManager.RINGER_MODE_SILENT -> "صامت"
+    AudioManager.RINGER_MODE_VIBRATE -> "اهتزاز"
+    AudioManager.RINGER_MODE_NORMAL -> "عادي"
+    else -> "غير معروف"
+}
