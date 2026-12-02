@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Build
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -46,6 +47,7 @@ import com.example.model.AppFolder
 import com.example.model.StepActionType
 import com.example.model.StepStatus
 import com.example.model.StepVerificationStatus
+import com.example.model.ringerModeLabelAr
 import com.example.modes.AgentMode
 import com.example.organizer.AppOrganizer
 import com.example.organizer.InstalledAppInfo
@@ -1258,7 +1260,7 @@ class CommandsViewModel(
                     if (currentTier == NetworkTier.OFFLINE && allowQueueWhenOffline) {
                         enqueueOfflineCommand(
                             commandText = command,
-                            reasonAr = "الأوامر المحلية مثل فتح التطبيقات والمنبه والتذكير والواي فاي والاتصال تعمل فوراً بدون شبكة."
+                            reasonAr = "الأوامر المحلية مثل فتح التطبيقات والمنبه والتذكير والواي فاي والاتصال ووضع الرنين تعمل فوراً بدون شبكة."
                         )
                         _state.update {
                             it.copy(
@@ -1450,6 +1452,7 @@ class CommandsViewModel(
             is ChatRouteIntent.LocalOpenApp -> handleLocalOpenApp(route, installedApps)
             is ChatRouteIntent.LocalDialPhone -> handleLocalDialPhone(route, cmdText)
             is ChatRouteIntent.LocalToggleWifi -> handleLocalToggleWifi(route, cmdText)
+            is ChatRouteIntent.LocalSetRingerMode -> handleLocalSetRingerMode(route, cmdText)
             is ChatRouteIntent.ActivateAgentMode -> handleActivateAgentMode(route, installedApps)
             is ChatRouteIntent.ConversationalChat -> handleConversationalChat(
                 userMessage = route.message,
@@ -1781,6 +1784,40 @@ class CommandsViewModel(
         chatHistoryRepository.addAgentMessage(
             reply,
             if (openedFallback) ChatMessageType.TEXT else ChatMessageType.ERROR
+        )
+        _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
+        speakIfEnabled(reply)
+    }
+
+    /**
+     * ضبط وضع الرنين محلياً (v1.0.17): نفس نمط handleLocalToggleWifi —
+     * تنفيذ مباشر بلا Gemini وبلا شبكة، مع قراءة إرجاع من الجهاز للتأكد.
+     */
+    private suspend fun handleLocalSetRingerMode(
+        route: ChatRouteIntent.LocalSetRingerMode,
+        rawCommand: String
+    ) {
+        val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val applied = audioManager?.let {
+            runCatching { it.setRingerMode(route.mode); it.ringerMode }.getOrNull()
+        }
+        val label = ringerModeLabelAr(route.mode)
+        val reply = when {
+            audioManager == null -> "تعذّر الوصول إلى خدمة الصوت على هذا الجهاز."
+            applied == route.mode -> "تم ضبط وضع الرنين على «$label» محلياً دون الحاجة إلى الشبكة."
+            applied != null -> "حاولت ضبط وضع الرنين على «$label» لكن الجهاز أعاد «${ringerModeLabelAr(applied)}» — قد يمنع وضع «عدم الإزعاج» التغيير."
+            else -> "تعذّر تغيير وضع الرنين على هذا الجهاز."
+        }
+        actionLogRepository.logAction(
+            title = "ضبط وضع الرنين محلياً",
+            details = reply,
+            status = if (applied == route.mode) ActionStatus.SUCCESS else ActionStatus.FAILED,
+            actionType = "LOCAL_SET_RINGER_MODE"
+        )
+        recordConversationTurn(rawCommand, reply)
+        chatHistoryRepository.addAgentMessage(
+            reply,
+            if (applied == route.mode) ChatMessageType.TEXT else ChatMessageType.ERROR
         )
         _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
         speakIfEnabled(reply)
