@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
@@ -16,6 +17,8 @@ import com.example.model.AgentPlanStep
 import com.example.model.ScreenVerificationResult
 import com.example.model.StepActionType
 import com.example.model.StepVerificationStatus
+import com.example.model.parseRingerMode
+import com.example.model.ringerModeLabelAr
 import com.example.organizer.AppOrganizer
 import com.example.organizer.InstalledAppInfo
 import com.example.policy.AgentPolicy
@@ -139,6 +142,7 @@ class CommandExecutor(
             }
             StepActionType.SEND_MESSAGE -> executeSendMessage(step, installedApps)
             StepActionType.CHANGE_SETTING -> executeChangeSetting(step)
+            StepActionType.SET_RINGER_MODE -> executeSetRingerMode(step)
             StepActionType.TAP_ELEMENT -> executeAccessibilityTap(step)
             StepActionType.INPUT_TEXT -> executeAccessibilityInput(step)
             StepActionType.SCROLL_SCREEN -> executeAccessibilityScroll()
@@ -434,6 +438,33 @@ class CommandExecutor(
         } catch (e: Exception) {
             val scrubbedErr = com.example.security.SensitiveDataScrubber.scrubLogMessage(e.localizedMessage)
             false to "تعذر فتح تطبيق المراسلة: $scrubbedErr"
+        }
+    }
+
+    /**
+     * ضبط وضع الرنين مباشرة عبر AudioManager (v1.0.17) — تنفيذ كامل قابل
+     * للتحقق، لا فتح واجهة إعدادات: يُضبط الوضع ثم يُقرأ من الجهاز للتأكد.
+     * يحتاج إذن MODIFY_AUDIO_SETTINGS (عادي — يُمنح تلقائياً عند التثبيت).
+     * إن كان وضع «عدم الإزعاج» مفعّلاً قد يتجاهل الجهاز التغيير — عندها
+     * تكشف قراءة الإرجاع ذلك بصراحة بدل ادعاء النجاح.
+     */
+    private fun executeSetRingerMode(step: AgentPlanStep): Pair<Boolean, String> {
+        val mode = parseRingerMode(step.targetQueryOrText + " " + step.descriptionAr + " " + step.titleAr)
+            ?: return false to "لم أفهم وضع الرنين المطلوب (صامت / اهتزاز / عادي) من الأمر."
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return false to "تعذّر الوصول إلى خدمة الصوت على هذا الجهاز."
+        return try {
+            audioManager.setRingerMode(mode)
+            val applied = audioManager.ringerMode
+            if (applied == mode) {
+                true to "تم ضبط وضع الرنين على «${ringerModeLabelAr(mode)}»."
+            } else {
+                false to "حاولت ضبط وضع الرنين على «${ringerModeLabelAr(mode)}» لكن الجهاز أعاد «${ringerModeLabelAr(applied)}» — قد يمنع وضع «عدم الإزعاج» التغيير."
+            }
+        } catch (e: SecurityException) {
+            false to "تعذّر تغيير وضع الرنين: الصلاحية غير ممنوحة."
+        } catch (e: Exception) {
+            false to "تعذّر تغيير وضع الرنين: ${e.localizedMessage}"
         }
     }
 
