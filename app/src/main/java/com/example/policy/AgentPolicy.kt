@@ -207,7 +207,13 @@ class AgentPolicy {
         // 1. فحص القائمة الممنوعة الثمانية للأفعال الحساسة/الممنوعة قبل أي اتصال بـ Gemini
         val forbidden = findForbiddenCategory(trimmed)
         if (forbidden != null) {
-            if (!(forbidden == ForbiddenCategory.DATA_DELETION && isAllowedFileManagementCleanup(trimmed))) {
+            // v1.0.18: مسح كاش تطبيق مسمّى ليس حذف بيانات — انظر
+            // isAllowedAppInfoCacheClear: الوكيل يفتح صفحة التطبيق فقط،
+            // والمستخدم ينقر زر المسح بنفسه. باقي الاستثناء كما كان.
+            val allowedCleanup = forbidden == ForbiddenCategory.DATA_DELETION &&
+                (isAllowedFileManagementCleanup(trimmed) ||
+                    isAllowedAppInfoCacheClear(trimmed, knownAppNames))
+            if (!allowedCleanup) {
                 val plainReason = com.example.data.local.UserMemoryRepository.formatPlainPolicyRejection(
                     actionType = "POLICY_BLOCKED_${forbidden.name}",
                     category = forbidden
@@ -231,6 +237,80 @@ class AgentPolicy {
             allowed = true,
             reasonAr = reason
         )
+    }
+
+    /**
+     * استثناء مسح الكاش لتطبيق محدد (v1.0.18 — يصلح GAP-2) — ضيق عمداً:
+     * الوكيل لا يمسح الكاش بنفسه أبداً (لا واجهة عامة لمسح كاش تطبيق آخر)؛
+     * إجراء `OPEN_APP_INFO` يفتح صفحة التطبيق في الإعدادات فقط، والمستخدم
+     * هو من ينقر «التخزين» ثم «مسح ذاكرة التخزين المؤقت» بنفسه. لذلك فإن
+     * طلب مسح كاش تطبيق مسمّى ليس حذف بيانات، ولا يجوز أن ترفضه السياسة
+     * قبل التوجيه. الشرطان معاً:
+     * 1. النص «كاش فقط» (انظر isCacheClearOnly): يذكر الكاش مع فعل
+     *    مسح/معلومات، وبلا أي علامة حذف حقيقي (بيانات، صور، رسائل،
+     *    حساب، ملفات، تثبيت، مصنع، فورمات، حذف، «الكل»...).
+     * 2. يسمّي التطبيق: «لتطبيق X» / «تطبيق X»، أو اسم من
+     *    `knownAppNames` (تسميات المثبتات فعلاً). طلب بلا تطبيق مسمّى
+     *    («امسح ذاكرة التخزين المؤقت» وحده) يبقى مرفوضاً لأنه يُقرأ
+     *    كمسح على مستوى الجهاز.
+     * لا يمسّ هذا الاستثناء `isAllowedFileManagementCleanup` — قواعد
+     * تنظيف الملفات (بما فيها حظر «تطبيق» فيها) تبقى كما هي.
+     */
+    fun isAllowedAppInfoCacheClear(
+        text: String,
+        knownAppNames: List<String> = emptyList()
+    ): Boolean {
+        if (!isCacheClearOnly(text)) return false
+        val normalized = normalizeArabic(text).lowercase()
+        if (Regex("(?:لتطبيق|تطبيق|برنامج)").containsMatchIn(normalized)) return true
+        return knownAppNames.any { appLabel ->
+            val cleanLabel = normalizeArabic(appLabel).lowercase()
+            cleanLabel.length >= 2 && normalized.contains(cleanLabel)
+        }
+    }
+
+    /** «كاش فقط»: يذكر الكاش مع فعل مسح/معلومات، وبلا أي علامة حذف حقيقي. */
+    private fun isCacheClearOnly(text: String): Boolean {
+        val normalized = normalizeArabic(text).lowercase()
+        if (normalized.isBlank()) return false
+        val hasCachePhrase = Regex(
+            "(?:ذاكر[ةه]\\s*(?:ال)?تخزين\\s*(?:ال)?مؤقت)|(?:كاش)|(?:\\bcache\\b)",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(normalized)
+        if (!hasCachePhrase) return false
+        val hasClearOrAppInfoVerb = Regex(
+            "(?:امسح|مسح|نظف|تنظيف|افتح|معلومات|clear\\s+cache)",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(normalized)
+        if (!hasClearOrAppInfoVerb) return false
+        // أي علامة حذف حقيقي تُسقط الاستثناء — بيانات، صور، رسائل، حساب،
+        // ملفات، إلغاء تثبيت، مصنع، فورمات، حذف، «الكل»، وما يقابلها إنجليزياً.
+        val realDeletionMarkers = listOf(
+            "بيانات", "صور", "الصور", "فيديو", "رسائل", "محادثات", "جهات",
+            "حساب", "ملفات", "تثبيت", "مصنع", "فورمات", "فرمت", "تصفير",
+            "حذف", "احذف", "ازال", "الكل", "كل شيء",
+            "delete", "uninstall", "wipe", "format", "factory", "clear data",
+            "erase", "account", "photos", "messages", "contacts"
+        )
+        if (realDeletionMarkers.any { normalized.contains(it) }) return false
+        return true
+    }
+
+    /**
+     * خطة مسح كاش فقط (v1.0.18 — يصلح GAP-1 في `validatePlan`): نص
+     * الأمر/الملخص «كاش فقط» بلا حذف حقيقي، وكل خطوات الخطة فتح صفحة
+     * معلومات تطبيق مسمّى (`OPEN_APP_INFO` مع `targetAppName` غير فارغ).
+     * بنية الخطة نفسها هي الضمانة هنا (لا قائمة تطبيقات مثبتة في
+     * `validatePlan` للتحقق من الاسم): الخطة عندها لا تحذف شيئاً، وأي
+     * خطوة من نوع آخر تُفحص وحدها في `validateStep` وستُرفض إن حملت
+     * حذفاً. أي خطوة من نوع آخر، أو تطبيق بلا اسم، أو نص يحمل حذفاً
+     * حقيقياً — تُرفض الخطة كما كانت.
+     */
+    private fun isCacheClearPlan(plan: AgentPlan, text: String, category: ForbiddenCategory): Boolean {
+        if (category != ForbiddenCategory.DATA_DELETION) return false
+        if (plan.steps.isEmpty()) return false
+        if (!plan.steps.all { it.actionType == StepActionType.OPEN_APP_INFO && it.targetAppName.isNotBlank() }) return false
+        return isCacheClearOnly(text)
     }
 
     fun isAllowedFileManagementCleanup(text: String): Boolean {
@@ -346,7 +426,16 @@ class AgentPolicy {
 
         // فحص مباشر على الهدف منفرداً ثم على السياق المجمّع (مع عدم السماح باستثناء الملفات في مسار التنفيذ العام)
         val forbidden = findForbiddenCategory(targetText) ?: findForbiddenCategory(combinedText)
-        if (forbidden != null) {
+        // v1.0.18 (GAP-1): خطوة OPEN_APP_INFO لتطبيق مسمّى تصف مسح الكاش
+        // فقط — تفتح صفحة التطبيق ولا تحذف شيئاً؛ رفضها كان يمنع كل خطط
+        // معلومات التطبيق دون إنترنت (وصف المخطط المحلي يذكر زر «مسح ذاكرة
+        // التخزين المؤقت» الذي ينقره المستخدم بنفسه). أي فعل آخر، أو
+        // تطبيق بلا اسم، أو وصف يحمل علامة حذف حقيقي، يبقى مرفوضاً كما كان.
+        val allowedCacheClearStep = forbidden == ForbiddenCategory.DATA_DELETION &&
+            actionType == StepActionType.OPEN_APP_INFO &&
+            targetAppName.isNotBlank() &&
+            isCacheClearOnly(combinedText)
+        if (forbidden != null && !allowedCacheClearStep) {
             val label = actionTitleAr.ifBlank { targetText.ifBlank { description } }.take(60)
             val plainReason = com.example.data.local.UserMemoryRepository.formatPlainPolicyRejection(
                 actionType = "POLICY_BLOCKED_${forbidden.name}",
@@ -443,7 +532,9 @@ class AgentPolicy {
 
     fun validatePlan(plan: AgentPlan): PolicyDecision {
         val commandCheck = findForbiddenCategory(plan.originalCommand)
-        if (commandCheck != null) {
+        // v1.0.18 (GAP-1/GAP-2): أمر مسح كاش تطبيق مسمّى يُقبل عندما تكون
+        // الخطة كلها فتح صفحات معلومات — انظر isCacheClearPlan.
+        if (commandCheck != null && !isCacheClearPlan(plan, plan.originalCommand, commandCheck)) {
             return PolicyDecision(
                 allowed = false,
                 reasonAr = com.example.data.local.UserMemoryRepository.formatPlainPolicyRejection(
@@ -457,7 +548,12 @@ class AgentPolicy {
         val summaryCheck = findForbiddenCategory(
             "${plan.understandingSummaryAr} ${plan.spokenReplyAr}"
         )
-        if (summaryCheck != null) {
+        if (summaryCheck != null && !isCacheClearPlan(
+                plan,
+                "${plan.understandingSummaryAr} ${plan.spokenReplyAr}",
+                summaryCheck
+            )
+        ) {
             return PolicyDecision(
                 allowed = false,
                 reasonAr = com.example.data.local.UserMemoryRepository.formatPlainPolicyRejection(

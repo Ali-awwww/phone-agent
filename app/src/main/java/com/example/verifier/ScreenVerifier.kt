@@ -3,6 +3,7 @@ package com.example.verifier
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.provider.Settings
 import com.example.data.ai.GeminiRepository
 import com.example.model.AgentPlan
 import com.example.model.AgentPlanStep
@@ -11,6 +12,9 @@ import com.example.model.ScreenVerificationResult
 import com.example.model.StepActionType
 import com.example.model.StepStatus
 import com.example.model.StepVerificationStatus
+import com.example.model.brightnessSystemToPercent
+import com.example.model.parseBrightnessDelta
+import com.example.model.parseBrightnessPercent
 import com.example.model.parseRingerMode
 import com.example.model.ringerModeLabelAr
 import com.example.organizer.InstalledAppInfo
@@ -63,7 +67,10 @@ class ScreenVerifier(
             }
 
             // مطابقة اسم التطبيق مع PackageManager الفعلي
+            // (تشمل OPEN_APP_INFO v1.0.18: التطبيق المستهدف في خطوة معلومات
+            // التطبيق يُطابَق أيضاً، فلا يُفتح باسم مخترع.)
             if (step.actionType == StepActionType.OPEN_APP ||
+                step.actionType == StepActionType.OPEN_APP_INFO ||
                 (step.actionType == StepActionType.SEARCH_IN_APP && step.targetAppName.isNotBlank())
             ) {
                 val realApp = matchRealInstalledApp(step.targetAppName, installedApps)
@@ -251,6 +258,45 @@ class ScreenVerifier(
                 )
             }
 
+            // ضبط السطوع مباشرة (v1.0.18): إجراء مباشر عبر Settings.System —
+            // التحقق الحقيقي بعد التنفيذ بقراءة القيمة. بلا إذن «تعديل إعدادات
+            // النظام» تُرفض الخطوة قبل التنفيذ مع الإرشاد، بدل فشل صامت بعده.
+            StepActionType.SET_BRIGHTNESS -> {
+                if (!Settings.System.canWrite(context)) {
+                    PreExecutionCheck(
+                        allowed = false,
+                        verificationStatus = StepVerificationStatus.VERIFICATION_FAILED,
+                        reasonAr = "إذن «تعديل إعدادات النظام» غير ممنوح — افتح الإعدادات ← التطبيقات ← وصول خاص ← تعديل إعدادات النظام وفعّله لوكيل الهاتف."
+                    )
+                } else {
+                    PreExecutionCheck(
+                        allowed = true,
+                        verificationStatus = StepVerificationStatus.VERIFIED_ON_SCREEN,
+                        reasonAr = "جاهز للتنفيذ المباشر عبر Settings.System."
+                    )
+                }
+            }
+
+            // فتح صفحة معلومات تطبيق (v1.0.18): التطبيق المستهدف يجب أن يكون
+            // مثبتاً فعلاً في PackageManager، وإلا رُفضت الخطوة قبل التنفيذ.
+            StepActionType.OPEN_APP_INFO -> {
+                val realApp = matchRealInstalledApp(step.targetAppName, installedApps)
+                if (realApp == null) {
+                    PreExecutionCheck(
+                        allowed = false,
+                        verificationStatus = StepVerificationStatus.NOT_FOUND_ON_SCREEN,
+                        reasonAr = "$MSG_ELEMENT_NOT_FOUND (التطبيق «${step.targetAppName}» غير مثبت فعلياً في PackageManager)."
+                    )
+                } else {
+                    PreExecutionCheck(
+                        allowed = true,
+                        verificationStatus = StepVerificationStatus.VERIFIED_ON_SCREEN,
+                        reasonAr = "تم التحقق من وجود «${realApp.label}» في التطبيقات المثبتة.",
+                        matchedApp = realApp
+                    )
+                }
+            }
+
             // واجهات النظام الرسمية (منبه، تذكير، رسالة عبر Intent، إعدادات النظام، إجابة صوتية)
             StepActionType.SET_ALARM,
             StepActionType.SET_REMINDER,
@@ -330,8 +376,11 @@ class ScreenVerifier(
         // بالمطلوب — الشاشة لا تُظهر وضع الرنين، فالحكم من نصها كان سيُفشل
         // خطوة ناجحة. إن لم يُفهم الوضع المطلوب من نص الخطوة يُترك الحكم
         // لتحقق Gemini المعتاد أدناه بدل الفشل المباشر.
+        // (F2 — v1.0.18: نص التحليل هنا يطابق المنفذ تماماً — targetQueryOrText
+        // + descriptionAr + titleAr — فلا يقع التحقق في UNVERIFIED صادق
+        // لمجرد أن Gemini وضع الكلمة في العنوان فقط.)
         if (step.actionType == StepActionType.SET_RINGER_MODE) {
-            val expected = parseRingerMode(step.targetQueryOrText + " " + step.descriptionAr)
+            val expected = parseRingerMode(step.targetQueryOrText + " " + step.descriptionAr + " " + step.titleAr)
             if (expected != null) {
                 val actual = (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.ringerMode
                 if (actual == expected) {
@@ -346,6 +395,77 @@ class ScreenVerifier(
                     status = StepVerificationStatus.VERIFICATION_FAILED,
                     explanationAr = "وضع الرنين الحالي «${ringerModeLabelAr(actual ?: -1)}» لا يطابق المطلوب «${ringerModeLabelAr(expected)}»."
                 )
+            }
+        }
+
+        // تحقق مباشر من السطوع (v1.0.18): يُقرأ من Settings.System ويُقارن
+        // بالمطلوب — الشاشة لا تُظهر رقم السطوع. النسبة المطلقة فقط تُتحقق
+        // مباشرة؛ الرفع/الخفض النسبي يحتاج قيمة ما قبل التنفيذ التي لا يملكها
+        // المحقق، فيُترك لتحقق الشاشة المعتاد أدناه (أسوأ حالة UNVERIFIED
+        // صادق، لا نجاح كاذب أبداً — والمعالج المحلي المباشر يتحقق من النسبي
+        // بنفسه لأنه يعرف القيمة السابقة).
+        if (step.actionType == StepActionType.SET_BRIGHTNESS) {
+            val text = step.targetQueryOrText + " " + step.descriptionAr + " " + step.titleAr
+            val expected = parseBrightnessPercent(text)
+            if (expected != null) {
+                val actualSystem = runCatching {
+                    Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+                }.getOrNull() ?: -1
+                if (actualSystem < 0) {
+                    return ScreenVerificationResult(
+                        verified = false,
+                        status = StepVerificationStatus.UNABLE_TO_VERIFY,
+                        explanationAr = "تعذّر قراءة قيمة السطوع الحالية من النظام للتحقق."
+                    )
+                }
+                val actualPercent = brightnessSystemToPercent(actualSystem)
+                val expectedClamped = com.example.model.clampBrightnessPercent(expected)
+                if (kotlin.math.abs(actualPercent - expectedClamped) <= 3) {
+                    return ScreenVerificationResult(
+                        verified = true,
+                        status = StepVerificationStatus.VERIFIED_ON_SCREEN,
+                        explanationAr = "تم ضبط سطوع الشاشة على $actualPercent% وتأكّدت منه مباشرة من النظام."
+                    )
+                }
+                return ScreenVerificationResult(
+                    verified = false,
+                    status = StepVerificationStatus.VERIFICATION_FAILED,
+                    explanationAr = "سطوع الشاشة الحالي $actualPercent% لا يطابق المطلوب $expectedClamped%."
+                )
+            }
+            // نسبي: لا تحقق مباشر ممكن هنا — يُترك لتحقق الشاشة أدناه.
+            if (parseBrightnessDelta(text) == null) {
+                return ScreenVerificationResult(
+                    verified = false,
+                    status = StepVerificationStatus.UNABLE_TO_VERIFY,
+                    explanationAr = "لم يُفهم مستوى السطوع المطلوب من نص الخطوة للتحقق."
+                )
+            }
+        }
+
+        // تحقق مباشر من صفحة معلومات التطبيق (v1.0.18): لقطة الشاشة الفعلية
+        // يجب أن تُظهر صفحة إعدادات النظام وفيها اسم التطبيق. إن لم تُظهر
+        // اللقطة ذلك بوضوح يُترك الحكم لتحقق Gemini المعتاد أدناه بدل الفشل
+        // المباشر (قد تكون الصفحة ما زالت تفتح).
+        if (step.actionType == StepActionType.OPEN_APP_INFO) {
+            val snapshot = effectivePostSnapshot
+            if (snapshot != null) {
+                val appLabel = step.targetAppName.trim()
+                val texts = snapshot.visibleTexts
+                val showsAppLabel = appLabel.isNotBlank() &&
+                    texts.any { it.contains(appLabel, ignoreCase = true) }
+                val isSettingsPage = snapshot.packageName.contains("settings", ignoreCase = true) ||
+                    texts.any {
+                        it.contains("معلومات التطبيق", ignoreCase = true) ||
+                            it.contains("App info", ignoreCase = true)
+                    }
+                if (showsAppLabel && isSettingsPage) {
+                    return ScreenVerificationResult(
+                        verified = true,
+                        status = StepVerificationStatus.VERIFIED_ON_SCREEN,
+                        explanationAr = "صفحة معلومات «$appLabel» ظاهرة فعلاً في الإعدادات."
+                    )
+                }
             }
         }
 

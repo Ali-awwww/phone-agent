@@ -25,12 +25,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.PendingActions
 import androidx.compose.material.icons.outlined.Schedule
@@ -290,6 +292,8 @@ private fun CyberStepRow(step: AgentPlanStep, isExecuting: Boolean) {
         StepActionType.SEND_MESSAGE -> Icons.Filled.Send
         StepActionType.CHANGE_SETTING -> Icons.Filled.Settings
         StepActionType.SET_RINGER_MODE -> Icons.Filled.VolumeUp
+        StepActionType.SET_BRIGHTNESS -> Icons.Filled.WbSunny
+        StepActionType.OPEN_APP_INFO -> Icons.Filled.Info
         StepActionType.TAP_ELEMENT, StepActionType.INPUT_TEXT -> Icons.Filled.Add
         StepActionType.SCROLL_SCREEN, StepActionType.WAIT_AND_VERIFY -> Icons.Outlined.Autorenew
         StepActionType.READ_SCREEN_AND_SUMMARIZE -> Icons.Outlined.PendingActions

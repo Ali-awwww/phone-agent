@@ -170,6 +170,31 @@ object ToolRegistry {
         )
         register(
             AgentToolDefinition(
+                name = "set_brightness",
+                titleAr = "ضبط سطوع الشاشة",
+                descriptionAr = "ضبط سطوع الشاشة مباشرة بنسبة مئوية (0–100) أو رفع/خفض نسبي عبر Settings.System دون فتح واجهة إعدادات. يحتاج إذن «تعديل إعدادات النظام» (WRITE_SETTINGS)؛ بدونه يفشل الإجراء بصراحة مع الإرشاد.",
+                parameters = listOf(
+                    ToolParameter("level", "int", "مستوى السطوع المطلوب كنسبة مئوية 0–100", false),
+                    ToolParameter("direction", "string", "اتجاه نسبي بدل النسبة: UP لرفع السطوع أو DOWN لخفضه", false)
+                ),
+                requiresApproval = false,
+                category = "DEVICE"
+            )
+        )
+        register(
+            AgentToolDefinition(
+                name = "open_app_info",
+                titleAr = "فتح صفحة معلومات تطبيق",
+                descriptionAr = "فتح صفحة معلومات تطبيق مثبت في إعدادات النظام — الطريق إلى مسح ذاكرة التخزين المؤقت: يفتح الوكيل الصفحة وينقر المستخدم «التخزين» ثم «مسح ذاكرة التخزين المؤقت» بنفسه، إذ لا واجهة عامة لمسح كاش تطبيق آخر.",
+                parameters = listOf(
+                    ToolParameter("appName", "string", "اسم التطبيق المراد فتح صفحة معلوماته", true)
+                ),
+                requiresApproval = false,
+                category = "DEVICE"
+            )
+        )
+        register(
+            AgentToolDefinition(
                 name = "morning_routine",
                 titleAr = "الروتين الصباحي",
                 descriptionAr = "تشغيل اختصار الروتين الصباحي بأمر واحد بعد موافقة المستخدم الأولى.",
@@ -280,6 +305,8 @@ object ToolRegistry {
             is ChatRouteIntent.LocalDialPhone -> "dial_phone"
             is ChatRouteIntent.LocalToggleWifi -> "open_settings"
             is ChatRouteIntent.LocalSetRingerMode -> "set_ringer_mode"
+            is ChatRouteIntent.LocalSetBrightness -> "set_brightness"
+            is ChatRouteIntent.LocalOpenAppInfo -> "open_app_info"
             is ChatRouteIntent.ActivateAgentMode -> intent.mode.toolName
             is ChatRouteIntent.ListTasksAndReminders,
             is ChatRouteIntent.CancelTaskOrReminder,
@@ -289,6 +316,14 @@ object ToolRegistry {
                 val norm = ChatIntentRouter.normalizeDigitsAndArabic(raw).lowercase()
                 if (norm.contains("ارسل") || norm.contains("رسالة") || norm.contains("send")) {
                     "send_message"
+                } else if (norm.contains("سطوع") || norm.contains("brightness")) {
+                    "set_brightness"
+                } else if ((norm.contains("كاش") || norm.contains("ذاكره التخزين الموقت") ||
+                        norm.contains("ذاكرة التخزين المؤقت")) &&
+                    (norm.contains("امسح") || norm.contains("مسح") || norm.contains("معلومات") ||
+                        norm.contains("تفاصيل"))
+                ) {
+                    "open_app_info"
                 } else if (norm.contains("ضبط") || norm.contains("اعدادات") || norm.contains("واي فاي") || norm.contains("بلوتوث")) {
                     "open_settings"
                 } else {

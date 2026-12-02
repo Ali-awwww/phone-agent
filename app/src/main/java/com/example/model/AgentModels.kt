@@ -39,6 +39,18 @@ enum class StepActionType {
     CHANGE_SETTING,
     /** v1.0.17: ضبط وضع الرنين مباشرة (صامت / اهتزاز / عادي) عبر AudioManager. */
     SET_RINGER_MODE,
+    /**
+     * v1.0.18: ضبط سطوع الشاشة مباشرة (نسبة مئوية أو رفع/خفض نسبي) عبر
+     * Settings.System — يحتاج إذن «تعديل إعدادات النظام» (WRITE_SETTINGS).
+     */
+    SET_BRIGHTNESS,
+    /**
+     * v1.0.18: فتح صفحة معلومات تطبيق في إعدادات النظام
+     * (ACTION_APPLICATION_DETAILS_SETTINGS) — الطريق الصادق الوحيد لطلب
+     * «امسح ذاكرة التخزين المؤقت لتطبيق X»: لا واجهة عامة لمسح كاش تطبيق
+     * آخر، فيفتح الوكيل الصفحة وينقر المستخدم «التخزين» ثم «مسح الكاش» بنفسه.
+     */
+    OPEN_APP_INFO,
     TAP_ELEMENT,
     INPUT_TEXT,
     SCROLL_SCREEN,
@@ -194,4 +206,126 @@ fun ringerModeLabelAr(mode: Int): String = when (mode) {
     AudioManager.RINGER_MODE_VIBRATE -> "اهتزاز"
     AudioManager.RINGER_MODE_NORMAL -> "عادي"
     else -> "غير معروف"
+}
+
+/** تطبيع عربي مشترك لتحليل الأوامر (نفس قواعد parseRingerMode + تحويل الأرقام العربية). */
+private fun normalizeArabicCommandText(text: String): String {
+    val asciiDigits = buildString(text.length) {
+        for (ch in text) {
+            when (ch) {
+                in '٠'..'٩' -> append(('0'.code + (ch.code - '٠'.code)).toChar())
+                in '۰'..'۹' -> append(('0'.code + (ch.code - '۰'.code)).toChar())
+                else -> append(ch)
+            }
+        }
+    }
+    return asciiDigits
+        .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
+        .replace('أ', 'ا')
+        .replace('إ', 'ا')
+        .replace('آ', 'ا')
+        .replace('ى', 'ي')
+        .lowercase()
+}
+
+/**
+ * تحليل مستوى سطوع مطلق من نص الأمر (v1.0.18) — يعيد نسبة 0..100 أو null.
+ *
+ * دالة واحدة مشتركة بين التنفيذ (`CommandExecutor`) والتحقق
+ * (`ScreenVerifier`) والموجّه المحلي (`ChatIntentRouter`) والمخطط المحلي
+ * (`LocalPlanBuilder`) حتى لا تنحرف القواعد بين الأماكن الأربعة.
+ * يقبل: رقماً مع ٪ أو «بالمئة» («سطوع 70%»، «اضبط السطوع على 80 بالمئة»)،
+ * رقماً بجانب كلمة «سطوع» («سطوع الشاشة 70»، «السطوع ٧٠»)، وصيغ الكلمات
+ * («كامل» → 100، «النصف» → 50، «ربع» → 25). سؤال معلوماتي بلا رقم
+ * («ما هو السطوع؟») يعيد null عمداً.
+ */
+fun parseBrightnessPercent(text: String): Int? {
+    val norm = normalizeArabicCommandText(text)
+    if (!norm.contains("سطوع") && !norm.contains("brightness")) return null
+    val percentMatch = Regex("(\\d{1,3})\\s*(?:%|٪|بالمئة|بالمائة|في المئة|في المائة)").find(norm)
+    if (percentMatch != null) {
+        return percentMatch.groupValues[1].toIntOrNull()?.coerceIn(0, 100)
+    }
+    val nearBrightness = Regex("(?:سطوع|brightness)[^0-9]{0,12}(\\d{1,3})").find(norm)
+        ?: Regex("(\\d{1,3})[^0-9]{0,8}(?:سطوع|brightness)").find(norm)
+    if (nearBrightness != null) {
+        return nearBrightness.groupValues[1].toIntOrNull()?.coerceIn(0, 100)
+    }
+    return when {
+        norm.contains("كامل") || norm.contains("اقصي") || norm.contains("للاخر") -> 100
+        norm.contains("النصف") -> 50
+        norm.contains("ربع") -> 25
+        else -> null
+    }
+}
+
+/**
+ * تحليل رفع/خفض نسبي للسطوع (v1.0.18) — يعيد +20 أو -20 أو null.
+ * «ارفع/زد السطوع» و«اخفض/خفف السطوع» فقط؛ «ارفع مستوى الصوت» لا يطابق
+ * (لا كلمة «سطوع» فيه) عمداً.
+ */
+fun parseBrightnessDelta(text: String): Int? {
+    val norm = normalizeArabicCommandText(text)
+    if (!norm.contains("سطوع") && !norm.contains("brightness")) return null
+    val up = listOf("ارفع", "زد", "زود", "علي", "اعلي", "رفع", "زيادة", "increase", "raise", "up")
+    val down = listOf("اخفض", "خفف", "قلل", "نقص", "خفض", "وطي", "decrease", "lower", "down")
+    return when {
+        up.any { norm.contains(it) } -> 20
+        down.any { norm.contains(it) } -> -20
+        else -> null
+    }
+}
+
+/**
+ * حدّ أمان للسطوع (v1.0.18): 0% تُظلم الشاشة تماماً فلا يرى المستخدم شيئاً
+ * ليعيدها — الحد الأدنى 5% (ما زال خافتاً جداً لكن مقروءاً).
+ */
+fun clampBrightnessPercent(percent: Int): Int = percent.coerceIn(5, 100)
+
+/** تحويل نسبة مئوية (0..100) إلى قيمة نظام Settings.System.SCREEN_BRIGHTNESS (0..255). */
+fun brightnessPercentToSystem(percent: Int): Int = (percent.coerceIn(0, 100) * 255) / 100
+
+/** تحويل قيمة نظام (0..255) إلى نسبة مئوية (0..100). */
+fun brightnessSystemToPercent(systemValue: Int): Int = (systemValue.coerceIn(0, 255) * 100) / 255
+
+/**
+ * استخراج اسم التطبيق المستهدف من طلب معلومات تطبيق / مسح كاش (v1.0.18).
+ *
+ * دالة واحدة مشتركة بين الموجّه المحلي والمخطط المحلي. تعيد اسم التطبيق
+ * كما كتبه المستخدم (يُطابَق لاحقاً مع التطبيقات المثبتة عبر
+ * AppNameMatcher / groundPlanAgainstReality) أو null إن لم يُذكر تطبيق
+ * محدد («امسح الكاش» وحدها بلا تطبيق → null، فتتولاها إدارة الملفات).
+ */
+fun extractAppInfoTarget(text: String): String? {
+    val norm = normalizeArabicCommandText(text)
+    val patterns = listOf(
+        // «امسح ذاكرة التخزين المؤقت لواتساب» / «مسح الكاش من فيسبوك»
+        // (v1.0.18-fix: كلا الإملاءين «ذاكرة/ذاكره» و«المؤقت/الموقت» —
+        // المُدخل الحقيقي بالة والتاء المربوطة، والمُطابِق القديم بالهاء
+        // فقط فكان يعيد null لكل صيغة «ذاكرة التخزين المؤقت» الطويلة.)
+        Regex("(?:امسح|مسح|نظف|تنظيف)\\s+(?:ذاكر[ةه]\\s*(?:ال)?تخزين\\s*(?:ال)?م[وؤ]قت|الكاش|كاش)\\s+(?:ل|لتطبيق|من|في|عن)?\\s*(.+)$"),
+        // «افتح صفحة/معلومات/تفاصيل تطبيق واتساب» / «اعرض معلومات واتساب»
+        // (v1.0.18-fix: «صفحة/صفحه» — الإملاء بالتاء المربوطة كان يفشل.)
+        Regex("(?:افتح|اعرض|اظهر|افتحي)\\s+(?:صفح[ةه]|معلومات|تفاصيل|اعدادات)\\s+(?:تطبيق|برنامج)?\\s*(.+)$"),
+        // بلا فعل: «معلومات تطبيق واتساب» / «تفاصيل تطبيق واتساب»
+        Regex("(?:معلومات|تفاصيل)\\s+(?:تطبيق|برنامج)\\s+(.+)$")
+    )
+    for (pattern in patterns) {
+        val raw = pattern.find(norm)?.groupValues?.get(1)?.trim() ?: continue
+        val cleaned = raw
+            .replace(Regex("^(?:تطبيق|برنامج|لـ|ل)\\s+"), "")
+            .replace(Regex("[؟?.!]+$"), "")
+            .trim()
+        if (cleaned.isBlank()) continue
+        if (cleaned.contains(" ثم ") || cleaned.contains(" وافتح") || cleaned.contains(" وابحث")) continue
+        // أسماء عامة ليست تطبيقات (v1.0.18-fix: أُضيفت البلوتوث والواي فاي —
+        // «افتح إعدادات البلوتوث» كان يُبنى لها خطة معلومات تطبيق خاطئة
+        // باسم «البلوتوث» بدل خطة لوحة الإعدادات، وتحجب كاشف الواي فاي).
+        if (cleaned in listOf("الهاتف", "الجهاز", "النظام", "الشاشة", "البلوتوث", "بلوتوث", "الواي فاي", "واي فاي")) continue
+        // «اعرض معلومات عن X» سؤال عام لا طلب معلومات تطبيق — «عن/حول» أول
+        // الهدف تعني أن ما بعدها موضوع لا اسم تطبيق.
+        if (cleaned.startsWith("عن ") || cleaned.startsWith("حول ") || cleaned == "عن" || cleaned == "حول") continue
+        return cleaned
+    }
+    return null
 }
