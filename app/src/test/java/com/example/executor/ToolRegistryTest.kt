@@ -81,8 +81,26 @@ class ToolRegistryTest {
         assertTrue(desc.contains("show_apps"))
         assertTrue(desc.contains("show_action_history"))
         assertTrue(desc.contains("open_settings"))
+        assertTrue(desc.contains("set_ringer_mode"))
+        assertTrue(desc.contains("set_brightness"))
+        assertTrue(desc.contains("open_app_info"))
         assertTrue(desc.contains("morning_routine"))
         assertTrue(desc.contains("summarize_day"))
+    }
+
+    @Test
+    fun `resolveIntent maps brightness and app info requests to the new tools`() {
+        val brightness = ToolRegistry.resolveIntent("سطوع 70%")
+        assertEquals("set_brightness", brightness.toolName)
+        assertTrue(brightness.intent is ChatRouteIntent.LocalSetBrightness)
+
+        val appInfo = ToolRegistry.resolveIntent("امسح كاش واتساب")
+        assertEquals("open_app_info", appInfo.toolName)
+        assertTrue(appInfo.intent is ChatRouteIntent.LocalOpenAppInfo)
+
+        val ringer = ToolRegistry.resolveIntent("اكتم صوت الهاتف")
+        assertEquals("set_ringer_mode", ringer.toolName)
+        assertTrue(ringer.intent is ChatRouteIntent.LocalSetRingerMode)
     }
 
     @Test
