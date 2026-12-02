@@ -1,34 +1,31 @@
 package com.example.night
 
 /**
- * وكيل الهاتف v1.0.21 — الدفعة 1 (N1): منطق إعادة جدولة التذكيرات بعد الإقلاع.
+ * وكيل الهاتف v1.0.22 — الدفعة 2 (الوكيل الليلي): منطق إعادة جدولة التذكيرات.
  *
  * كود نقي 100% بلا أي استيراد من أندرويد، ليكون قابلاً للاختبار الوحدوي
- * بـ kotlinc العادي دون Robolectric ودون محاكٍ.
+ * بـ kotlinc العادي دون Robolectric ودون محاكٍ. يستخدمه مستقبِل الإقلاع
+ * وفحص 03:00 الليلي معاً (عبر NightRescheduleRunner) — قرار واحد لا نسختين.
  *
- * السياق (مقروء من HEAD 419a6d5):
- * - التذكيرات تعيش في Room جدول `agent_tasks` ‏(AgentTaskEntity) وتُقرأ عبر
- *   `AgentTaskDao.getActiveTasks()` ‏(غير الملغاة فقط).
- * - ‏BootCompletedReceiver‏ كان يُعيد جدولة المهام المستقبلية فقط، ويتجاهل
- *   الفائتة صامتاً (`if (dueMillis <= now) continue`) ويبتلع الأخطاء صامتاً.
- * - ‏ReminderPolicyManager.checkAndProcessMissedReminders (F33)‏ هو السابقة
- *   المعتمدة داخل التطبيق للفائت: يعلّم المهمة `isMissed = true` ويُظهرها
- *   للمستخدم بعنوان «تذكير فائت: …» بدل إسقاطها صامتاً.
+ * التغييرات عن v1.0.21 (انظر FIX-1.0.22.md):
+ * - O3: حدّ الفائت صار `<` مثل F33 (`due < now` فائت، `due == now` يُعاد
+ *   جدولته في وقته فيُطلق فوراً) بدل `<=`.
+ * - O5/F2: الاحتياط «+10 دقائق» لمهمة بلا وقت إطلاقاً صار مقصوراً على
+ *   التذكيرات والمنبهات (REMINDER/ALARM)؛ مهمة عادية بلا وقت تُتخطى
+ *   (NO_DUE_TIME) بدل أن تطلق «تذكيراً» بعد كل إقلاع.
+ * - F1: إزالة تكرار رموز الطلب داخل التشغيل الواحد — المهمة الثانية
+ *   بالرمز نفسه تُتخطى (DUPLICATE_REQUEST_CODE) وتُحصى بصدق، لأن
+ *   FLAG_UPDATE_CURRENT كان يجعل الثانية تكتب فوق الأولى مع عدّها
+ *   «أُعيدت جدولتها» كذباً.
+ * - F3: `computeDueMillis` صارت التنفيذَ القانوني الوحيد (تستدعيها
+ *   ChatIntentRouter الآن بدل نسختها الخاصة)؛ أضيف لها معامل
+ *   `delayMinutes` الاختياري الذي كانت نسخة الموجّه وحدها تدعمه،
+ *   وحدّ الانقلاب للغد صار `<` مثل حدّ الفائت: ساعة/دقيقة تساوي الآن
+ *   تماماً تُطلق اليوم (الآن) بدل الغد.
  *
- * قرار الفائت في هذه الدفعة (نهائي — انظر FIX-1.0.21.md):
- * التذكير الذي فات وقته أثناء إطفاء الهاتف لا يُسقط أبداً — يُجدول ليُطلق
- * بعد الإقلاع بـ 60 ثانية بعنوان «تذكير فائت: …»، ويُعلَّم `isMissed = true`
- * في Room حتى لا يُطلق مرة ثانية عند أي إقلاع لاحق. الفائت المعلَّم أصلاً
- * يُتخطى (سبق عرضه مرة).
- *
- * قاعدة رمز الطلب: يُستخدم `alarmRequestCode` المخزن عندما يوجد (هو الرمز
- * الذي جدوله CommandsViewModel أصلاً عند إنشاء التذكير)، فيسري إلغاء
- * المنبه لاحقاً على المنبه المُعاد جدولته أيضاً؛ وإلا يُستخدم `task.id`.
- * (المستقبِل القديم كان يستخدم `task.id` دائماً، فكان الإلغاء بعد الإقلاع
- * يفوّت المنبه المُعاد جدولته.)
- *
- * سلوك محفوظ كما هو من المستقبِل القديم (لم يُغيَّر في هذه الدفعة):
- * مهمة بلا `dueAtMillis` وبلا ساعة/دقيقة تُجدول بعد الإقلاع بـ 10 دقائق.
+ * ما بقي كما هو عمداً (O6): رمز الطلب المخزن `alarmRequestCode` أولاً
+ * وإلا `task.id` — يختلف عن F33 التي تستخدم `task.id.toInt()` دائماً،
+ * لأن الإلغاء بعد الإقلاع لا يعمل إلا بالرمز المخزن نفسه.
  */
 data class BootReminderTask(
     val id: Long,
@@ -39,13 +36,19 @@ data class BootReminderTask(
     val alarmRequestCode: Int?,
     val isCompleted: Boolean,
     val isCancelled: Boolean,
-    val isMissed: Boolean
+    val isMissed: Boolean,
+    /** هل نوع المهمة REMINDER أو ALARM (من AgentTaskEntity.taskType)؟ */
+    val isReminderOrAlarm: Boolean = true
 )
 
 enum class BootSkipReason {
     COMPLETED,
     CANCELLED,
-    ALREADY_MISSED
+    ALREADY_MISSED,
+    /** مهمة عادية بلا أي وقت (لا dueAtMillis ولا ساعة/دقيقة) — O5/F2. */
+    NO_DUE_TIME,
+    /** رمز طلب مكرر مع مهمة سابقة في التشغيل نفسه — F1. */
+    DUPLICATE_REQUEST_CODE
 }
 
 sealed interface BootDecision {
@@ -80,7 +83,9 @@ data class BootReschedulePlan(
     val decisions: List<BootDecision>,
     val rescheduledCount: Int,
     val missedCount: Int,
-    val skippedCount: Int
+    val skippedCount: Int,
+    /** كم مهمة أُسقطت لأن رمز طلبها مكرر في هذا التشغيل (F1). */
+    val duplicateCodeCount: Int = 0
 )
 
 object BootRescheduleDecider {
@@ -96,11 +101,28 @@ object BootRescheduleDecider {
 
     fun decide(tasks: List<BootReminderTask>, nowMillis: Long): BootReschedulePlan {
         val decisions = ArrayList<BootDecision>(tasks.size)
+        val seenRequestCodes = HashSet<Int>()
         var rescheduled = 0
         var missed = 0
         var skipped = 0
+        var duplicates = 0
         for (task in tasks) {
-            val decision = decideOne(task, nowMillis)
+            var decision = decideOne(task, nowMillis)
+            // F1: رمز الطلب مكرر في هذا التشغيل — الثانية تكتب فوق الأولى
+            // بـ FLAG_UPDATE_CURRENT فلا تصل أبداً؛ تُتخطى بصدق بدل عدّها
+            // «أُعيدت جدولتها». الأولى (الأقدم استحقاقاً حسب ترتيب القائمة)
+            // تحتفظ بالرمز.
+            if (decision is BootDecision.Reschedule || decision is BootDecision.FireMissedSoon) {
+                val code = when (decision) {
+                    is BootDecision.Reschedule -> decision.requestCode
+                    is BootDecision.FireMissedSoon -> decision.requestCode
+                    else -> -1
+                }
+                if (!seenRequestCodes.add(code)) {
+                    decision = BootDecision.Skip(task, BootSkipReason.DUPLICATE_REQUEST_CODE)
+                    duplicates++
+                }
+            }
             decisions.add(decision)
             when (decision) {
                 is BootDecision.Reschedule -> rescheduled++
@@ -112,17 +134,28 @@ object BootRescheduleDecider {
             decisions = decisions,
             rescheduledCount = rescheduled,
             missedCount = missed,
-            skippedCount = skipped
+            skippedCount = skipped,
+            duplicateCodeCount = duplicates
         )
     }
 
     fun decideOne(task: BootReminderTask, nowMillis: Long): BootDecision {
         if (task.isCompleted) return BootDecision.Skip(task, BootSkipReason.COMPLETED)
         if (task.isCancelled) return BootDecision.Skip(task, BootSkipReason.CANCELLED)
+        // O5/F2: لا وقت إطلاقاً وليست تذكيراً/منبهاً — لا منبه لها أصلاً
+        // عند الإنشاء، فلا تُخترع لها «تذكير» بعد كل إقلاع. (ساعة أو دقيقة
+        // وحدها تُعامل كحالة الاحتياط القديمة: +10 دقائق — لم تُغيَّر.)
+        if (task.dueAtMillis == null && task.hour == null && task.minute == null &&
+            !task.isReminderOrAlarm
+        ) {
+            return BootDecision.Skip(task, BootSkipReason.NO_DUE_TIME)
+        }
         val dueMillis = task.dueAtMillis ?: computeDueMillis(task.hour, task.minute, nowMillis)
         val requestCode = requestCodeFor(task)
-        return if (dueMillis <= nowMillis) {
-            // فائت: لا يُسقط أبداً. إن سبق تعليمه فائتاً فقد عُرض من قبل — يُتخطى.
+        return if (dueMillis < nowMillis) {
+            // O3: فائت تعني due < now فقط (مثل F33)؛ due == now تُعاد
+            // جدولتها في وقتها فتُطلق فوراً. الفائت المعلَّم أصلاً يُتخطى
+            // — سبق عرضه مرة، فلا إطلاق مكرر عند أي إقلاع لاحق.
             if (task.isMissed) {
                 BootDecision.Skip(task, BootSkipReason.ALREADY_MISSED)
             } else {
@@ -145,23 +178,36 @@ object BootRescheduleDecider {
         }
     }
 
-    /** رمز طلب المنبه: المخزن أولاً، وإلا معرّف صف قاعدة البيانات. */
+    /** رمز طلب المنبه: المخزن أولاً، وإلا معرّف صف قاعدة البيانات (O6 — مقصود). */
     fun requestCodeFor(task: BootReminderTask): Int =
         task.alarmRequestCode ?: task.id.toInt()
 
     /**
-     * حساب وقت الاستحقاق من ساعة/دقيقة — نفس دلالات المستقبِل القديم حرفياً:
-     * اليوم في تلك الساعة، أو الغد إن مرّ وقتها؛ وبلا ساعة/دقيقة إطلاقاً
-     * يُعاد بعد 10 دقائق.
+     * حساب وقت الاستحقاق — التنفيذ القانوني الوحيد (F3):
+     * ChatIntentRouter.computeDueMillis تستدعي هذه الدالة الآن بدل نسختها.
+     *
+     * - `delayMinutes` يقدَّم على كل شيء (مسار «بعد N دقيقة» عند الإنشاء).
+     * - ساعة/دقيقة: اليوم في تلك الساعة، أو الغد إن مرّ وقتها؛ والمساواة
+     *   التامة للآن تعني اليوم (O3: `<` لا `<=`) فيُطلق فوراً بدل الغد.
+     * - بلا ساعة/دقيقة إطلاقاً يُعاد بعد 10 دقائق (احتياط الإنشاء القديم؛
+     *   مسار الإقلاع يضيّقه بـ O5 قبل الوصول هنا).
      */
-    fun computeDueMillis(hour: Int?, minute: Int?, nowMillis: Long): Long {
+    fun computeDueMillis(
+        hour: Int?,
+        minute: Int?,
+        nowMillis: Long,
+        delayMinutes: Int? = null
+    ): Long {
+        if (delayMinutes != null) {
+            return nowMillis + delayMinutes * 60_000L
+        }
         if (hour != null && minute != null) {
             val cal = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
             cal.set(java.util.Calendar.HOUR_OF_DAY, hour)
             cal.set(java.util.Calendar.MINUTE, minute)
             cal.set(java.util.Calendar.SECOND, 0)
             cal.set(java.util.Calendar.MILLISECOND, 0)
-            if (cal.timeInMillis <= nowMillis) {
+            if (cal.timeInMillis < nowMillis) {
                 cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
             }
             return cal.timeInMillis
