@@ -26,6 +26,8 @@ import com.example.data.local.UserMemoryEntity
 import com.example.data.local.UserMemoryRepository
 import com.example.habits.HabitLearningEngine
 import com.example.habits.PredictiveSuggestion
+import com.example.night.NightRunLog
+import com.example.night.NightRunLogStore
 import com.example.security.MemoryAndHabitPreferences
 import java.util.Calendar
 import com.example.executor.ChatIntentRouter
@@ -257,6 +259,9 @@ class CommandsViewModel(
         )
     },
     private val memoryAndHabitPreferences: MemoryAndHabitPreferences = MemoryAndHabitPreferences(appContext),
+    // v1.0.21 (N1): سجل آخر تشغيل لإعادة الجدولة بعد الإقلاع — يُبنى داخلياً
+    // كـ MemoryAndHabitPreferences تماماً، بلا تغيير في منشئ ViewModel.
+    private val nightRunLogStore: NightRunLogStore = NightRunLogStore(appContext),
     private val habitLearningEngine: HabitLearningEngine = HabitLearningEngine(
         appContext = appContext,
         userMemoryRepository = userMemoryRepository,
@@ -303,6 +308,9 @@ class CommandsViewModel(
 
     val activeTasks: StateFlow<List<AgentTaskEntity>> = chatHistoryRepository.activeTasksFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    // v1.0.21 (N1): آخر تشغيل لإعادة الجدولة بعد الإقلاع (يعرضه صف الحالة).
+    val nightRunLog: StateFlow<NightRunLog> = nightRunLogStore.lastRunFlow
 
     private val _installedAppsByPackage = MutableStateFlow<Map<String, InstalledAppInfo>>(emptyMap())
     val installedAppsByPackage: StateFlow<Map<String, InstalledAppInfo>> = _installedAppsByPackage.asStateFlow()
