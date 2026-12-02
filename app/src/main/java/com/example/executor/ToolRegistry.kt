@@ -158,6 +158,18 @@ object ToolRegistry {
         )
         register(
             AgentToolDefinition(
+                name = "set_ringer_mode",
+                titleAr = "ضبط وضع الرنين",
+                descriptionAr = "ضبط وضع رنين الهاتف مباشرة (صامت / اهتزاز / عادي) عبر AudioManager دون فتح واجهة إعدادات.",
+                parameters = listOf(
+                    ToolParameter("mode", "string", "وضع الرنين: SILENT أو VIBRATE أو NORMAL", true)
+                ),
+                requiresApproval = false,
+                category = "DEVICE"
+            )
+        )
+        register(
+            AgentToolDefinition(
                 name = "morning_routine",
                 titleAr = "الروتين الصباحي",
                 descriptionAr = "تشغيل اختصار الروتين الصباحي بأمر واحد بعد موافقة المستخدم الأولى.",
@@ -267,6 +279,7 @@ object ToolRegistry {
             is ChatRouteIntent.LocalOpenApp -> "open_app"
             is ChatRouteIntent.LocalDialPhone -> "dial_phone"
             is ChatRouteIntent.LocalToggleWifi -> "open_settings"
+            is ChatRouteIntent.LocalSetRingerMode -> "set_ringer_mode"
             is ChatRouteIntent.ActivateAgentMode -> intent.mode.toolName
             is ChatRouteIntent.ListTasksAndReminders,
             is ChatRouteIntent.CancelTaskOrReminder,

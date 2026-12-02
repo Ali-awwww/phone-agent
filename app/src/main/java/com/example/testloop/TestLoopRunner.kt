@@ -168,6 +168,22 @@ class TestLoopRunner(
                 }
             }
 
+            // لقطة أخيرة بعد انتهاء المراقبة (v1.0.17 — ملاحظة المراجع 1):
+            // حوار انهيار يظهر متأخراً بعد ثانية تأكيد الخروج، أو فوق التطبيق
+            // وهو ما زال في المقدمة (فلا تُلتقط له لقطة أثناء الحلقة)، كان
+            // يُصنَّف خروجاً مفاجئاً. اللقطة الأخيرة ترقّيه إلى انهيار مؤكد.
+            // لا تغيّر النتيجة إن لم يظهر حوار انهيار، ولا تؤثر في ALIVE.
+            if (lastResult.finishReason == TestLoopStateMachine.FinishReason.EXITED_UNEXPECTEDLY) {
+                val finalSnapshot = runCatching { service.captureCurrentScreen() }.getOrNull()
+                val lateCrashVisible = CrashDialogPhrases.containsCrashPhrase(
+                    finalSnapshot?.visibleTexts.orEmpty()
+                )
+                lastResult = machine.noteCrashDialogAfterExit(
+                    crashDialogVisible = lateCrashVisible,
+                    nowMs = SystemClock.elapsedRealtime()
+                )
+            }
+
             val outcome = when (lastResult.finishReason) {
                 TestLoopStateMachine.FinishReason.ALIVE -> TestOutcome.ALIVE
                 TestLoopStateMachine.FinishReason.CRASHED -> TestOutcome.CRASHED

@@ -2,6 +2,7 @@ package com.example.verifier
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import com.example.data.ai.GeminiRepository
 import com.example.model.AgentPlan
 import com.example.model.AgentPlanStep
@@ -10,6 +11,8 @@ import com.example.model.ScreenVerificationResult
 import com.example.model.StepActionType
 import com.example.model.StepStatus
 import com.example.model.StepVerificationStatus
+import com.example.model.parseRingerMode
+import com.example.model.ringerModeLabelAr
 import com.example.organizer.InstalledAppInfo
 import com.example.service.ScreenStateBridge
 
@@ -238,6 +241,16 @@ class ScreenVerifier(
                 }
             }
 
+            // تغيير وضع الرنين (v1.0.17): إجراء مباشر قابل للعكس عبر AudioManager —
+            // لا يحتاج لقطة شاشة ولا واجهة نظام؛ التحقق الحقيقي بعد التنفيذ بقراءة الوضع.
+            StepActionType.SET_RINGER_MODE -> {
+                PreExecutionCheck(
+                    allowed = true,
+                    verificationStatus = StepVerificationStatus.VERIFIED_ON_SCREEN,
+                    reasonAr = "جاهز للتنفيذ المباشر عبر AudioManager."
+                )
+            }
+
             // واجهات النظام الرسمية (منبه، تذكير، رسالة عبر Intent، إعدادات النظام، إجابة صوتية)
             StepActionType.SET_ALARM,
             StepActionType.SET_REMINDER,
@@ -309,6 +322,29 @@ class ScreenVerifier(
                     verified = false,
                     status = StepVerificationStatus.VERIFICATION_FAILED,
                     explanationAr = "لم يظهر النص المُدخل «$typed» على الشاشة الفعلية بعد التنفيذ."
+                )
+            }
+        }
+
+        // تحقق مباشر من وضع الرنين (v1.0.17): يُقرأ من AudioManager ويُقارن
+        // بالمطلوب — الشاشة لا تُظهر وضع الرنين، فالحكم من نصها كان سيُفشل
+        // خطوة ناجحة. إن لم يُفهم الوضع المطلوب من نص الخطوة يُترك الحكم
+        // لتحقق Gemini المعتاد أدناه بدل الفشل المباشر.
+        if (step.actionType == StepActionType.SET_RINGER_MODE) {
+            val expected = parseRingerMode(step.targetQueryOrText + " " + step.descriptionAr)
+            if (expected != null) {
+                val actual = (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.ringerMode
+                if (actual == expected) {
+                    return ScreenVerificationResult(
+                        verified = true,
+                        status = StepVerificationStatus.VERIFIED_ON_SCREEN,
+                        explanationAr = "تم ضبط وضع الرنين على «${ringerModeLabelAr(expected)}» وتأكّدت منه مباشرة من الجهاز."
+                    )
+                }
+                return ScreenVerificationResult(
+                    verified = false,
+                    status = StepVerificationStatus.VERIFICATION_FAILED,
+                    explanationAr = "وضع الرنين الحالي «${ringerModeLabelAr(actual ?: -1)}» لا يطابق المطلوب «${ringerModeLabelAr(expected)}»."
                 )
             }
         }

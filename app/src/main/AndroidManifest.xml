@@ -17,6 +17,9 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- ضبط وضع الرنين مباشرة عبر AudioManager (v1.0.17 — إذن عادي يُمنح تلقائياً) -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
     <!-- قراءة قائمة جميع التطبيقات لتنظيمها والبحث عنها -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"

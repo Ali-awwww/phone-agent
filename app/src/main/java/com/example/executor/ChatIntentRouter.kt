@@ -2,6 +2,7 @@ package com.example.executor
 
 import com.example.data.local.AgentTaskType
 import com.example.model.AppFolder
+import com.example.model.parseRingerMode
 import com.example.modes.AgentMode
 import org.json.JSONObject
 import java.util.Calendar
@@ -56,6 +57,15 @@ sealed interface ChatRouteIntent {
 
     data class LocalToggleWifi(
         val enableHint: Boolean?,
+        val rawCommand: String
+    ) : ChatRouteIntent
+
+    /**
+     * ضبط وضع الرنين محلياً (v1.0.17): صامت / اهتزاز / عادي.
+     * mode أحد ثوابت `AudioManager.RINGER_MODE_*` — يحدده الموجّه من نص الأمر.
+     */
+    data class LocalSetRingerMode(
+        val mode: Int,
         val rawCommand: String
     ) : ChatRouteIntent
 
@@ -174,8 +184,9 @@ object ChatIntentRouter {
         detectCancelTaskRequest(norm)?.let { return it }
         detectTaskIntentOrPrompt(raw, norm)?.let { return it }
 
-        // 4.5 أوامر محلية فورية بلا نموذج أو شبكة (الواي فاي، الاتصال، فتح تطبيق)
+        // 4.5 أوامر محلية فورية بلا نموذج أو شبكة (الواي فاي، الاتصال، فتح تطبيق، وضع الرنين)
         detectLocalToggleWifiIntent(raw, norm)?.let { return it }
+        detectLocalSetRingerModeIntent(raw, norm)?.let { return it }
         detectLocalDialPhoneIntent(raw, norm)?.let { return it }
         detectLocalOpenAppIntent(raw, norm)?.let { return it }
 
@@ -214,6 +225,7 @@ object ChatIntentRouter {
             is ChatRouteIntent.LocalOpenApp,
             is ChatRouteIntent.LocalDialPhone,
             is ChatRouteIntent.LocalToggleWifi,
+            is ChatRouteIntent.LocalSetRingerMode,
             is ChatRouteIntent.ActivateAgentMode -> ModelRouteTier.FLASH
         }
     }
@@ -598,6 +610,25 @@ object ChatIntentRouter {
             else -> null
         }
         return ChatRouteIntent.LocalToggleWifi(enableHint = enableHint, rawCommand = raw)
+    }
+
+    /**
+     * كشف أمر وضع الرنين محلياً (v1.0.17): «اكتم صوت الهاتف»، «ضع الهاتف
+     * على الصامت/الاهتزاز»، «رجّع الصوت عادي».
+     * «ارفع/اخفض الصوت» مستوى صوت وسائط وليس وضع رنين — لا يطابق هنا عمداً
+     * (parseRingerMode لا يعرفهما)، فيسقطان على مسار Gemini المعتاد.
+     * الأوامر المركبة («... ثم افتح ...») تُترك لمخطط Gemini بدل التنفيذ المحلي.
+     */
+    private fun detectLocalSetRingerModeIntent(raw: String, norm: String): ChatRouteIntent.LocalSetRingerMode? {
+        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)\\b")
+            .containsMatchIn(norm)
+        if (isInformationalQuestion) return null
+
+        val compoundMarkers = listOf("وابحث", "وارسل", "واضغط", " ثم ", " وبعد", " وافتح")
+        if (compoundMarkers.any { norm.contains(it) }) return null
+
+        val mode = parseRingerMode(norm) ?: return null
+        return ChatRouteIntent.LocalSetRingerMode(mode = mode, rawCommand = raw)
     }
 
     private fun detectLocalDialPhoneIntent(raw: String, norm: String): ChatRouteIntent.LocalDialPhone? {

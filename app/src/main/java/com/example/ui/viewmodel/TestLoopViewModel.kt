@@ -200,10 +200,18 @@ class TestLoopViewModel(
         }
     }
 
+    /**
+     * إلغاء الاختبار (v1.0.17 — ملاحظة المراجع 5): كان الإلغاء أثناء انتظار
+     * تأكيد تقرير الأخطاء يكمل الـdeferred بـfalse إضافة إلى إلغاء المهمة،
+     * فيتسابق الأمران — فإن فاز الإكمال رأى المستخدم تقريراً مكتملاً
+     * «رُفض التقرير» بدل «أُلغي الاختبار». الآن يُلغى العمل وحده؛ فينتشر
+     * CancellationException من await() داخل askBugReportConfirmation،
+     * فيسجّل المنسّق CANCELLED وتعود الواجهة إلى IDLE برسالة الإلغاء.
+     * لا يُكمل الـdeferred هنا أبداً — يُستبدل بواحد جديد عند بدء اختبار لاحق.
+     */
     fun cancelTest() {
         testJob?.cancel()
         elapsedTimerJob?.cancel()
-        confirmationDeferred?.complete(false)
         confirmationDeferred = null
         testJob = null
         elapsedTimerJob = null

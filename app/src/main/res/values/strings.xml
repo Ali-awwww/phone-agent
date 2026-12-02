@@ -5,14 +5,14 @@
     <string name="accessibility_service_description">يستخدم تطبيق «وكيل الهاتف» خدمة إمكانية الوصول فقط لتنفيذ الأوامر التي تطلبها بالصوت أو النص خطوة بخطوة، والتحقق من محتوى الشاشة قبل الانتقال للخطوة التالية، وتلخيص التطبيقات الجديدة، مع طلب موافقتك قبل أي إجراء حساس. لا يتم إرسال بيانات كلمات المرور أو الدفع.</string>
 
     <!-- أسماء التبويبات -->
-    <string name="nav_commands">الأوامر</string>
+    <string name="nav_commands">المحادثة</string>
     <string name="nav_apps">التطبيقات</string>
     <string name="nav_testloop">اختبار</string>
     <string name="nav_logs">السجل</string>
     <string name="nav_permissions">الأذونات</string>
 
-    <!-- شاشة الأوامر -->
-    <string name="commands_title">شاشة الأوامر</string>
+    <!-- شاشة المحادثة -->
+    <string name="commands_title">شاشة المحادثة</string>
     <string name="commands_subtitle">تحدث أو اكتب ما تريد وسأنفذه خطوة بخطوة</string>
     <string name="voice_button_start">اضغط للتحدث</string>
     <string name="voice_button_listening">أستمع إليك الآن...</string>
