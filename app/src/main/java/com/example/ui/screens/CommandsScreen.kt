@@ -144,7 +144,11 @@ import com.example.ui.theme.StatusSuccessContainer
 import com.example.ui.viewmodel.CommandsUiState
 import com.example.ui.viewmodel.CommandsViewModel
 import com.example.ui.viewmodel.CompactErrorState
+import com.example.night.NightRunLog
 import com.example.ui.viewmodel.ModelConnectionStatus
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -162,6 +166,8 @@ fun CommandsScreen(
     val habits by viewModel.habits.collectAsStateWithLifecycle()
     val installedAppsByPackage by viewModel.installedAppsByPackage.collectAsStateWithLifecycle()
     val isAccessibilityConnected by viewModel.isAccessibilityConnected.collectAsStateWithLifecycle()
+    // v1.0.21 (N1): سجل آخر تشغيل لإعادة الجدولة بعد الإقلاع.
+    val nightRunLog by viewModel.nightRunLog.collectAsStateWithLifecycle()
     var showClearChatConfirmDialog by remember { mutableStateOf(false) }
 
     // حاويات قابلة للطي (v1.0.19): مطوية افتراضياً لتتسع منطقة المحادثة وتظهر عدة رسائل دفعة واحدة
@@ -514,6 +520,9 @@ fun CommandsScreen(
                         onCheckConnection = { viewModel.checkModelConnection() }
                     )
                 }
+
+                // v1.0.21 (N1): سجل آخر تشغيل لإعادة الجدولة بعد الإقلاع.
+                NightRunLogRow(log = nightRunLog)
             }
 
 
@@ -2185,3 +2194,74 @@ fun InAppUpdateCard(
 }
 
 
+
+/**
+ * v1.0.21 (N1): صف صغير داخل حاوية «الحالة» يعرض سجل آخر تشغيل لإعادة
+ * جدولة التذكيرات بعد الإقلاع — بصدق: إن لم يعمل بعد يظهر «لم يعمل بعد»
+ * بدل رقم كاذب، وإن سُحب إذن المنبه الدقيق يظهر تنبيه بذلك.
+ */
+@Composable
+private fun NightRunLogRow(
+    log: NightRunLog,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("night_run_log_row"),
+        shape = RoundedCornerShape(12.dp),
+        color = CyberSurfaceElevated,
+        border = BorderStroke(0.8.dp, CyberBorderGlow.copy(alpha = 0.6f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Schedule,
+                contentDescription = "سجل إعادة الجدولة بعد الإقلاع",
+                tint = CyberElectricCyan,
+                modifier = Modifier.size(16.dp)
+            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "إعادة الجدولة بعد الإقلاع",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = CyberTextPrimary
+                )
+                Text(
+                    text = if (!log.hasRun) {
+                        "لم يعمل بعد — ستظهر هنا نتيجة إعادة جدولة التذكيرات بعد " +
+                            "إعادة تشغيل الهاتف. إن أعدت التشغيل ولم تظهر نتيجة، " +
+                            "تحقق من التشغيل التلقائي."
+                    } else {
+                        val time = SimpleDateFormat("dd/MM HH:mm", Locale("ar"))
+                            .format(Date(log.lastRunAtMillis))
+                        "آخر تشغيل $time — أُعيدت جدولة ${log.rescheduledCount} · " +
+                            "فائت ${log.missedCount} · تم تخطيه ${log.skippedCount}"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CyberTextSecondary
+                )
+                if (log.hasRun && !log.exactAlarmAvailable) {
+                    Text(
+                        text = "تنبيه: إذن المنبه الدقيق غير ممنوح — تُجدول التذكيرات بلا دقة.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusPending
+                    )
+                }
+                if (log.hasError) {
+                    Text(
+                        text = "خطأ في آخر تشغيل: ${log.errorMessage}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusPending
+                    )
+                }
+            }
+        }
+    }
+}
