@@ -7,6 +7,7 @@
     <!-- أسماء التبويبات -->
     <string name="nav_commands">الأوامر</string>
     <string name="nav_apps">التطبيقات</string>
+    <string name="nav_testloop">اختبار</string>
     <string name="nav_logs">السجل</string>
     <string name="nav_permissions">الأذونات</string>
 
@@ -63,6 +64,29 @@
     <string name="privacy_mode_desc">عند تفعيل وضع الخصوصية، يُرسل الوكيل ملخصاً مقتضباً فقط دون نصوص الشاشة الكاملة وبلا سجل محادثة سابق، وتُحجب تفاصيل الإجراءات في السجلات.</string>
     <string name="privacy_mode_enabled_badge">وضع الخصوصية مفعّل</string>
     <string name="privacy_mode_disabled_badge">وضع الخصوصية متوقف</string>
+
+    <!-- حلقة اختبار التطبيقات (v1.0.16) -->
+    <string name="testloop_title">اختبر تطبيقاً</string>
+    <string name="testloop_subtitle">يشغّل الوكيل التطبيق ويراقبه، وإن خرج أخذ تقرير الأخطاء من واجهة النظام وأرسله إلى معاذ — بموافقتك.</string>
+    <string name="testloop_search_hint">ابحث عن تطبيق بالاسم أو الحزمة...</string>
+    <string name="testloop_package_hint">أو اكتب اسم الحزمة (مثال: com.example.app)</string>
+    <string name="testloop_watch_label">مدة المراقبة</string>
+    <string name="testloop_watch_1min">دقيقة</string>
+    <string name="testloop_watch_3min">3 دقائق</string>
+    <string name="testloop_watch_5min">5 دقائق</string>
+    <string name="testloop_start">ابدأ الاختبار</string>
+    <string name="testloop_cancel">إلغاء الاختبار</string>
+    <string name="testloop_running">جارٍ الاختبار…</string>
+    <string name="testloop_report_title">تقرير الاختبار</string>
+    <string name="testloop_share">شارك التقرير مع معاذ</string>
+    <string name="testloop_dismiss">إغلاق</string>
+    <string name="testloop_bugreport_confirm_title">تقرير الأخطاء يحتوي بيانات حساسة</string>
+    <string name="testloop_bugreport_confirm_body">خرج تطبيق «%1$s» أثناء الاختبار. تقرير الأخطاء الذي يولّده النظام يحتوي سجلات الجهاز وقائمة التطبيقات وحالة الشبكة، وقد يحتوي بيانات شخصية. هل تسمح للوكيل بأخذه من الإعدادات وفتح شاشة المشاركة لإرساله إلى المطوّر معاذ؟</string>
+    <string name="testloop_bugreport_confirm_yes">نعم، خذ التقرير وشاركه</string>
+    <string name="testloop_bugreport_confirm_no">لا، اكتفِ بتقرير الاختبار</string>
+    <string name="testloop_bugreport_share_hint">فُتحت شاشة مشاركة تقرير الأخطاء — اختر Drive أو واتساب أو البريد لإرساله إلى معاذ.</string>
+    <string name="testloop_bugreport_declined_hint">رفضت أخذ تقرير الأخطاء — تقرير الاختبار النصي أعلاه ما زال قابلاً للمشاركة.</string>
+    <string name="testloop_bugreport_failed_hint">تعذّر أخذ تقرير الأخطاء تلقائياً — انظر خطوة الفشل في التقرير، أو خذه يدوياً من الإعدادات ← خيارات المطوّر ← أخذ تقرير أخطاء.</string>
 
     <!-- قناة الإشعارات -->
     <string name="notification_channel_reminders_name">تذكيرات وكيل الهاتف</string>
