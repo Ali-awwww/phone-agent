@@ -83,6 +83,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -162,6 +163,10 @@ fun CommandsScreen(
     val installedAppsByPackage by viewModel.installedAppsByPackage.collectAsStateWithLifecycle()
     val isAccessibilityConnected by viewModel.isAccessibilityConnected.collectAsStateWithLifecycle()
     var showClearChatConfirmDialog by remember { mutableStateOf(false) }
+
+    // حاويات قابلة للطي (v1.0.19): مطوية افتراضياً لتتسع منطقة المحادثة وتظهر عدة رسائل دفعة واحدة
+    var isStatusSectionExpanded by rememberSaveable { mutableStateOf(false) }
+    var isModesSectionExpanded by rememberSaveable { mutableStateOf(false) }
 
     // منع تكدّس فقاعات الأخطاء المتكررة المتطابقة من السجلات القديمة
     val displayMessages = remember(messages) {
@@ -288,7 +293,7 @@ fun CommandsScreen(
                 .padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 1) شريط علوي بأسلوب iPhone يجمع العنوان وحالة الأذونات وأزرار التحكم
+            // 1) شريط علوي مختصر: العنوان فقط — أزرار التحكم والحالة داخل حاوية «الحالة» أدناه (v1.0.19)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -301,63 +306,98 @@ fun CommandsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "دردشة الوكيل",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = CyberTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // فحص إمكانية الوصول عند الإطلاق وعرض رابط مباشر بنقرة واحدة عند توقف الخدمة
+            if (!isAccessibilityConnected && !state.isAccessibilityAlertDismissed) {
+                AccessibilityOneClickRecoveryCard(
+                    onEnableOneClick = {
+                        PermissionHelper.openAccessibilityServiceSettings(context)
+                    },
+                    onDismiss = {
+                        viewModel.dismissAccessibilityAlert()
+                    }
+                )
+            }
+
+            // بطاقة التحديث الجديد عند وجود إصدار أحدث
+            val updateInfo = state.updateInfo
+            if (updateInfo != null && updateInfo.isUpdateAvailable && !state.isUpdateCardDismissed) {
+                InAppUpdateCard(
+                    info = updateInfo,
+                    onUpdateClick = {
+                        PermissionHelper.openExternalBrowser(context, updateInfo.apkUrl)
+                    },
+                    onMuteTodayClick = {
+                        viewModel.muteUpdateForToday()
+                    },
+                    onDismissClick = {
+                        viewModel.dismissUpdateCard()
+                    }
+                )
+            }
+
+            // 2) حاوية «الحالة» (v1.0.19): شريط الأزرار + الشبكة + حالة النموذج — مطوية افتراضياً لتتسع المحادثة
+            CollapsibleSection(
+                title = "الحالة",
+                summary = if (isAccessibilityConnected) "متصل" else "تفعيل الأذونات",
+                expanded = isStatusSectionExpanded,
+                onToggleExpanded = { isStatusSectionExpanded = !isStatusSectionExpanded },
+                testTag = "status_section"
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = "دردشة الوكيل",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = CyberTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                    Surface(
+                        modifier = Modifier
+                            .heightIn(min = 34.dp)
+                            .clickable(onClick = {
+                                if (!isAccessibilityConnected) {
+                                    PermissionHelper.openAccessibilityServiceSettings(context)
+                                } else {
+                                    onOpenPermissionsTab()
+                                }
+                            }),
+                        shape = CircleShape,
+                        color = if (isAccessibilityConnected) StatusSuccessContainer else StatusPendingContainer,
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (isAccessibilityConnected) StatusSuccess.copy(alpha = 0.75f) else StatusPending.copy(alpha = 0.75f)
                         )
-                        Surface(
-                            modifier = Modifier
-                                .heightIn(min = 34.dp)
-                                .clickable(onClick = {
-                                    if (!isAccessibilityConnected) {
-                                        PermissionHelper.openAccessibilityServiceSettings(context)
-                                    } else {
-                                        onOpenPermissionsTab()
-                                    }
-                                }),
-                            shape = CircleShape,
-                            color = if (isAccessibilityConnected) StatusSuccessContainer else StatusPendingContainer,
-                            border = BorderStroke(
-                                0.8.dp,
-                                if (isAccessibilityConnected) StatusSuccess.copy(alpha = 0.75f) else StatusPending.copy(alpha = 0.75f)
-                            )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AccessibilityNew,
-                                    contentDescription = "حالة إمكانية الوصول",
-                                    tint = if (isAccessibilityConnected) StatusSuccess else StatusPending,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = if (isAccessibilityConnected) "متصل" else "تفعيل الأذونات",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isAccessibilityConnected) StatusSuccess else StatusPending,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.AccessibilityNew,
+                                contentDescription = "حالة إمكانية الوصول",
+                                tint = if (isAccessibilityConnected) StatusSuccess else StatusPending,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = if (isAccessibilityConnected) "متصل" else "تفعيل الأذونات",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isAccessibilityConnected) StatusSuccess else StatusPending,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
-
-                    Spacer(Modifier.width(6.dp))
 
                     Surface(
                         shape = CircleShape,
@@ -442,81 +482,61 @@ fun CommandsScreen(
                         }
                     }
                 }
-            }
 
-            // فحص إمكانية الوصول عند الإطلاق وعرض رابط مباشر بنقرة واحدة عند توقف الخدمة
-            if (!isAccessibilityConnected && !state.isAccessibilityAlertDismissed) {
-                AccessibilityOneClickRecoveryCard(
-                    onEnableOneClick = {
-                        PermissionHelper.openAccessibilityServiceSettings(context)
-                    },
-                    onDismiss = {
-                        viewModel.dismissAccessibilityAlert()
-                    }
-                )
-            }
-
-            // بطاقة التحديث الجديد عند وجود إصدار أحدث
-            val updateInfo = state.updateInfo
-            if (updateInfo != null && updateInfo.isUpdateAvailable && !state.isUpdateCardDismissed) {
-                InAppUpdateCard(
-                    info = updateInfo,
-                    onUpdateClick = {
-                        PermissionHelper.openExternalBrowser(context, updateInfo.apkUrl)
-                    },
-                    onMuteTodayClick = {
-                        viewModel.muteUpdateForToday()
-                    },
-                    onDismissClick = {
-                        viewModel.dismissUpdateCard()
-                    }
-                )
-            }
-
-            // 2) مؤشر الاتصال الصادق وطابور الانتظار + بطاقة الخطأ أو حالة النموذج
-            NetworkConnectivityIndicator(
-                networkTier = state.networkTier,
-                queuedCommandsCount = state.queuedCommandsCount
-            )
-
-            val activeError = state.activeError
-            if (activeError != null) {
-                CompactErrorCard(
-                    error = activeError,
-                    isDetailsExpanded = state.isErrorDetailsExpanded,
-                    appCheckDebugToken = state.appCheckDebugToken,
-                    activeProjectId = state.activeProjectId,
-                    isRetrying = state.modelConnectionStatus is ModelConnectionStatus.Checking || state.isBusyWorking,
-                    onRetry = { viewModel.retryActiveError() },
-                    onToggleDetails = { viewModel.toggleErrorDetailsExpanded() },
-                    onDismiss = { viewModel.dismissActiveError() }
-                )
-            } else {
-                ModelConnectionCard(
-                    status = state.modelConnectionStatus,
+                NetworkConnectivityIndicator(
                     networkTier = state.networkTier,
-                    queuedCommandsCount = state.queuedCommandsCount,
-                    statusNoticeAr = state.statusNoticeAr,
-                    lastModelTraceAr = state.lastModelTraceAr,
-                    appCheckDebugToken = state.appCheckDebugToken,
-                    activeProjectId = state.activeProjectId,
-                    isExpanded = state.isModelStatusExpanded,
-                    onToggleExpand = { viewModel.toggleModelStatusExpanded() },
-                    onCheckConnection = { viewModel.checkModelConnection() }
+                    queuedCommandsCount = state.queuedCommandsCount
+                )
+
+                val activeError = state.activeError
+                if (activeError != null) {
+                    CompactErrorCard(
+                        error = activeError,
+                        isDetailsExpanded = state.isErrorDetailsExpanded,
+                        appCheckDebugToken = state.appCheckDebugToken,
+                        activeProjectId = state.activeProjectId,
+                        isRetrying = state.modelConnectionStatus is ModelConnectionStatus.Checking || state.isBusyWorking,
+                        onRetry = { viewModel.retryActiveError() },
+                        onToggleDetails = { viewModel.toggleErrorDetailsExpanded() },
+                        onDismiss = { viewModel.dismissActiveError() }
+                    )
+                } else {
+                    ModelConnectionCard(
+                        status = state.modelConnectionStatus,
+                        networkTier = state.networkTier,
+                        queuedCommandsCount = state.queuedCommandsCount,
+                        statusNoticeAr = state.statusNoticeAr,
+                        lastModelTraceAr = state.lastModelTraceAr,
+                        appCheckDebugToken = state.appCheckDebugToken,
+                        activeProjectId = state.activeProjectId,
+                        isExpanded = state.isModelStatusExpanded,
+                        onToggleExpand = { viewModel.toggleModelStatusExpanded() },
+                        onCheckConnection = { viewModel.checkModelConnection() }
+                    )
+                }
+            }
+
+
+            // 3) حاوية «الأوضاع الذكية» (v1.0.19): مطوية افتراضياً لتتسع المحادثة
+            CollapsibleSection(
+                title = "الأوضاع الذكية",
+                summary = state.activeAgentMode.titleAr,
+                expanded = isModesSectionExpanded,
+                onToggleExpanded = { isModesSectionExpanded = !isModesSectionExpanded },
+                testTag = "smart_modes_section"
+            ) {
+                AgentModeSelectorBar(
+                    activeMode = state.activeAgentMode,
+                    enabled = !isAnyTaskRunning,
+                    onSelectMode = { mode ->
+                        val nextMode = if (state.activeAgentMode == mode) AgentMode.NORMAL else mode
+                        viewModel.selectAgentMode(nextMode)
+                    },
+                    onResetMode = { viewModel.selectAgentMode(AgentMode.NORMAL) }
                 )
             }
 
-            AgentModeSelectorBar(
-                activeMode = state.activeAgentMode,
-                enabled = !isAnyTaskRunning,
-                onSelectMode = { mode ->
-                    val nextMode = if (state.activeAgentMode == mode) AgentMode.NORMAL else mode
-                    viewModel.selectAgentMode(nextMode)
-                },
-                onResetMode = { viewModel.selectAgentMode(AgentMode.NORMAL) }
-            )
-
-            // 3) منطقة فقاعات الدردشة + الخطة النشطة + فقاعة التنفيذ الحي ضمن التدفق الطبيعي
+            // 4) منطقة فقاعات الدردشة + الخطة النشطة + فقاعة التنفيذ الحي ضمن التدفق الطبيعي
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -1677,6 +1697,80 @@ private fun DebugAppCheckTokenBox(
 }
 
 @Composable
+private fun CollapsibleSection(
+    title: String,
+    summary: String,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(testTag),
+        shape = RoundedCornerShape(16.dp),
+        color = CyberSurfaceNavy,
+        border = BorderStroke(0.8.dp, CyberBorderGlow.copy(alpha = 0.6f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggleExpanded)
+                    .testTag("${testTag}_header"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = CyberTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (summary.isNotBlank()) {
+                        Text(
+                            text = summary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CyberTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (expanded) "طي" else "توسيع",
+                    tint = CyberElectricCyan,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    content()
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AgentModeSelectorBar(
     activeMode: AgentMode,
     enabled: Boolean,
@@ -2089,4 +2183,5 @@ fun InAppUpdateCard(
         }
     }
 }
+
 
