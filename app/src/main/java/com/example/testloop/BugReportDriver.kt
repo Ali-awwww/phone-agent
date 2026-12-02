@@ -48,6 +48,22 @@ class BugReportDriver(
             "Interactive report"
         )
 
+        /**
+         * مرشحو كشف حوار نوع التقرير (v1.0.17 — ملاحظة المراجع 2):
+         * الحوار قد يعرض «تقرير كامل» بدل «تقرير تفاعلي» في بعض نسخ XOS؛
+         * عندها كان الكشف القديم يعيد دون نقر فيبقى الحوار مفتوحاً ولا يبدأ
+         * التوليد أبداً. عمداً ليست «أخذ تقرير أخطاء» هنا — فهي أيضاً تسمية
+         * عنصر القائمة في شاشة خيارات المطوّر، وإضافتها كانت ستجعل الكشف
+         * يظن الحوار ظاهراً بينما ما زلنا في القائمة، فينقر أزرار تأكيد
+         * على شاشة خاطئة.
+         */
+        val REPORT_TYPE_DIALOG_LABELS: List<String> = listOf(
+            "تقرير تفاعلي",
+            "Interactive report",
+            "تقرير كامل",
+            "Full report"
+        )
+
         /** مرشحو زر تأكيد التقرير في الحوار (بالترتيب — الدقيق أولاً). */
         val CONFIRM_REPORT_LABELS: List<String> = listOf(
             "Report",
@@ -132,7 +148,7 @@ class BugReportDriver(
         confirmReportDialog(service)
 
         // انتظار اكتمال التوليد ثم النقر على الإشعار لفتح شاشة المشاركة.
-        onProgress?.invoke("جارٍ توليد تقرير الأخطاء — قد يستغرق دقيقتين…")
+        onProgress?.invoke("جارٍ توليد تقرير الأخطاء — قد يستغرق 3 دقائق…")
         val deadlineMs = System.currentTimeMillis() + TestLoopConfig.BUG_REPORT_WAIT_MS
         while (System.currentTimeMillis() < deadlineMs) {
             delay(TestLoopConfig.BUG_REPORT_POLL_MS)
@@ -180,9 +196,14 @@ class BugReportDriver(
     private suspend fun confirmReportDialog(service: PhoneAgentAccessibilityService) {
         val snapshot = service.captureCurrentScreen()
         val texts = snapshot?.visibleTexts.orEmpty()
-        val dialogVisible = CrashDialogPhrases.normalizeForMatch(texts.joinToString(" "))
-            .contains(CrashDialogPhrases.normalizeForMatch("تقرير تفاعلي")) ||
-            texts.any { it.contains("Interactive report", ignoreCase = true) }
+        // حوار نوع التقرير ظاهر؟ (تفاعلي أو كامل — v1.0.17: كان الكشف يقبل
+        // التفاعلي فقط، فيعيد دون نقر إن عرضت XOS «تقرير كامل» وحده.)
+        val dialogVisible = texts.any { text ->
+            REPORT_TYPE_DIALOG_LABELS.any { label ->
+                CrashDialogPhrases.normalizeForMatch(text)
+                    .contains(CrashDialogPhrases.normalizeForMatch(label))
+            }
+        }
         if (!dialogVisible) return // لا حوار — التوليد بدأ مباشرة.
 
         clickFirstMatch(service, INTERACTIVE_REPORT_LABELS, maxScrolls = 0)
@@ -191,9 +212,12 @@ class BugReportDriver(
             if (service.findAndClickByText(label)) {
                 delay(1000L)
                 val after = service.captureCurrentScreen()?.visibleTexts.orEmpty()
-                val stillThere = after.any {
-                    it.contains("تقرير تفاعلي", ignoreCase = true) ||
-                        it.contains("Interactive report", ignoreCase = true)
+                // ما زال حوار نوع التقرير ظاهراً؟ (أي خيار — تفاعلي أو كامل.)
+                val stillThere = after.any { text ->
+                    REPORT_TYPE_DIALOG_LABELS.any { reportLabel ->
+                        CrashDialogPhrases.normalizeForMatch(text)
+                            .contains(CrashDialogPhrases.normalizeForMatch(reportLabel))
+                    }
                 }
                 if (!stillThere) return
             }

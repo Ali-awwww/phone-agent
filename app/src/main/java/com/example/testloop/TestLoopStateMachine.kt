@@ -112,6 +112,28 @@ class TestLoopStateMachine(
         return TickResult(state, finishReason, currentAliveMs(nowMs))
     }
 
+    /**
+     * ترقية متأخرة بعد انتهاء المراقبة (v1.0.17 — ملاحظة المراجع 1):
+     * المنسّق يلتقط الشاشة أثناء المراقبة فقط عندما يغادر التطبيق المقدمة؛
+     * حوار انهيار يظهر بعد ثانية تأكيد الخروج (أو فوق التطبيق وهو ما زال
+     * في المقدمة) كان يُصنَّف EXITED_UNEXPECTEDLY. بعد انتهاء الحلقة يلتقط
+     * المنسّق لقطة أخيرة وينادي هذه الدالة: إن كانت الآلة منتهية بخروج
+     * مفاجئ وظهر حوار انهيار فعلاً، تُرقّى النتيجة إلى CRASHED.
+     * لا تغيّر شيئاً في أي نتيجة أخرى، وآمنة على آلة غير منتهية (لا تفعل شيئاً).
+     */
+    fun noteCrashDialogAfterExit(
+        crashDialogVisible: Boolean,
+        nowMs: Long
+    ): TickResult {
+        if (state == State.FINISHED &&
+            finishReason == FinishReason.EXITED_UNEXPECTEDLY &&
+            crashDialogVisible
+        ) {
+            finish(FinishReason.CRASHED)
+        }
+        return TickResult(state, finishReason, currentAliveMs(nowMs))
+    }
+
     private fun currentAliveMs(nowMs: Long): Long {
         val firstSeen = firstSeenAtMs ?: return 0L
         val lastSeen = lastSeenForegroundAtMs ?: return 0L
