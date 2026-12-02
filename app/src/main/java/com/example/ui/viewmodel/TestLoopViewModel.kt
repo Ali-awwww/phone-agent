@@ -305,8 +305,9 @@ class TestLoopViewModel(
             _state.update { it.copy(statusMessage = "التطبيق «$typed» غير مثبّت أو لا يمكن فتحه على هذا الهاتف.") }
             return null
         }
-        val label = runCatching { pm.getApplicationLabel(info.applicationInfo).toString() }
-            .getOrDefault(typed)
+        val label = runCatching {
+            info.applicationInfo?.let { pm.getApplicationLabel(it).toString() } ?: typed
+        }.getOrDefault(typed)
         return TestTarget(packageName = typed, label = label)
     }
 
