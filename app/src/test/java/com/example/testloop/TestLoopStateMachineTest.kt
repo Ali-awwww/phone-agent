@@ -118,6 +118,46 @@ class TestLoopStateMachineTest {
     }
 
     @Test
+    fun lateCrashDialogAfterUnexpectedExit_upgradesToCrash() {
+        // v1.0.17 — ملاحظة المراجع 1: حوار انهيار يظهر بعد انتهاء المراقبة
+        // بخروج مفاجئ يُرقّي النتيجة إلى انهيار مؤكد.
+        val m = machine()
+        m.onTick(target, crashDialogVisible = false, nowMs = 1_000L)
+        m.onTick(target, crashDialogVisible = false, nowMs = 5_000L)
+        m.onTick("com.android.launcher", crashDialogVisible = false, nowMs = 5_500L)
+        val exited = m.onTick("com.android.launcher", crashDialogVisible = false, nowMs = 6_000L)
+        assertTrue(m.isFinished)
+        assertEquals(TestLoopStateMachine.FinishReason.EXITED_UNEXPECTEDLY, exited.finishReason)
+        val upgraded = m.noteCrashDialogAfterExit(crashDialogVisible = true, nowMs = 6_500L)
+        assertEquals(TestLoopStateMachine.FinishReason.CRASHED, upgraded.finishReason)
+        assertEquals(4_000L, upgraded.aliveMs)
+    }
+
+    @Test
+    fun noLateCrashDialog_exitStaysUnexpected_andOtherOutcomesUntouched() {
+        // بلا حوار انهيار متأخر يبقى الخروج المفاجئ كما هو، والترقية لا تمس
+        // نتيجة ALIVE ولا آلة ما زالت تراقب.
+        val m = machine()
+        m.onTick(target, crashDialogVisible = false, nowMs = 1_000L)
+        m.onTick(target, crashDialogVisible = false, nowMs = 5_000L)
+        m.onTick("com.android.launcher", crashDialogVisible = false, nowMs = 5_500L)
+        m.onTick("com.android.launcher", crashDialogVisible = false, nowMs = 6_000L)
+        val same = m.noteCrashDialogAfterExit(crashDialogVisible = false, nowMs = 6_500L)
+        assertEquals(TestLoopStateMachine.FinishReason.EXITED_UNEXPECTEDLY, same.finishReason)
+
+        val alive = machine()
+        alive.onTick(target, crashDialogVisible = false, nowMs = 1_000L)
+        alive.onTick(target, crashDialogVisible = false, nowMs = 61_000L)
+        assertEquals(TestLoopStateMachine.FinishReason.ALIVE, alive.noteCrashDialogAfterExit(true, 61_500L).finishReason)
+
+        val watching = machine()
+        watching.onTick(target, crashDialogVisible = false, nowMs = 1_000L)
+        val stillWatching = watching.noteCrashDialogAfterExit(true, 1_500L)
+        assertEquals(TestLoopStateMachine.State.WATCHING, stillWatching.state)
+        assertEquals(null, stillWatching.finishReason)
+    }
+
+    @Test
     fun finishedMachineIsIdempotent() {
         val m = machine()
         m.onTick(target, crashDialogVisible = false, nowMs = 1_000L)
