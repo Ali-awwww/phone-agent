@@ -8,7 +8,6 @@ import com.example.model.parseBrightnessPercent
 import com.example.model.parseRingerMode
 import com.example.modes.AgentMode
 import org.json.JSONObject
-import java.util.Calendar
 
 sealed interface ChatRouteIntent {
     data class ShowApps(
@@ -773,28 +772,26 @@ object ChatIntentRouter {
         )
     }
 
+    /**
+     * v1.0.22 (F3): كان هذا التنفيذ نسخة مكررة حرفياً من
+     * BootRescheduleDecider.computeDueMillis (نفس الساعة/الدقيقة، نفس
+     * الانقلاب للغد، نفس احتياط 10 دقائق) — فصار يستدعي القانوني وحده.
+     * التوقيع العام لم يتغير (المتصل الوحيد: CommandsViewModel عند إنشاء
+     * تذكير/مهمة). تغيير سلوكي واحد مقصود مع التوحيد (O3): ساعة/دقيقة
+     * تساوي الآن تماماً تُطلق اليوم (الآن) بدل الغد.
+     */
     fun computeDueMillis(
         delayMinutes: Int?,
         hour: Int?,
         minute: Int?,
         nowMillis: Long = System.currentTimeMillis()
     ): Long {
-        if (delayMinutes != null) {
-            return nowMillis + delayMinutes * 60_000L
-        }
-        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
-        if (hour != null && minute != null) {
-            cal.set(Calendar.HOUR_OF_DAY, hour)
-            cal.set(Calendar.MINUTE, minute)
-            cal.set(Calendar.SECOND, 0)
-            cal.set(Calendar.MILLISECOND, 0)
-            if (cal.timeInMillis <= nowMillis) {
-                cal.add(Calendar.DAY_OF_YEAR, 1)
-            }
-            return cal.timeInMillis
-        }
-        // افتراضياً بعد 10 دقائق إذا لم يُحدَّد وقت
-        return nowMillis + 10 * 60_000L
+        return com.example.night.BootRescheduleDecider.computeDueMillis(
+            hour = hour,
+            minute = minute,
+            nowMillis = nowMillis,
+            delayMinutes = delayMinutes
+        )
     }
 
     /**
