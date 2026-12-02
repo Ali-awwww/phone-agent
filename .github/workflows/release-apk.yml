@@ -5,7 +5,7 @@ on:
       tag:
         description: "Release tag (e.g. v1.0.11)"
         required: true
-        default: "v1.0.20"
+        default: "v1.0.21"
 permissions:
   contents: write
 jobs:
@@ -20,11 +20,11 @@ jobs:
           distribution: "temurin"
           java-version: "17"
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: 9.3.1
       - name: Cache Robolectric android-all artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
@@ -79,11 +79,11 @@ jobs:
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" app/build/outputs/apk/release/app-release.apk --clobber
-            gh release edit "$TAG" --title "وكيل الهاتف $TAG" --notes "## وكيل الهاتف v1.0.20
+            gh release edit "$TAG" --title "وكيل الهاتف $TAG" --notes "## وكيل الهاتف v1.0.21
 
-            - إصلاح توجيه الأوامر: «افتح المنبه» صار يفتح تطبيق الساعة بدل إنشاء منبه جديد بالخطأ.
-            - إصلاح توجيه الأسئلة: «ما هو الواي فاي؟» وأسئلة مشابهة («ما هو الوضع العادي؟»، «ما هو وضع الرنين؟») صارت تتلقى إجابة في المحادثة بدل بناء خطة تنفيذ خاطئة.
-            - يعتمد على v1.0.19 (ترتيب شاشة المحادثة بحاويات قابلة للطي).
+            - إعادة جدولة التذكيرات بعد إعادة تشغيل الهاتف: التذكير الذي فات وقته أثناء الإطفاء لم يعد يضيع صامتاً — يصلك بعد الإقلاع بدقيقة بعنوان «تذكير فائت»، وتُعاد جدولة التذكيرات القادمة في وقتها.
+            - سجل «آخر تشغيل» جديد داخل حاوية «الحالة» في شاشة المحادثة: يظهر وقت آخر إعادة جدولة وعدد ما أُعيد وعدد ما فات، أو «لم يعمل بعد» بصدق إن لم يعمل.
+            - تحديث خطوات البناء (setup-gradle وcache إلى v5).
 
             للتثبيت: حمّل app-release.apk وثبّته فوق النسخة الحالية دون حذفها — لا تحذف التطبيق أولاً، حتى تبقى محادثاتك ومهامك.
 
@@ -91,11 +91,11 @@ jobs:
             - SHA-1: سيطبعها سجل البناء (apksigner)
             - SHA-256: سيطبعها سجل البناء (apksigner)"
           else
-            gh release create "$TAG" app/build/outputs/apk/release/app-release.apk --title "وكيل الهاتف $TAG" --notes "## وكيل الهاتف v1.0.20
+            gh release create "$TAG" app/build/outputs/apk/release/app-release.apk --title "وكيل الهاتف $TAG" --notes "## وكيل الهاتف v1.0.21
 
-            - إصلاح توجيه الأوامر: «افتح المنبه» صار يفتح تطبيق الساعة بدل إنشاء منبه جديد بالخطأ.
-            - إصلاح توجيه الأسئلة: «ما هو الواي فاي؟» وأسئلة مشابهة («ما هو الوضع العادي؟»، «ما هو وضع الرنين؟») صارت تتلقى إجابة في المحادثة بدل بناء خطة تنفيذ خاطئة.
-            - يعتمد على v1.0.19 (ترتيب شاشة المحادثة بحاويات قابلة للطي).
+            - إعادة جدولة التذكيرات بعد إعادة تشغيل الهاتف: التذكير الذي فات وقته أثناء الإطفاء لم يعد يضيع صامتاً — يصلك بعد الإقلاع بدقيقة بعنوان «تذكير فائت»، وتُعاد جدولة التذكيرات القادمة في وقتها.
+            - سجل «آخر تشغيل» جديد داخل حاوية «الحالة» في شاشة المحادثة: يظهر وقت آخر إعادة جدولة وعدد ما أُعيد وعدد ما فات، أو «لم يعمل بعد» بصدق إن لم يعمل.
+            - تحديث خطوات البناء (setup-gradle وcache إلى v5).
 
             للتثبيت: حمّل app-release.apk وثبّته فوق النسخة الحالية دون حذفها — لا تحذف التطبيق أولاً، حتى تبقى محادثاتك ومهامك.
 
