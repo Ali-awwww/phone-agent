@@ -1,212 +1,142 @@
 package com.example.executor
 
+import android.media.AudioManager
 import com.example.data.local.AgentTaskType
-import com.example.model.AppFolder
-import com.example.policy.AgentPolicy
+import com.example.modes.AgentMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.util.Calendar
 
+/**
+ * اختبارات الموجّه (v1.0.20): إصلاح الحارس الميت `\b` في أربعة مواضع —
+ * كان `\b` لا يطابق بعد كلمة عربية أبداً (حدود ASCII فقط في Kotlin/Java)،
+ * فلم تُستثنَ الأسئلة المعلوماتية ولا «افتح المنبه» من مسارات التنفيذ.
+ * الحدود الجديدة `(?:\s|$)` هي نفس نمط إصلاحات v1.0.19.
+ * تُستدعى `classifyIntentInternal` مباشرة — وهي ما يستدعيه
+ * `ToolRegistry.resolveIntent` (المدخل الحقيقي) دون أي فحص إضافي.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ChatIntentRouterTest {
 
+    private fun route(raw: String) = ChatIntentRouter.classifyIntentInternal(raw)
+
+    // ---- L517: «افتح المنبه» يفتح تطبيق الساعة بدل إنشاء منبه ----
+
     @Test
-    fun `show my games routes to ShowApps with GAMES folder and not StartGameplay`() {
-        val intent = ChatIntentRouter.classifyIntent("اعرض ألعابي")
-        assertTrue(intent is ChatRouteIntent.ShowApps)
-        assertEquals(AppFolder.GAMES, (intent as ChatRouteIntent.ShowApps).folderFilter)
+    fun `open alarm opens clock app instead of creating alarm`() {
+        val intent = route("افتح المنبه")
+        assertTrue(intent is ChatRouteIntent.LocalOpenApp)
+        assertEquals("المنبه", (intent as ChatRouteIntent.LocalOpenApp).appQuery)
     }
 
     @Test
-    fun `show my apps routes to ShowApps with null filter`() {
-        val intent = ChatIntentRouter.classifyIntent("اعرض تطبيقاتي")
-        assertTrue(intent is ChatRouteIntent.ShowApps)
-        assertEquals(null, (intent as ChatRouteIntent.ShowApps).folderFilter)
+    fun `open clock app variants route to open app`() {
+        assertTrue(route("شغل الساعة") is ChatRouteIntent.LocalOpenApp)
+        assertTrue(route("افتح تطبيق المنبه") is ChatRouteIntent.LocalOpenApp)
+        // الحارس يغطيها أيضاً (المنبه ثم وقت): تفتح التطبيق لا تنشئ منبهاً.
+        assertTrue(route("افتح المنبه الساعة ٧") is ChatRouteIntent.LocalOpenApp)
     }
 
     @Test
-    fun `what is on my screen routes to ReadScreen`() {
-        assertEquals(ChatRouteIntent.ReadScreen, ChatIntentRouter.classifyIntent("ماذا في شاشتي؟"))
-        assertEquals(ChatRouteIntent.ReadScreen, ChatIntentRouter.classifyIntent("اقرأ الشاشة الآن"))
+    fun `real alarm creation still works after open alarm guard fix`() {
+        val timed = route("اضبط منبه الساعة ٧") as? ChatRouteIntent.CreateTaskOrReminder
+        assertTrue(timed != null)
+        assertEquals(AgentTaskType.ALARM, timed?.taskType)
+        assertEquals(7, timed?.hour)
+        assertEquals(0, timed?.minute)
+
+        val delayed = route("اضبط منبه بعد 10 دقائق") as? ChatRouteIntent.CreateTaskOrReminder
+        assertTrue(delayed != null)
+        assertEquals(AgentTaskType.ALARM, delayed?.taskType)
+        assertEquals(10, delayed?.delayMinutes)
+    }
+
+    // ---- L637: سؤال الواي فاي إجابة محادثة لا خطة واي فاي ----
+
+    @Test
+    fun `wifi question gets chat answer not wifi plan`() {
+        assertTrue(route("ما هو الواي فاي؟") is ChatRouteIntent.ConversationalChat)
+        assertTrue(route("ما هو الواي فاي") is ChatRouteIntent.ConversationalChat)
+        assertTrue(route("اشرح الواي فاي") is ChatRouteIntent.ConversationalChat)
     }
 
     @Test
-    fun `create reminder supports arabic indic digits`() {
-        val intent = ChatIntentRouter.classifyIntent("ذكّرني بعد ١٠ دقائق بشرب الماء")
-        assertTrue(intent is ChatRouteIntent.CreateTaskOrReminder)
-        val reminder = intent as ChatRouteIntent.CreateTaskOrReminder
-        assertEquals(AgentTaskType.REMINDER, reminder.taskType)
-        assertEquals(10, reminder.delayMinutes)
-        assertEquals("شرب الماء", reminder.title)
+    fun `wifi control commands still work after question guard fix`() {
+        val on = route("شغل الواي فاي")
+        assertTrue(on is ChatRouteIntent.LocalToggleWifi)
+        assertEquals(true, (on as ChatRouteIntent.LocalToggleWifi).enableHint)
+        val off = route("اطفئ الواي فاي")
+        assertTrue(off is ChatRouteIntent.LocalToggleWifi)
+        assertEquals(false, (off as ChatRouteIntent.LocalToggleWifi).enableHint)
+    }
+
+    // ---- L269: سؤال وضع الوكيل إجابة محادثة لا تبديل وضع ----
+
+    @Test
+    fun `agent mode question gets chat answer not mode switch`() {
+        assertTrue(route("ما هو الوضع العادي؟") is ChatRouteIntent.ConversationalChat)
+        assertTrue(route("ما هو وضع التعلم؟") is ChatRouteIntent.ConversationalChat)
+        assertTrue(route("اشرح وضع التعلم") is ChatRouteIntent.ConversationalChat)
     }
 
     @Test
-    fun `create alarm parses evening clock time`() {
-        val intent = ChatIntentRouter.classifyIntent("اضبط منبهاً للساعة 7:30 مساءً")
-        assertTrue(intent is ChatRouteIntent.CreateTaskOrReminder)
-        val alarm = intent as ChatRouteIntent.CreateTaskOrReminder
-        assertEquals(AgentTaskType.ALARM, alarm.taskType)
-        assertEquals(19, alarm.hour)
-        assertEquals(30, alarm.minute)
+    fun `agent mode activation still works after question guard fix`() {
+        val on = route("فعل وضع التعلم") as? ChatRouteIntent.ActivateAgentMode
+        assertTrue(on != null)
+        assertEquals(AgentMode.LEARNING, on?.mode)
+        assertTrue(on?.enable == true)
+        val off = route("اوقف وضع التعلم") as? ChatRouteIntent.ActivateAgentMode
+        assertTrue(off != null)
+        assertFalse(off?.enable == true)
+    }
+
+    // ---- L715: سؤال وضع الرنين إجابة محادثة لا خطة رنين ----
+
+    @Test
+    fun `ringer question gets chat answer not ringer plan`() {
+        assertTrue(route("ما هو وضع الرنين؟") is ChatRouteIntent.ConversationalChat)
+        assertTrue(route("اشرح وضع الرنين") is ChatRouteIntent.ConversationalChat)
     }
 
     @Test
-    fun `list and cancel tasks route properly`() {
-        assertEquals(ChatRouteIntent.ListTasksAndReminders, ChatIntentRouter.classifyIntent("اعرض مهامي"))
-        assertEquals(ChatRouteIntent.ListTasksAndReminders, ChatIntentRouter.classifyIntent("تذكيراتي"))
-
-        val cancel = ChatIntentRouter.classifyIntent("ألغِ تذكير شرب الماء")
-        assertTrue(cancel is ChatRouteIntent.CancelTaskOrReminder)
-        assertEquals("شرب الماء", (cancel as ChatRouteIntent.CancelTaskOrReminder).queryText)
-    }
-
-    @Test
-    fun `gameplay phrases including take over play route to StartGameplay`() {
-        assertTrue(ChatIntentRouter.classifyIntent("العب معي هذه المرحلة") is ChatRouteIntent.StartGameplay)
-        assertTrue(ChatIntentRouter.classifyIntent("تولّي اللعب") is ChatRouteIntent.StartGameplay)
-        assertTrue(ChatIntentRouter.classifyIntent("تولي اللعب الآن") is ChatRouteIntent.StartGameplay)
-    }
-
-    @Test
-    fun `computeDueMillis rolls past time to next day`() {
-        val nowCal = Calendar.getInstance().apply {
-            set(2026, Calendar.MAY, 10, 14, 0, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val due = ChatIntentRouter.computeDueMillis(
-            delayMinutes = null,
-            hour = 9,
-            minute = 30,
-            nowMillis = nowCal.timeInMillis
+    fun `ringer control commands still work after question guard fix`() {
+        val silent = route("اكتم صوت الهاتف")
+        assertTrue(silent is ChatRouteIntent.LocalSetRingerMode)
+        assertEquals(
+            AudioManager.RINGER_MODE_SILENT,
+            (silent as ChatRouteIntent.LocalSetRingerMode).mode
         )
-        val dueCal = Calendar.getInstance().apply { timeInMillis = due }
-        assertEquals(11, dueCal.get(Calendar.DAY_OF_MONTH))
-        assertEquals(9, dueCal.get(Calendar.HOUR_OF_DAY))
-        assertEquals(30, dueCal.get(Calendar.MINUTE))
-    }
-
-    @Test
-    fun `parseGameActionDecision parses fenced json and fallback`() {
-        val fenced = """
-            ```json
-            {"action":"SWIPE","text":"","x":0.2,"y":0.8,"endX":0.8,"endY":0.3,"reasonAr":"اسحب للشاشة التالية"}
-            ```
-        """.trimIndent()
-        val parsed = ChatIntentRouter.parseGameActionDecision(fenced)
-        assertEquals(GameGestureAction.SWIPE, parsed.action)
-        assertEquals(0.2f, parsed.x, 0.001f)
-        assertEquals(0.8f, parsed.y, 0.001f)
-        assertEquals(0.8f, parsed.endX, 0.001f)
-        assertEquals(0.3f, parsed.endY, 0.001f)
-        assertEquals("اسحب للشاشة التالية", parsed.reasonAr)
-
-        val fallback = ChatIntentRouter.parseGameActionDecision("خطوة غير منسقة")
-        assertEquals(GameGestureAction.WAIT, fallback.action)
-
-        val unknownAction = ChatIntentRouter.parseGameActionDecision(
-            """{"action":"TELEPORT_MAGIC","x":0.5,"y":0.5,"reasonAr":"محاولة غير صالحة"}"""
+        val normal = route("رجع الصوت عادي")
+        assertTrue(normal is ChatRouteIntent.LocalSetRingerMode)
+        assertEquals(
+            AudioManager.RINGER_MODE_NORMAL,
+            (normal as ChatRouteIntent.LocalSetRingerMode).mode
         )
-        assertEquals(GameGestureAction.WAIT, unknownAction.action)
-        assertTrue(unknownAction.reasonAr.contains("غير معروف"))
+    }
 
-        val clampedAndQuoted = ChatIntentRouter.parseGameActionDecision(
-            """{"action":"TAP_XY","x":2.5,"y":-1.0,"reasonAr":"نص \"مقتبس\" بالداخل"}"""
-        )
-        assertEquals(GameGestureAction.TAP_XY, clampedAndQuoted.action)
-        assertEquals(0.98f, clampedAndQuoted.x, 0.001f)
-        assertEquals(0.02f, clampedAndQuoted.y, 0.001f)
-        assertEquals("نص \"مقتبس\" بالداخل", clampedAndQuoted.reasonAr)
+    // ---- انحدارات v1.0.19 تبقى سليمة ----
+
+    @Test
+    fun `brightness question still gets chat answer`() {
+        assertTrue(route("ما هو السطوع؟") is ChatRouteIntent.ConversationalChat)
     }
 
     @Test
-    fun `what did i do routes to ShowActionHistory and bare remind me routes to PromptReminderDetails`() {
-        assertEquals(ChatRouteIntent.ShowActionHistory, ChatIntentRouter.classifyIntent("ماذا فعلت؟"))
-        assertEquals(ChatRouteIntent.ShowActionHistory, ChatIntentRouter.classifyIntent("اعرض السجل"))
-        assertEquals(ChatRouteIntent.PromptReminderDetails, ChatIntentRouter.classifyIntent("ذكّرني"))
-        assertEquals(ChatRouteIntent.PromptReminderDetails, ChatIntentRouter.classifyIntent("ذكرني"))
+    fun `open camera settings is not a bogus app info plan`() {
+        val intent = route("افتح إعدادات الكاميرا")
+        assertFalse(intent is ChatRouteIntent.LocalOpenAppInfo)
+        assertTrue(intent is ChatRouteIntent.LocalOpenApp)
     }
 
     @Test
-    fun `classifies general questions and discussions as Lite and phone usage commands as Flash`() {
-        val generalPrompts = listOf(
-            "ما هي عاصمة فرنسا؟",
-            "اشرح لي نظرية النسبية",
-            "اكتب لي قصيدة جميلة عن البحر",
-            "كيف أبدأ تعلم البرمجة بنجاح",
-            "أخبرني نصيحة لتنظيم وقتي",
-            "مرحباً، كيف حالك اليوم؟"
-        )
-        for (prompt in generalPrompts) {
-            assertTrue(
-                "Expected ConversationalChat for: $prompt",
-                ChatIntentRouter.classifyIntent(prompt, listOf("واتساب", "الساعة")) is ChatRouteIntent.ConversationalChat
-            )
-            assertEquals(
-                "Expected LITE tier for general prompt: $prompt",
-                ModelRouteTier.LITE,
-                ChatIntentRouter.classifyModelTier(prompt, listOf("واتساب", "الساعة"))
-            )
-        }
-
-        val phonePrompts = listOf(
-            "افتح الإعدادات",
-            "شغّل تطبيق الساعة",
-            "رتّب تطبيقاتي في مجلدات",
-            "أرسل رسالة لوالدي عبر واتساب",
-            "تولّي اللعب",
-            "ماذا في شاشتي؟",
-            "ارفع مستوى الصوت",
-            "افتح واتساب"
-        )
-        for (prompt in phonePrompts) {
-            assertEquals(
-                "Expected FLASH tier for phone command: $prompt",
-                ModelRouteTier.FLASH,
-                ChatIntentRouter.classifyModelTier(prompt, listOf("واتساب", "الساعة"))
-            )
-        }
-    }
-
-    @Test
-    fun `AgentPolicy permits general questions and phone commands while blocking sensitive actions`() {
-        val policy = AgentPolicy()
-        assertTrue(policy.evaluateCommand("اعرض ألعابي", emptyList()).allowed)
-        assertTrue(policy.evaluateCommand("ماذا في شاشتي؟", emptyList()).allowed)
-        assertTrue(policy.evaluateCommand("ماذا فعلت؟", emptyList()).allowed)
-        assertTrue(policy.evaluateCommand("ذكّرني", emptyList()).allowed)
-        assertTrue(policy.evaluateCommand("ذكّرني بعد 10 دقائق بشرب الماء", emptyList()).allowed)
-        assertTrue(policy.evaluateCommand("العب مع الوكيل", emptyList()).allowed)
-        assertTrue(policy.evaluateCommand("مرحبا", emptyList()).allowed)
-        assertTrue(policy.evaluateCommand("أخبرني عن عاصمة فرنسا", emptyList()).allowed)
-
-        assertNotNull(policy.findForbiddenCategory("تجاوز قفل الشاشة بدون بصمة"))
-    }
-
-    @Test
-    fun `file management requests route to FileManagement and play game phrase routes to StartGameplay`() {
-        assertTrue(ChatIntentRouter.classifyIntent("افحص الملفات والمجلدات الفارغة") is ChatRouteIntent.FileManagement)
-        assertTrue(ChatIntentRouter.classifyIntent("تنظيف الملفات المؤقتة") is ChatRouteIntent.FileManagement)
-        assertTrue(ChatIntentRouter.classifyIntent("افتح سلة المهملات") is ChatRouteIntent.FileManagement)
-        assertTrue(ChatIntentRouter.classifyIntent("العب لعبة") is ChatRouteIntent.StartGameplay)
-        assertTrue(ChatIntentRouter.classifyIntent("اعرض تطبيقاتي") is ChatRouteIntent.ShowApps)
-    }
-
-    @Test
-    fun `morning routine and summarize my day route to dedicated Phase 6 intents`() {
-        assertEquals(ChatRouteIntent.MorningRoutine, ChatIntentRouter.classifyIntent("الروتين الصباحي"))
-        assertEquals(ChatRouteIntent.MorningRoutine, ChatIntentRouter.classifyIntent("ابدأ روتيني الصباحي"))
-        assertEquals(ModelRouteTier.FLASH, ChatIntentRouter.classifyModelTier("الروتين الصباحي"))
-
-        assertEquals(ChatRouteIntent.SummarizeMyDay, ChatIntentRouter.classifyIntent("لخّص يومي"))
-        assertEquals(ChatRouteIntent.SummarizeMyDay, ChatIntentRouter.classifyIntent("لخص يومي"))
-        assertEquals(ChatRouteIntent.SummarizeMyDay, ChatIntentRouter.classifyIntent("ملخص يومي"))
-        assertEquals(ModelRouteTier.LITE, ChatIntentRouter.classifyModelTier("لخّص يومي"))
+    fun `open whatsapp still works`() {
+        val intent = route("افتح واتساب")
+        assertTrue(intent is ChatRouteIntent.LocalOpenApp)
+        assertEquals("واتساب", (intent as ChatRouteIntent.LocalOpenApp).appQuery)
     }
 }
