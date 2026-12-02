@@ -20,6 +20,11 @@
     <!-- ضبط وضع الرنين مباشرة عبر AudioManager (v1.0.17 — إذن عادي يُمنح تلقائياً) -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
+    <!-- ضبط سطوع الشاشة مباشرة عبر Settings.System (v1.0.18 — إذن خاص:
+         يُعلن هنا ويُمنح يدوياً من شاشة الإعدادات «تعديل إعدادات النظام»،
+         وليس إذن وقت تشغيل؛ بدونه يفشل ضبط السطوع بصراحة مع الإرشاد) -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+
     <!-- قراءة قائمة جميع التطبيقات لتنظيمها والبحث عنها -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
