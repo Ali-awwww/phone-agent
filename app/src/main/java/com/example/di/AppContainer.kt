@@ -11,6 +11,7 @@ import com.example.policy.AgentPolicy
 import com.example.policy.SensitiveActionGate
 import com.example.security.FirebaseAppCheckClient
 import com.example.security.PrivacyPreferences
+import com.example.testloop.TestLoopRunner
 import com.example.verifier.ScreenVerifier
 import com.example.voice.VoiceAssistantManager
 import kotlinx.coroutines.CoroutineScope
@@ -125,6 +126,14 @@ class AppContainer(context: Context) {
 
     val appUpdateManager by lazy {
         com.example.update.AppUpdateManager(appContext)
+    }
+
+    /** منسّق حلقة «اختبر وبلّغ» (v1.0.16). */
+    val testLoopRunner by lazy {
+        TestLoopRunner(
+            context = appContext,
+            actionLogRepository = actionLogRepository
+        )
     }
 
     init {
