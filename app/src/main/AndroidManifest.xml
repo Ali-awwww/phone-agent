@@ -122,6 +122,13 @@
         <receiver
             android:name=".executor.ReminderReceiver"
             android:exported="false" />
+
+        <!-- الوكيل الليلي (v1.0.22): مستقبل منبه 03:00 لفحص التذكيرات
+             الفائتة — يُطلق عبر PendingIntent صريح فقط، بلا intent-filter
+             ولا إذن جديد -->
+        <receiver
+            android:name=".night.NightAlarmReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>
