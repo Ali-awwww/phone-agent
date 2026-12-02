@@ -45,6 +45,7 @@ import com.example.testloop.TestLoopConfig
 import com.example.testloop.TestOutcome
 import com.example.ui.theme.CyberBorderGlow
 import com.example.ui.theme.CyberElectricCyan
+import com.example.ui.theme.CyberOnCyan
 import com.example.ui.theme.CyberSurfaceElevated
 import com.example.ui.theme.CyberTextPrimary
 import com.example.ui.theme.CyberTextSecondary
@@ -95,7 +96,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                 focusedTextColor = CyberTextPrimary,
                 unfocusedTextColor = CyberTextPrimary,
                 focusedBorderColor = CyberElectricCyan,
-                unfocusedBorderColor = CyberBorderGlow
+                unfocusedBorderColor = CyberBorderGlow.copy(alpha = 0.3f)
             )
         )
         Spacer(modifier = Modifier.height(8.dp))
@@ -114,7 +115,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                         .clickable(enabled = !isBusy) { viewModel.selectApp(app) },
                     border = BorderStroke(
                         1.dp,
-                        if (selected) CyberElectricCyan else CyberBorderGlow.copy(alpha = 0.4f)
+                        if (selected) CyberElectricCyan.copy(alpha = 0.65f) else CyberBorderGlow.copy(alpha = 0.3f)
                     ),
                     colors = CardDefaults.cardColors(
                         containerColor = if (selected) {
@@ -153,7 +154,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                 focusedTextColor = CyberTextPrimary,
                 unfocusedTextColor = CyberTextPrimary,
                 focusedBorderColor = CyberElectricCyan,
-                unfocusedBorderColor = CyberBorderGlow
+                unfocusedBorderColor = CyberBorderGlow.copy(alpha = 0.3f)
             )
         )
         Spacer(modifier = Modifier.height(10.dp))
@@ -176,18 +177,30 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                     180_000L -> stringResource(R.string.testloop_watch_3min)
                     else -> stringResource(R.string.testloop_watch_5min)
                 }
-                OutlinedButton(
-                    onClick = { viewModel.setWatchDuration(optionMs) },
-                    enabled = !isBusy,
-                    border = BorderStroke(
-                        1.dp,
-                        if (selected) CyberElectricCyan else CyberBorderGlow.copy(alpha = 0.4f)
-                    ),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = if (selected) CyberElectricCyan else CyberTextSecondary
-                    )
-                ) {
-                    Text(label, fontSize = 13.sp)
+                // رقائق المدة (DESIGN-SYSTEM §6): المختارة نيون مملوء + نص داكن،
+                // وغير المختارة مفرّغة بحد سماوي خافت — لا نص سماوي على داكن هنا.
+                if (selected) {
+                    Button(
+                        onClick = { viewModel.setWatchDuration(optionMs) },
+                        enabled = !isBusy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CyberElectricCyan,
+                            contentColor = CyberOnCyan
+                        )
+                    ) {
+                        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = { viewModel.setWatchDuration(optionMs) },
+                        enabled = !isBusy,
+                        border = BorderStroke(1.dp, CyberBorderGlow.copy(alpha = 0.3f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = CyberTextSecondary
+                        )
+                    ) {
+                        Text(label, fontSize = 13.sp)
+                    }
                 }
             }
         }
@@ -196,7 +209,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
         if (isBusy) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                border = BorderStroke(1.dp, CyberBorderGlow),
+                border = BorderStroke(1.dp, CyberBorderGlow.copy(alpha = 0.3f)),
                 colors = CardDefaults.cardColors(containerColor = CyberSurfaceElevated)
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
@@ -213,7 +226,13 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                         fontSize = 13.sp
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(onClick = { viewModel.cancelTest() }) {
+                    OutlinedButton(
+                        onClick = { viewModel.cancelTest() },
+                        border = BorderStroke(1.dp, CyberBorderGlow.copy(alpha = 0.3f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = CyberTextSecondary
+                        )
+                    ) {
                         Icon(Icons.Rounded.Close, contentDescription = null)
                         Text(stringResource(R.string.testloop_cancel))
                     }
@@ -225,7 +244,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = CyberElectricCyan,
-                    contentColor = CyberTextPrimary
+                    contentColor = CyberOnCyan
                 )
             ) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null)
@@ -245,7 +264,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                     .fillMaxWidth()
                     .heightIn(max = 320.dp)
                     .verticalScroll(rememberScrollState()),
-                border = BorderStroke(1.dp, CyberBorderGlow),
+                border = BorderStroke(1.dp, CyberBorderGlow.copy(alpha = 0.3f)),
                 colors = CardDefaults.cardColors(containerColor = CyberSurfaceElevated)
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
@@ -267,13 +286,19 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                             onClick = { viewModel.shareReport() },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = CyberElectricCyan,
-                                contentColor = CyberTextPrimary
+                                contentColor = CyberOnCyan
                             )
                         ) {
                             Icon(Icons.Rounded.Share, contentDescription = null)
                             Text(stringResource(R.string.testloop_share))
                         }
-                        OutlinedButton(onClick = { viewModel.dismissReport() }) {
+                        OutlinedButton(
+                            onClick = { viewModel.dismissReport() },
+                            border = BorderStroke(1.dp, CyberBorderGlow.copy(alpha = 0.3f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = CyberTextSecondary
+                            )
+                        ) {
                             Text(stringResource(R.string.testloop_dismiss))
                         }
                     }
@@ -302,27 +327,43 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
     state.pendingConfirmationReport?.let { pending ->
         AlertDialog(
             onDismissRequest = { /* لا يُغلق إلا بإجابة صريحة — الفعل حساس */ },
-            title = { Text(stringResource(R.string.testloop_bugreport_confirm_title)) },
+            containerColor = CyberSurfaceElevated,
+            title = {
+                Text(
+                    stringResource(R.string.testloop_bugreport_confirm_title),
+                    color = CyberTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 Text(
                     stringResource(
                         R.string.testloop_bugreport_confirm_body,
                         pending.target.label
-                    )
+                    ),
+                    color = CyberTextPrimary
                 )
             },
             confirmButton = {
-                TextButton(onClick = { viewModel.answerBugReportConfirmation(true) }) {
+                Button(
+                    onClick = { viewModel.answerBugReportConfirmation(true) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CyberElectricCyan,
+                        contentColor = CyberOnCyan
+                    )
+                ) {
                     Text(
                         stringResource(R.string.testloop_bugreport_confirm_yes),
-                        color = CyberElectricCyan,
                         fontWeight = FontWeight.Bold
                     )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { viewModel.answerBugReportConfirmation(false) }) {
-                    Text(stringResource(R.string.testloop_bugreport_confirm_no))
+                    Text(
+                        stringResource(R.string.testloop_bugreport_confirm_no),
+                        color = CyberElectricCyan
+                    )
                 }
             }
         )
