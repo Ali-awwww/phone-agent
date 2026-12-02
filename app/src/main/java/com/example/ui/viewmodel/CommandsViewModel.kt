@@ -31,6 +31,7 @@ import java.util.Calendar
 import com.example.executor.ChatIntentRouter
 import com.example.executor.ChatRouteIntent
 import com.example.executor.CommandExecutor
+import com.example.executor.LocalPlanBuilder
 import com.example.executor.ReminderReceiver
 import com.example.executor.TaskCancelResolution
 import com.example.executor.TaskCancellationResolver
@@ -47,6 +48,9 @@ import com.example.model.AppFolder
 import com.example.model.StepActionType
 import com.example.model.StepStatus
 import com.example.model.StepVerificationStatus
+import com.example.model.brightnessPercentToSystem
+import com.example.model.brightnessSystemToPercent
+import com.example.model.clampBrightnessPercent
 import com.example.model.ringerModeLabelAr
 import com.example.modes.AgentMode
 import com.example.organizer.AppOrganizer
@@ -999,7 +1003,7 @@ class CommandsViewModel(
             try {
                 if (networkConnectivityMonitor.refreshNow() == NetworkTier.OFFLINE) {
                     clearCachedRecordedAudio()
-                    val offlineAudioMsg = "أنت غير متصل بالإنترنت حالياً، لذلك تعذّر تفريغ التسجيل الصوتي عبر Gemini. استخدم أوامر مثل «افتح واتساب» أو «شغل الواي فاي» عبر الكتابة أو بعد عودة الشبكة."
+                    val offlineAudioMsg = "أنت غير متصل بالإنترنت حالياً، لذلك تعذّر تفريغ التسجيل الصوتي عبر Gemini. استخدم أوامر مثل «افتح واتساب» أو «شغل الواي فاي» أو «اضبط السطوع» أو «امسح كاش تطبيق» عبر الكتابة أو بعد عودة الشبكة."
                     chatHistoryRepository.addAgentMessage(offlineAudioMsg, ChatMessageType.TEXT)
                     if (fromMiniChat) {
                         floatingControlManager.showMiniChatReply(offlineAudioMsg)
@@ -1198,6 +1202,71 @@ class CommandsViewModel(
         }
     }
 
+    /**
+     * عرض خطة (من Gemini أو محلية) في المحادثة وتفعيلها — المسار المشترك
+     * (v1.0.18): فحص السياسة، ثم تأريض أسماء التطبيقات ضد المثبتات فعلاً،
+     * ثم ملخص الخطة في فقاعة خطة وحالة PlanActive بانتظار تأكيد المستخدم
+     * للتنفيذ. `planSourceAr` يظهر في سجل الرفض فقط («Gemini» / «محلية»).
+     */
+    private suspend fun presentPlan(
+        rawPlan: AgentPlan,
+        installed: List<InstalledAppInfo>,
+        command: String,
+        planSourceAr: String
+    ): Boolean {
+        val planPolicy = agentPolicy.validatePlan(rawPlan)
+        if (!planPolicy.allowed) {
+            val logDetails = if (privacyPreferences.isPrivacyModeEnabled()) {
+                "السبب: ${planPolicy.reasonAr}"
+            } else {
+                "${com.example.security.SensitiveDataScrubber.scrub(command)} | السبب: ${planPolicy.reasonAr}"
+            }
+            actionLogRepository.logAction(
+                title = "رفض خطة $planSourceAr وفق سياسة الوكيل",
+                details = logDetails,
+                status = ActionStatus.CANCELLED,
+                actionType = "POLICY_REJECTED_PLAN"
+            )
+            recordConversationTurn(command, planPolicy.reasonAr)
+            chatHistoryRepository.addAgentMessage(planPolicy.reasonAr, ChatMessageType.TEXT)
+            _state.update {
+                it.copy(
+                    isBusyWorking = false,
+                    statusNoticeAr = "",
+                    liveDoingNowAr = "",
+                    liveNextStepAr = "",
+                    liveWaitingForUserAr = "",
+                    lastSpokenReply = planPolicy.reasonAr,
+                    uiState = CommandsUiState.Idle
+                )
+            }
+            speakIfEnabled(planPolicy.reasonAr)
+            return false
+        }
+
+        val groundedPlan = screenVerifier.groundPlanAgainstReality(rawPlan, installed)
+        val planSummary = buildPlanChatSummary(groundedPlan)
+        recordConversationTurn(command, planSummary)
+        chatHistoryRepository.addAgentMessage(
+            planSummary,
+            ChatMessageType.PLAN
+        )
+
+        _state.update {
+            it.copy(
+                isBusyWorking = false,
+                statusNoticeAr = "",
+                liveDoingNowAr = "",
+                liveNextStepAr = "",
+                liveWaitingForUserAr = "",
+                lastSpokenReply = groundedPlan.spokenReplyAr,
+                uiState = CommandsUiState.PlanActive(groundedPlan)
+            )
+        }
+        speakIfEnabled(groundedPlan.spokenReplyAr)
+        return true
+    }
+
     internal suspend fun executeCommandInternal(
         command: String,
         addUserBubble: Boolean = true,
@@ -1254,13 +1323,31 @@ class CommandsViewModel(
                 return false
             }
 
+            // v1.0.18 — المخطط المحلي دون إنترنت: قبل أي تصنيف أو Gemini، إن كان
+            // الجهاز دون شبكة وكان الأمر قابلاً للتخطيط محلياً (سطوع، معلومات
+            // تطبيق/مسح كاش، لوحة إعدادات محددة)، تُبنى خطة محلية كاملة وتُعرض
+            // (عرض + تنفيذ + تحقق) بدل حفظ الأمر في طابور انتظار الشبكة.
+            // ما لا يبنيه المخطط يسلك مساره المعتاد (أمر محلي مباشر، أو طابور).
+            if (networkConnectivityMonitor.refreshNow() == NetworkTier.OFFLINE) {
+                val localPlan = LocalPlanBuilder.buildLocalPlan(command)
+                if (localPlan != null) {
+                    actionLogRepository.logAction(
+                        title = "بناء خطة محلية دون إنترنت",
+                        details = "الأمر «${com.example.security.SensitiveDataScrubber.scrub(command)}» — خطة محلية من ${localPlan.steps.size} خطوات دون Gemini.",
+                        status = ActionStatus.SUCCESS,
+                        actionType = "LOCAL_PLAN_BUILT"
+                    )
+                    return presentPlan(localPlan, installed, command, planSourceAr = "محلية")
+                }
+            }
+
             when (val route = ChatIntentRouter.classifyIntent(command, appLabels)) {
                 is ChatRouteIntent.ExecuteCommandPlan -> {
                     val currentTier = networkConnectivityMonitor.refreshNow()
                     if (currentTier == NetworkTier.OFFLINE && allowQueueWhenOffline) {
                         enqueueOfflineCommand(
                             commandText = command,
-                            reasonAr = "الأوامر المحلية مثل فتح التطبيقات والمنبه والتذكير والواي فاي والاتصال ووضع الرنين تعمل فوراً بدون شبكة."
+                            reasonAr = "الأوامر المحلية مثل فتح التطبيقات والمنبه والتذكير والواي فاي والاتصال ووضع الرنين والسطوع ومعلومات التطبيق تعمل فوراً بدون شبكة."
                         )
                         _state.update {
                             it.copy(
@@ -1328,57 +1415,7 @@ class CommandsViewModel(
                     recordModelRouteUsage(planMeta, command)
                     val rawPlan = planMeta.value
 
-                    val planPolicy = agentPolicy.validatePlan(rawPlan)
-                    if (!planPolicy.allowed) {
-                        val logDetails = if (privacyPreferences.isPrivacyModeEnabled()) {
-                            "السبب: ${planPolicy.reasonAr}"
-                        } else {
-                            "${com.example.security.SensitiveDataScrubber.scrub(command)} | السبب: ${planPolicy.reasonAr}"
-                        }
-                        actionLogRepository.logAction(
-                            title = "رفض خطة Gemini وفق سياسة الوكيل",
-                            details = logDetails,
-                            status = ActionStatus.CANCELLED,
-                            actionType = "POLICY_REJECTED_PLAN"
-                        )
-                        recordConversationTurn(command, planPolicy.reasonAr)
-                        chatHistoryRepository.addAgentMessage(planPolicy.reasonAr, ChatMessageType.TEXT)
-                        _state.update {
-                            it.copy(
-                                isBusyWorking = false,
-                                statusNoticeAr = "",
-                                liveDoingNowAr = "",
-                                liveNextStepAr = "",
-                                liveWaitingForUserAr = "",
-                                lastSpokenReply = planPolicy.reasonAr,
-                                uiState = CommandsUiState.Idle
-                            )
-                        }
-                        speakIfEnabled(planPolicy.reasonAr)
-                        return false
-                    }
-
-                    val groundedPlan = screenVerifier.groundPlanAgainstReality(rawPlan, installed)
-                    val planSummary = buildPlanChatSummary(groundedPlan)
-                    recordConversationTurn(command, planSummary)
-                    chatHistoryRepository.addAgentMessage(
-                        planSummary,
-                        ChatMessageType.PLAN
-                    )
-
-                    _state.update {
-                        it.copy(
-                            isBusyWorking = false,
-                            statusNoticeAr = "",
-                            liveDoingNowAr = "",
-                            liveNextStepAr = "",
-                            liveWaitingForUserAr = "",
-                            lastSpokenReply = groundedPlan.spokenReplyAr,
-                            uiState = CommandsUiState.PlanActive(groundedPlan)
-                        )
-                    }
-                    speakIfEnabled(groundedPlan.spokenReplyAr)
-                    true
+                    return presentPlan(rawPlan, installed, command, planSourceAr = "Gemini")
                 }
 
                 else -> {
@@ -1453,6 +1490,8 @@ class CommandsViewModel(
             is ChatRouteIntent.LocalDialPhone -> handleLocalDialPhone(route, cmdText)
             is ChatRouteIntent.LocalToggleWifi -> handleLocalToggleWifi(route, cmdText)
             is ChatRouteIntent.LocalSetRingerMode -> handleLocalSetRingerMode(route, cmdText)
+            is ChatRouteIntent.LocalSetBrightness -> handleLocalSetBrightness(route, cmdText)
+            is ChatRouteIntent.LocalOpenAppInfo -> handleLocalOpenAppInfo(route, installedApps, cmdText)
             is ChatRouteIntent.ActivateAgentMode -> handleActivateAgentMode(route, installedApps)
             is ChatRouteIntent.ConversationalChat -> handleConversationalChat(
                 userMessage = route.message,
@@ -1818,6 +1857,135 @@ class CommandsViewModel(
         chatHistoryRepository.addAgentMessage(
             reply,
             if (applied == route.mode) ChatMessageType.TEXT else ChatMessageType.ERROR
+        )
+        _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
+        speakIfEnabled(reply)
+    }
+
+    /**
+     * ضبط السطوع محلياً (v1.0.18): نفس نمط handleLocalSetRingerMode —
+     * تنفيذ مباشر بلا Gemini وبلا شبكة، مع قراءة إرجاع من النظام للتأكد.
+     * بلا إذن «تعديل إعدادات النظام» يُفتح شاشة منحه للمستخدم بدل الفشل
+     * الصامت. للنسبة المطلقة تُقرأ القيمة المطبقة وتُقارن؛ وللرفع/الخفض
+     * النسبي تُحسب النسبة المتوقعة من القيمة السابقة وتُقارن بها.
+     */
+    private suspend fun handleLocalSetBrightness(
+        route: ChatRouteIntent.LocalSetBrightness,
+        rawCommand: String
+    ) {
+        val resolver = appContext.contentResolver
+        if (!Settings.System.canWrite(appContext)) {
+            val grantIntent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
+                data = Uri.fromParts("package", appContext.packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val opened = runCatching { appContext.startActivity(grantIntent) }.isSuccess
+            val reply = if (opened) {
+                "لضبط السطوع مباشرة أحتاج إذن «تعديل إعدادات النظام». فتحت لك شاشة منحه — فعّله لوكيل الهاتف ثم أعد الأمر."
+            } else {
+                "لضبط السطوع مباشرة أحتاج إذن «تعديل إعدادات النظام» — افتح الإعدادات ← التطبيقات ← وصول خاص ← تعديل إعدادات النظام، وفعّله لوكيل الهاتف ثم أعد الأمر."
+            }
+            actionLogRepository.logAction(
+                title = "ضبط السطوع محلياً — الإذن غير ممنوح",
+                details = reply,
+                status = ActionStatus.FAILED,
+                actionType = "LOCAL_SET_BRIGHTNESS_NO_PERMISSION"
+            )
+            recordConversationTurn(rawCommand, reply)
+            chatHistoryRepository.addAgentMessage(reply, ChatMessageType.ERROR)
+            _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
+            speakIfEnabled(reply)
+            return
+        }
+        val currentSystem = runCatching {
+            Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+        }.getOrDefault(128)
+        val requestedPercent = route.targetPercent
+            ?: (brightnessSystemToPercent(currentSystem) + (route.deltaPercent ?: 0))
+        val targetPercent = clampBrightnessPercent(requestedPercent)
+        val targetSystem = brightnessPercentToSystem(targetPercent)
+        val appliedSystem = runCatching {
+            Settings.System.putInt(
+                resolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, targetSystem)
+            Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+        }.getOrNull() ?: -1
+        val appliedPercent = if (appliedSystem >= 0) brightnessSystemToPercent(appliedSystem) else -1
+        val clampedNote = if (targetPercent != requestedPercent) {
+            " (طُبّق الحد الأدنى 5% حتى تبقى الشاشة مقروءة)"
+        } else {
+            ""
+        }
+        val reply = when {
+            appliedPercent >= 0 && kotlin.math.abs(appliedPercent - targetPercent) <= 3 ->
+                "تم ضبط سطوع الشاشة على $targetPercent% محلياً دون الحاجة إلى الشبكة.$clampedNote"
+            appliedPercent >= 0 ->
+                "حاولت ضبط السطوع على $targetPercent% لكن الجهاز أعاد $appliedPercent% — قد يمنع وضع السطوع التلقائي التغيير."
+            else -> "تعذّر تغيير السطوع على هذا الجهاز."
+        }
+        actionLogRepository.logAction(
+            title = "ضبط السطوع محلياً",
+            details = reply,
+            status = if (appliedPercent >= 0 && kotlin.math.abs(appliedPercent - targetPercent) <= 3) ActionStatus.SUCCESS else ActionStatus.FAILED,
+            actionType = "LOCAL_SET_BRIGHTNESS"
+        )
+        recordConversationTurn(rawCommand, reply)
+        chatHistoryRepository.addAgentMessage(
+            reply,
+            if (appliedPercent >= 0 && kotlin.math.abs(appliedPercent - targetPercent) <= 3) ChatMessageType.TEXT else ChatMessageType.ERROR
+        )
+        _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
+        speakIfEnabled(reply)
+    }
+
+    /**
+     * فتح صفحة معلومات تطبيق محلياً (v1.0.18): نفس نمط handleLocalOpenApp —
+     * مطابقة الاسم مع المثبتات أولاً، ثم فتح صفحة النظام. المسح نفسه يدوي:
+     * المستخدم ينقر «التخزين» ثم «مسح ذاكرة التخزين المؤقت» في الصفحة.
+     */
+    private suspend fun handleLocalOpenAppInfo(
+        route: ChatRouteIntent.LocalOpenAppInfo,
+        installedApps: List<InstalledAppInfo>,
+        rawCommand: String
+    ) {
+        val targetApp = screenVerifier.matchRealInstalledApp(route.appQuery, installedApps)
+        if (targetApp == null) {
+            val reply = "لم أجد أي تطبيق مثبّت يطابق «${route.appQuery}» على جهازك. تأكّد من الاسم أو قل «اعرض تطبيقاتي»."
+            actionLogRepository.logAction(
+                title = "تعذر العثور على تطبيق: ${route.appQuery}",
+                details = reply,
+                status = ActionStatus.FAILED,
+                actionType = "LOCAL_OPEN_APP_INFO_NOT_FOUND"
+            )
+            recordConversationTurn(rawCommand, reply)
+            chatHistoryRepository.addAgentMessage(reply, ChatMessageType.ERROR)
+            _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
+            speakIfEnabled(reply)
+            return
+        }
+        val infoIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", targetApp.packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val opened = runCatching { appContext.startActivity(infoIntent) }.isSuccess
+        val reply = if (opened) {
+            "فتحت لك صفحة معلومات «${targetApp.label}» محلياً دون الحاجة إلى الشبكة — انقر «التخزين» ثم «مسح ذاكرة التخزين المؤقت» لمسح الكاش."
+        } else {
+            "تعذّر فتح صفحة معلومات «${targetApp.label}» على هذا الجهاز."
+        }
+        actionLogRepository.logAction(
+            title = "فتح صفحة معلومات تطبيق محلياً: ${targetApp.label}",
+            details = reply,
+            status = if (opened) ActionStatus.SUCCESS else ActionStatus.FAILED,
+            actionType = "LOCAL_OPEN_APP_INFO"
+        )
+        recordConversationTurn(rawCommand, reply)
+        chatHistoryRepository.addAgentMessage(
+            reply,
+            if (opened) ChatMessageType.TEXT else ChatMessageType.ERROR
         )
         _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
         speakIfEnabled(reply)
