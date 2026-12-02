@@ -2,6 +2,9 @@ package com.example.executor
 
 import com.example.data.local.AgentTaskType
 import com.example.model.AppFolder
+import com.example.model.extractAppInfoTarget
+import com.example.model.parseBrightnessDelta
+import com.example.model.parseBrightnessPercent
 import com.example.model.parseRingerMode
 import com.example.modes.AgentMode
 import org.json.JSONObject
@@ -66,6 +69,26 @@ sealed interface ChatRouteIntent {
      */
     data class LocalSetRingerMode(
         val mode: Int,
+        val rawCommand: String
+    ) : ChatRouteIntent
+
+    /**
+     * ضبط سطوع الشاشة محلياً (v1.0.18): نسبة مطلقة (targetPercent) أو رفع/خفض
+     * نسبي (deltaPercent ±20) — أحدهما فقط غير null. يحتاج إذن «تعديل
+     * إعدادات النظام» (WRITE_SETTINGS) عند التنفيذ.
+     */
+    data class LocalSetBrightness(
+        val targetPercent: Int?,
+        val deltaPercent: Int?,
+        val rawCommand: String
+    ) : ChatRouteIntent
+
+    /**
+     * فتح صفحة معلومات تطبيق محلياً (v1.0.18) — الطريق إلى مسح الكاش:
+     * «امسح كاش واتساب» / «افتح معلومات تطبيق واتساب».
+     */
+    data class LocalOpenAppInfo(
+        val appQuery: String,
         val rawCommand: String
     ) : ChatRouteIntent
 
@@ -164,6 +187,12 @@ object ChatIntentRouter {
             return ChatRouteIntent.ShowActionHistory
         }
 
+        // 1.75 معلومات تطبيق / مسح كاش لتطبيق محدد — قبل إدارة الملفات (1.8):
+        // «امسح ذاكرة التخزين المؤقت لتطبيق X» تطابق عبارة إدارة الملفات
+        // العامة، لكن التطبيق المحدد فيها يجعلها طلب معلومات تطبيق لا فحص
+        // ملفات. بلا تطبيق محدد يعيد الكاشف null فتسلك إدارة الملفات مسارها.
+        detectLocalOpenAppInfoIntent(raw, norm)?.let { return it }
+
         // 1.8 إدارة الملفات ومسح المجلدات الفارغة
         if (isFileManagementRequest(norm)) {
             return ChatRouteIntent.FileManagement(raw)
@@ -184,7 +213,10 @@ object ChatIntentRouter {
         detectCancelTaskRequest(norm)?.let { return it }
         detectTaskIntentOrPrompt(raw, norm)?.let { return it }
 
-        // 4.5 أوامر محلية فورية بلا نموذج أو شبكة (الواي فاي، الاتصال، فتح تطبيق، وضع الرنين)
+        // 4.5 أوامر محلية فورية بلا نموذج أو شبكة (الواي فاي، الاتصال، فتح تطبيق، وضع الرنين،
+        // السطوع) — كاشف معلومات التطبيق في 1.75 (قبل إدارة الملفات) لا هنا:
+        // «امسح ذاكرة التخزين المؤقت لتطبيق X» تطابق عبارة إدارة الملفات العامة.
+        detectLocalSetBrightnessIntent(raw, norm)?.let { return it }
         detectLocalToggleWifiIntent(raw, norm)?.let { return it }
         detectLocalSetRingerModeIntent(raw, norm)?.let { return it }
         detectLocalDialPhoneIntent(raw, norm)?.let { return it }
@@ -226,6 +258,8 @@ object ChatIntentRouter {
             is ChatRouteIntent.LocalDialPhone,
             is ChatRouteIntent.LocalToggleWifi,
             is ChatRouteIntent.LocalSetRingerMode,
+            is ChatRouteIntent.LocalSetBrightness,
+            is ChatRouteIntent.LocalOpenAppInfo,
             is ChatRouteIntent.ActivateAgentMode -> ModelRouteTier.FLASH
         }
     }
@@ -573,15 +607,23 @@ object ChatIntentRouter {
             return true
         }
 
+        // v1.0.18-fix: سؤال معلوماتي («ما هو السطوع؟») ليس أمر تحكم بالجهاز —
+        // كلمات التحكم (السطوع/الصوت/بلوتوث...) كانت تطابق السؤال قبل فحص
+        // السؤال أدناه، فيُوجَّه لخطة تنفيذ بدل المحادثة. يُفحص السؤال هنا
+        // أولاً وتُستثنى منه كلمات التحكم فقط؛ أفعال التنفيذ أعلاه لا تطابق
+        // صيغ الأسئلة أصلاً. ملاحظة: الحد `(?:\s|$)` بدل `\b` عمداً — فـ
+        // `\b` في Kotlin/Java حدود ASCII فقط ولا يطابق بعد كلمة عربية
+        // (لهذا كان فحص السؤال الأصلي يعيد false دائماً للعربية).
+        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة|الفرق)|كيف\\s+يعمل|حدثني\\s+عن|اخبرني\\s+عن|اشرح|معلومات\\s+عن|what\\s+is)(?:\\s|$)")
+            .containsMatchIn(norm)
+
         val deviceControlKeywords = listOf(
             Regex("(?:واي\\s*فاي|بلوتوث|السطوع|سطوع\\s*الشاشة|مستوي\\s*الصوت|صوت\\s*(?:الجهاز|الهاتف)|وضع\\s*الطيران|الكشاف|اعدادات\\s*(?:الجهاز|الهاتف|النظام)|\\bwifi\\b|\\bbluetooth\\b|\\bbrightness\\b|\\bvolume\\b|\\bflashlight\\b)")
         )
-        if (deviceControlKeywords.any { it.containsMatchIn(norm) }) {
+        if (!isInformationalQuestion && deviceControlKeywords.any { it.containsMatchIn(norm) }) {
             return true
         }
 
-        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة|الفرق)|كيف\\s+يعمل|حدثني\\s+عن|اخبرني\\s+عن|اشرح|معلومات\\s+عن|what\\s+is)\\b")
-            .containsMatchIn(norm)
         if (!isInformationalQuestion) {
             if (com.example.organizer.AppNameMatcher.mentionsKnownApp(norm, knownAppNames)) {
                 return true
@@ -610,6 +652,56 @@ object ChatIntentRouter {
             else -> null
         }
         return ChatRouteIntent.LocalToggleWifi(enableHint = enableHint, rawCommand = raw)
+    }
+
+    /**
+     * كشف أمر السطوع محلياً (v1.0.18): «سطوع 70%»، «اضبط السطوع على 80
+     * بالمئة»، «ارفع/خفف السطوع».
+     * الصيغ المركبة («... ثم افتح ...») والأسئلة المعلوماتية («ما هو
+     * السطوع؟») تُترك لمسار Gemini/المحادثة. «ارفع مستوى الصوت» لا يطابق
+     * هنا عمداً (parseBrightnessDelta يشترط كلمة «سطوع»).
+     */
+    private fun detectLocalSetBrightnessIntent(raw: String, norm: String): ChatRouteIntent.LocalSetBrightness? {
+        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)\\b")
+            .containsMatchIn(norm)
+        if (isInformationalQuestion) return null
+
+        val compoundMarkers = listOf("وابحث", "وارسل", "واضغط", " ثم ", " وبعد", " وافتح")
+        if (compoundMarkers.any { norm.contains(it) }) return null
+
+        val percent = parseBrightnessPercent(norm)
+        if (percent != null) {
+            return ChatRouteIntent.LocalSetBrightness(
+                targetPercent = percent,
+                deltaPercent = null,
+                rawCommand = raw
+            )
+        }
+        val delta = parseBrightnessDelta(norm) ?: return null
+        return ChatRouteIntent.LocalSetBrightness(
+            targetPercent = null,
+            deltaPercent = delta,
+            rawCommand = raw
+        )
+    }
+
+    /**
+     * كشف طلب معلومات تطبيق / مسح كاش محلياً (v1.0.18): «امسح كاش واتساب»،
+     * «امسح ذاكرة التخزين المؤقت لتطبيق فيسبوك»، «افتح معلومات تطبيق X».
+     * بلا تطبيق محدد («امسح الكاش» وحدها) يعيد null فتتولاها إدارة الملفات
+     * أو المحادثة؛ والأسئلة المعلوماتية («ما هي ذاكرة التخزين المؤقت؟»)
+     * والمركبة تُترك لمسارها المعتاد.
+     */
+    private fun detectLocalOpenAppInfoIntent(raw: String, norm: String): ChatRouteIntent.LocalOpenAppInfo? {
+        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)\\b")
+            .containsMatchIn(norm)
+        if (isInformationalQuestion) return null
+
+        val compoundMarkers = listOf("وابحث", "وارسل", "واضغط", " ثم ", " وبعد", " وافتح")
+        if (compoundMarkers.any { norm.contains(it) }) return null
+
+        val target = extractAppInfoTarget(norm) ?: return null
+        return ChatRouteIntent.LocalOpenAppInfo(appQuery = target, rawCommand = raw)
     }
 
     /**

@@ -17,6 +17,11 @@ import com.example.model.AgentPlanStep
 import com.example.model.ScreenVerificationResult
 import com.example.model.StepActionType
 import com.example.model.StepVerificationStatus
+import com.example.model.brightnessPercentToSystem
+import com.example.model.brightnessSystemToPercent
+import com.example.model.clampBrightnessPercent
+import com.example.model.parseBrightnessDelta
+import com.example.model.parseBrightnessPercent
 import com.example.model.parseRingerMode
 import com.example.model.ringerModeLabelAr
 import com.example.organizer.AppOrganizer
@@ -143,6 +148,8 @@ class CommandExecutor(
             StepActionType.SEND_MESSAGE -> executeSendMessage(step, installedApps)
             StepActionType.CHANGE_SETTING -> executeChangeSetting(step)
             StepActionType.SET_RINGER_MODE -> executeSetRingerMode(step)
+            StepActionType.SET_BRIGHTNESS -> executeSetBrightness(step)
+            StepActionType.OPEN_APP_INFO -> executeOpenAppInfo(step, installedApps)
             StepActionType.TAP_ELEMENT -> executeAccessibilityTap(step)
             StepActionType.INPUT_TEXT -> executeAccessibilityInput(step)
             StepActionType.SCROLL_SCREEN -> executeAccessibilityScroll()
@@ -468,8 +475,90 @@ class CommandExecutor(
         }
     }
 
-    private fun executeChangeSetting(step: AgentPlanStep): Pair<Boolean, String> {
-        val hint = (step.targetQueryOrText + " " + step.descriptionAr).lowercase()
+    /**
+     * ضبط سطوع الشاشة مباشرة عبر Settings.System (v1.0.18) — تنفيذ كامل
+     * قابل للتحقق: يُضبط الوضع اليدوي أولاً (فالسطوع التلقائي يتجاهل قيمة
+     * السطوع)، ثم تُكتب القيمة وتُقرأ للتأكد. يحتاج إذن «تعديل إعدادات
+     * النظام» (WRITE_SETTINGS — يُمنح يدوياً من شاشة الإعدادات)؛ بدونه
+     * فشل صريح مع الإرشاد بدل ادعاء النجاح. الحد الأدنى 5% حتى لا تُظلم
+     * الشاشة تماماً (انظر clampBrightnessPercent).
+     */
+    private fun executeSetBrightness(step: AgentPlanStep): Pair<Boolean, String> {
+        val text = step.targetQueryOrText + " " + step.descriptionAr + " " + step.titleAr
+        val absolute = parseBrightnessPercent(text)
+        val delta = if (absolute == null) parseBrightnessDelta(text) else null
+        if (absolute == null && delta == null) {
+            return false to "لم أفهم مستوى السطوع المطلوب (مثال: سطوع 70%)."
+        }
+        if (!Settings.System.canWrite(context)) {
+            return false to "لضبط السطوع مباشرة أحتاج إذن «تعديل إعدادات النظام» — افتح الإعدادات ← التطبيقات ← وصول خاص ← تعديل إعدادات النظام، وفعّله لوكيل الهاتف ثم أعد المحاولة."
+        }
+        val resolver = context.contentResolver
+        val currentSystem = runCatching {
+            Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+        }.getOrDefault(128)
+        val requestedPercent = absolute ?: (brightnessSystemToPercent(currentSystem) + (delta ?: 0))
+        val targetPercent = clampBrightnessPercent(requestedPercent)
+        val targetSystem = brightnessPercentToSystem(targetPercent)
+        val clampedNote = if (targetPercent != requestedPercent) {
+            " (طُبّق الحد الأدنى 5% حتى تبقى الشاشة مقروءة)"
+        } else {
+            ""
+        }
+        return try {
+            val modeOk = Settings.System.putInt(
+                resolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            val valueOk = Settings.System.putInt(
+                resolver,
+                Settings.System.SCREEN_BRIGHTNESS,
+                targetSystem
+            )
+            if (!modeOk || !valueOk) {
+                return false to "تعذّر كتابة قيمة السطوع في إعدادات النظام."
+            }
+            val applied = runCatching {
+                Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+            }.getOrNull() ?: -1
+            if (applied >= 0 && kotlin.math.abs(applied - targetSystem) <= 3) {
+                true to "تم ضبط سطوع الشاشة على $targetPercent%.$clampedNote"
+            } else {
+                false to "حاولت ضبط السطوع على $targetPercent% لكن الجهاز أعاد ${if (applied >= 0) "${brightnessSystemToPercent(applied)}%" else "قيمة غير مقروءة"} — قد يمنع وضع السطوع التلقائي التغيير."
+            }
+        } catch (e: SecurityException) {
+            false to "تعذّر تغيير السطوع: إذن «تعديل إعدادات النظام» غير ممنوح."
+        } catch (e: Exception) {
+            false to "تعذّر تغيير السطوع: ${e.localizedMessage}"
+        }
+    }
+
+    /**
+     * فتح صفحة معلومات تطبيق في إعدادات النظام (v1.0.18) — الطريق الصادق
+     * الوحيد لطلب «امسح كاش X»: لا واجهة عامة لمسح كاش تطبيق آخر، فيفتح
+     * الوكيل الصفحة وينقر المستخدم «التخزين» ثم «مسح ذاكرة التخزين
+     * المؤقت» بنفسه. التحقق الحقيقي في ScreenVerifier (قراءة الصفحة).
+     */
+    private fun executeOpenAppInfo(
+        step: AgentPlanStep,
+        installedApps: List<InstalledAppInfo>
+    ): Pair<Boolean, String> {
+        val targetApp = findMatchingAppPackage(step.targetAppName, installedApps)
+            ?: return false to "لم أجد التطبيق «${step.targetAppName}» مثبتاً على الجهاز."
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", targetApp.packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(intent)
+            true to "فُتحت صفحة معلومات «${targetApp.label}» في الإعدادات — انقر «التخزين» ثم «مسح ذاكرة التخزين المؤقت» لمسح الكاش."
+        } catch (e: Exception) {
+            false to "تعذّر فتح صفحة معلومات «${targetApp.label}»: ${e.localizedMessage}"
+        }
+    }
+
+    private fun executeChangeSetting(step: AgentPlanStep): Pair<Boolean, String> {        val hint = (step.targetQueryOrText + " " + step.descriptionAr).lowercase()
         val action = when {
             hint.contains("واي فاي") || hint.contains("wifi") || hint.contains("إنترنت") ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
