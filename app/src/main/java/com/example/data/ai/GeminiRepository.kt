@@ -643,7 +643,7 @@ class GeminiRepository internal constructor(
             val prompt = if (weak) {
                 buildString {
                     appendLine("موجّه سريع (اتصال ضعيف E/2G):")
-                    appendLine("الأدوات: open_app, send_message, set_alarm, open_settings, read_screen, file_management.")
+                    appendLine("الأدوات: open_app, send_message, set_alarm, open_settings, set_ringer_mode, set_brightness, open_app_info, read_screen, file_management.")
                     appendLine("الطلب: $scrubbedCmd")
                     appendLine("تطبيقات: ${scrubbedApps.take(15).joinToString("، ")}")
                     appendLine("الشاشة: ${effectiveScreenSummary.take(350)}")
@@ -799,7 +799,10 @@ class GeminiRepository internal constructor(
             val isUiLaunchStep = step.actionType in listOf(
                 StepActionType.SET_ALARM,
                 StepActionType.SEND_MESSAGE,
-                StepActionType.CHANGE_SETTING
+                StepActionType.CHANGE_SETTING,
+                // v1.0.18: فتح صفحة معلومات تطبيق مجرد فتح واجهة أيضاً — لا يعني
+                // مسح الكاش؛ لا يُحسب نجاحاً إلا بظهور الصفحة فعلاً.
+                StepActionType.OPEN_APP_INFO
             )
         val weak = isWeakNetwork()
         val isPrivacyOn = privacyPreferences?.isPrivacyModeEnabled() == true
