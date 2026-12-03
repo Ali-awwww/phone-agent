@@ -121,7 +121,14 @@ data class ScreenSnapshot(
     val clickableLabels: List<String> = emptyList(),
     val editableHints: List<String> = emptyList(),
     val hasSensitiveSecurityField: Boolean = false,
-    val capturedAt: Long = System.currentTimeMillis()
+    val capturedAt: Long = System.currentTimeMillis(),
+    // v1.0.26 (F1): a purchase word («شراء»/«اشتر»/«ادفع»/«اشترك») appears
+    // somewhere on the screen. Unlike hasSensitiveSecurityField this does
+    // NOT block the screen read or every tap by itself — the action paths
+    // in PhoneAgentAccessibilityService block only the action whose own
+    // target label contains a purchase word. Kept last (defaulted) so
+    // existing positional constructions keep compiling.
+    val hasPurchaseWord: Boolean = false
 ) {
     fun toCompactPromptText(): String {
         val pkg = packageName.ifBlank { "غير معروف" }
