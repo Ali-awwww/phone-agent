@@ -5,7 +5,7 @@ on:
       tag:
         description: "Release tag (e.g. v1.0.11)"
         required: true
-        default: "v1.0.24"
+        default: "v1.0.25"
 permissions:
   contents: write
 jobs:
@@ -73,9 +73,16 @@ jobs:
           "$APKSIGNER" verify --print-certs --verbose app/build/outputs/apk/release/app-release.apk
           sha256sum app/build/outputs/apk/release/app-release.apk
       - name: Verify release notes
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
+          # v1.0.25 (N1): the version is derived from the dispatched tag —
+          # never hardcode it here, or the next release fails this step
+          # (same bug class as Vibe's 1.0.11 hardcode). workflow_dispatch
+          # runs on main, so GITHUB_REF_NAME would be "main" — use inputs.tag.
           test -s RELEASE_NOTES.md
-          grep -q "1.0.24" RELEASE_NOTES.md
+          VERSION="${TAG#v}"
+          grep -q "$VERSION" RELEASE_NOTES.md
       - name: Create GitHub Release with the signed APK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
