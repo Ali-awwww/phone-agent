@@ -3,6 +3,7 @@ package com.example.testloop
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import com.example.executor.clickFirstMatch
 import com.example.service.PhoneAgentAccessibilityService
 import kotlinx.coroutines.delay
 
@@ -251,27 +252,6 @@ class BugReportDriver(
             if (service.findAndClickByText(label)) return true
         }
         service.navigateBack()
-        return false
-    }
-
-    /**
-     * ينقر أول مرشح يطابق عنصراً ظاهراً، مع التمرير للأسفل عند الحاجة
-     * (عنصر «أخذ تقرير أخطاء» قد يكون أسفل شاشة خيارات المطوّر).
-     */
-    private suspend fun clickFirstMatch(
-        service: PhoneAgentAccessibilityService,
-        candidates: List<String>,
-        maxScrolls: Int = TestLoopConfig.SETTINGS_MAX_SCROLLS
-    ): Boolean {
-        repeat(maxScrolls + 1) { attempt ->
-            for (label in candidates) {
-                if (service.findAndClickByText(label)) return true
-            }
-            if (attempt < maxScrolls) {
-                if (!service.scrollForward()) return false
-                delay(700L)
-            }
-        }
         return false
     }
 }
