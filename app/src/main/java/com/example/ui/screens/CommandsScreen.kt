@@ -496,7 +496,7 @@ fun CommandsScreen(
                     networkTier = state.networkTier,
                     queuedCommandsCount = state.queuedCommandsCount
                 )
-                
+
                 val activeError = state.activeError
                 if (activeError != null) {
                     CompactErrorCard(
@@ -2337,80 +2337,80 @@ private fun NightRunLogRow(
                 imageVector = Icons.Rounded.Schedule,
                 contentDescription = "سجل الوكيل الليلي",
                 tint = CyberElectricCyan,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = "الوكيل الليلي — آخر تشغيل",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = CyberTextPrimary
-                                )
-                                Text(
-                                    text = when {
-                                        !nightEnabled -> "متوقف — فعّل «الوكيل الليلي» من المفتاح أعلاه " +
-                                            "ليعمل فحص 03:00 وتجهيز ملخص اليوم وفحص التحديث ليلاً."
-                                        !ranTonight -> "لم يعمل الليلة بعد — سيعمل عند 03:00 إن كان " +
-                                            "الهاتف يعمل. إن لم يعمل، تحقق من التشغيل التلقائي " +
-                                            "وإعفاء البطارية."
-                                        else -> {
-                                            val time = SimpleDateFormat("dd/MM HH:mm", Locale("ar"))
-                                                .format(Date(log.lastRunAtMillis))
-                                            "آخر تشغيل $time — أُعيدت جدولة ${log.rescheduledCount} · " +
-                                                "فائت ${log.missedCount} · تم تخطيه ${log.skippedCount}"
-                                        }
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = CyberTextSecondary
-                                )
-                                if (ranTonight && log.hasSummary) {
-                                    val preparedTime = SimpleDateFormat("HH:mm", Locale("ar"))
-                                        .format(Date(log.summaryPreparedAtMillis))
-                                    Text(
-                                        text = "ملخص اليوم مُجهز $preparedTime — ${log.summaryTaskCount} مهام · " +
-                                            "${log.summaryReminderCount} تذكيرات · ${log.summaryMessageCount} رسائل",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = CyberTextSecondary
-                                    )
-                                }
-                                if (ranTonight) {
-                                    Text(
-                                        text = when {
-                                            !log.updateChecked && log.updateCheckFailed -> "التحديث: تعذّر فحصه الليلة — سيُعاد الفحص غداً."
-                                            !log.updateChecked -> "التحديث: لم يُفحص الليلة (بلا شبكة)."
-                                            log.updateAvailable -> "التحديث: يوجد تحديث " +
-                                                "${log.updateLatestVersion ?: ""} — ستظهر بطاقته في المحادثة."
-                                            else -> "التحديث: لا يوجد تحديث جديد."
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = CyberTextSecondary
-                                    )
-                                }
-                                if (ranTonight && log.duplicateCodeCount > 0) {
-                                    Text(
-                                        text = "تنبيه: ${log.duplicateCodeCount} مهمة أُسقطت لرمز طلب مكرر — " +
-                                            "مهام مختلفة تشترك في رمز المنبه نفسه، بالوقت نفسه أو بأوقات مختلفة.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = StatusPending
-                                    )
-                                }
-                                if (ranTonight && !log.exactAlarmAvailable) {
-                                    Text(
-                                        text = "تنبيه: إذن المنبه الدقيق غير ممنوح — تُجدول التذكيرات بلا دقة.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = StatusPending
-                                    )
-                                }
-                                if (log.hasError) {
-                                    Text(
-                                        text = "خطأ في آخر تشغيل: ${log.errorMessage}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = StatusPending
-                                    )
-                                }
-                            }
+                modifier = Modifier.size(16.dp)
+            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "الوكيل الليلي — آخر تشغيل",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = CyberTextPrimary
+                )
+                Text(
+                    text = when {
+                        !nightEnabled -> "متوقف — فعّل «الوكيل الليلي» من المفتاح أعلاه " +
+                            "ليعمل فحص 03:00 وتجهيز ملخص اليوم وفحص التحديث ليلاً."
+                        !ranTonight -> "لم يعمل الليلة بعد — سيعمل عند 03:00 إن كان " +
+                            "الهاتف يعمل. إن لم يعمل، تحقق من التشغيل التلقائي " +
+                            "وإعفاء البطارية."
+                        else -> {
+                            val time = SimpleDateFormat("dd/MM HH:mm", Locale("ar"))
+                                .format(Date(log.lastRunAtMillis))
+                            "آخر تشغيل $time — أُعيدت جدولة ${log.rescheduledCount} · " +
+                                "فائت ${log.missedCount} · تم تخطيه ${log.skippedCount}"
                         }
-                    }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CyberTextSecondary
+                )
+                if (ranTonight && log.hasSummary) {
+                    val preparedTime = SimpleDateFormat("HH:mm", Locale("ar"))
+                        .format(Date(log.summaryPreparedAtMillis))
+                    Text(
+                        text = "ملخص اليوم مُجهز $preparedTime — ${log.summaryTaskCount} مهام · " +
+                            "${log.summaryReminderCount} تذكيرات · ${log.summaryMessageCount} رسائل",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CyberTextSecondary
+                    )
                 }
+                if (ranTonight) {
+                    Text(
+                        text = when {
+                            !log.updateChecked && log.updateCheckFailed -> "التحديث: تعذّر فحصه الليلة — سيُعاد الفحص غداً."
+                            !log.updateChecked -> "التحديث: لم يُفحص الليلة (بلا شبكة)."
+                            log.updateAvailable -> "التحديث: يوجد تحديث " +
+                                "${log.updateLatestVersion ?: ""} — ستظهر بطاقته في المحادثة."
+                            else -> "التحديث: لا يوجد تحديث جديد."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CyberTextSecondary
+                    )
+                }
+                if (ranTonight && log.duplicateCodeCount > 0) {
+                    Text(
+                        text = "تنبيه: ${log.duplicateCodeCount} مهمة أُسقطت لرمز طلب مكرر — " +
+                            "مهام مختلفة تشترك في رمز المنبه نفسه، بالوقت نفسه أو بأوقات مختلفة.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusPending
+                    )
+                }
+                if (ranTonight && !log.exactAlarmAvailable) {
+                    Text(
+                        text = "تنبيه: إذن المنبه الدقيق غير ممنوح — تُجدول التذكيرات بلا دقة.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusPending
+                    )
+                }
+                if (log.hasError) {
+                    Text(
+                        text = "خطأ في آخر تشغيل: ${log.errorMessage}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusPending
+                    )
+                }
+            }
+        }
+    }
+}
