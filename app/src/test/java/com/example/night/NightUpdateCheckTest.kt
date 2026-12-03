@@ -142,12 +142,13 @@ class NightUpdateCheckTest {
         )
     }
 
+    // الوسم مثبّت بعيداً في المستقبل عمداً: يجب أن يبقى أحدث من CURRENT_VERSION في كل إصدار، وإلا فشل هذا الاختبار عند كل رفع نسخة.
     @Test
     fun `object payload with a newer tag reports an update`() {
-        val payload = """{"ok":true,"apps":[{"repo":"phone-agent","name":"وكيل الهاتف","tag":"v1.0.23","apkUrl":"https://example.invalid/app.apk","body":"- شيء جديد"}]}"""
+        val payload = """{"ok":true,"apps":[{"repo":"phone-agent","name":"وكيل الهاتف","tag":"v9.9.9","apkUrl":"https://example.invalid/app.apk","body":"- شيء جديد"}]}"""
         val info = AppUpdateManager.parseShowcaseResponse(payload)
         assertNotNull(info)
-        assertEquals("v1.0.23", info!!.latestVersion)
+        assertEquals("v9.9.9", info!!.latestVersion)
         assertEquals("https://example.invalid/app.apk", info.apkUrl)
         assertTrue(info.isUpdateAvailable)
     }
