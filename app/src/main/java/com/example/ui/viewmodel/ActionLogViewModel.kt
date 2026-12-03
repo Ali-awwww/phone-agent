@@ -93,30 +93,33 @@ class ActionLogViewModel(
     fun restoreTrashItem(id: String) {
         val fm = phoneFileManager ?: return
         viewModelScope.launch {
-            val outcome = fm.restoreTrashItem(id)
-            trashItems.value = fm.listTrashItems()
-            feedbackMessage.value = outcome.messageAr
+            // F7 (v1.0.24): استدعاءات السلة محمية — بعد إغلاق قاعدة البيانات
+            // (أو أي عطل فيها) كان إدراج سجل التدقيق داخلها يرمي داخل
+            // viewModelScope فيتسرّب الاستثناء إلى الاختبار التالي.
+            val outcome = runCatching { fm.restoreTrashItem(id) }.getOrNull()
+            trashItems.value = runCatching { fm.listTrashItems() }.getOrDefault(emptyList())
+            feedbackMessage.value = outcome?.messageAr ?: "تعذّرت استعادة العنصر من سلة المهملات."
         }
     }
 
     fun restoreAllTrashItems() {
         val fm = phoneFileManager ?: return
         viewModelScope.launch {
-            val outcome = fm.restoreAllTrashItems()
-            trashItems.value = fm.listTrashItems()
-            feedbackMessage.value = outcome.messageAr
+            val outcome = runCatching { fm.restoreAllTrashItems() }.getOrNull()
+            trashItems.value = runCatching { fm.listTrashItems() }.getOrDefault(emptyList())
+            feedbackMessage.value = outcome?.messageAr ?: "تعذّرت استعادة عناصر سلة المهملات."
         }
     }
 
     fun permanentlyDeleteTrashItem(id: String) {
         val fm = phoneFileManager ?: return
         viewModelScope.launch {
-            val deleted = fm.permanentlyDeleteTrashItem(id)
-            trashItems.value = fm.listTrashItems()
-            feedbackMessage.value = if (deleted) {
-                "تم الحذف النهائي للعنصر من سلة المهملات."
-            } else {
-                "العنصر غير موجود في سلة المهملات."
+            val deleted = runCatching { fm.permanentlyDeleteTrashItem(id) }.getOrNull()
+            trashItems.value = runCatching { fm.listTrashItems() }.getOrDefault(emptyList())
+            feedbackMessage.value = when (deleted) {
+                true -> "تم الحذف النهائي للعنصر من سلة المهملات."
+                false -> "العنصر غير موجود في سلة المهملات."
+                null -> "تعذّر حذف العنصر من سلة المهملات."
             }
         }
     }
@@ -124,9 +127,11 @@ class ActionLogViewModel(
     fun emptyTrash() {
         val fm = phoneFileManager ?: return
         viewModelScope.launch {
-            val outcome = fm.emptyTrash()
-            trashItems.value = fm.listTrashItems()
-            feedbackMessage.value = if (outcome.purgedCount > 0) {
+            val outcome = runCatching { fm.emptyTrash() }.getOrNull()
+            trashItems.value = runCatching { fm.listTrashItems() }.getOrDefault(emptyList())
+            feedbackMessage.value = if (outcome == null) {
+                "تعذّر إفراغ سلة المهملات."
+            } else if (outcome.purgedCount > 0) {
                 "تم إفراغ سلة المهملات وحذف ${outcome.purgedCount} عنصر نهائياً."
             } else {
                 "سلة المهملات فارغة بالفعل."
@@ -167,7 +172,7 @@ class ActionLogViewModel(
                         }
                         if (ids.isEmpty()) return@runCatching false
                         val outcome = fm.restoreTrashItems(ids)
-                        trashItems.value = fm.listTrashItems()
+                        trashItems.value = runCatching { fm.listTrashItems() }.getOrDefault(emptyList())
                         outcome.restoredCount > 0
                     }
                     else -> false
