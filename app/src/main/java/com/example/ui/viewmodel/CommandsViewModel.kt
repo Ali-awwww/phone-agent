@@ -21,13 +21,17 @@ import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ChatMessageType
 import com.example.data.local.ChatSender
 import com.example.data.local.HabitLogEntity
+import com.example.data.local.NightSummaryDao
 import com.example.data.local.PhoneAgentDatabase
 import com.example.data.local.UserMemoryEntity
 import com.example.data.local.UserMemoryRepository
 import com.example.habits.HabitLearningEngine
 import com.example.habits.PredictiveSuggestion
+import com.example.night.NightDates
+import com.example.night.NightPreferences
 import com.example.night.NightRunLog
 import com.example.night.NightRunLogStore
+import com.example.night.NightScheduler
 import com.example.security.MemoryAndHabitPreferences
 import java.util.Calendar
 import com.example.executor.ChatIntentRouter
@@ -262,6 +266,10 @@ class CommandsViewModel(
     // v1.0.21 (N1): سجل آخر تشغيل لإعادة الجدولة بعد الإقلاع — يُبنى داخلياً
     // كـ MemoryAndHabitPreferences تماماً، بلا تغيير في منشئ ViewModel.
     private val nightRunLogStore: NightRunLogStore = NightRunLogStore(appContext),
+    // v1.0.22 (N2/N3): مفتاح الوكيل الليلي + جدول الملخص المجهز — يُبنيان
+    // داخلياً بالنمط نفسه؛ Factory يستدعي بالأسماء فلا ينكسر.
+    private val nightPreferences: NightPreferences = NightPreferences(appContext),
+    private val nightSummaryDao: NightSummaryDao = PhoneAgentDatabase.getInstance(appContext).nightSummaryDao(),
     private val habitLearningEngine: HabitLearningEngine = HabitLearningEngine(
         appContext = appContext,
         userMemoryRepository = userMemoryRepository,
@@ -311,6 +319,16 @@ class CommandsViewModel(
 
     // v1.0.21 (N1): آخر تشغيل لإعادة الجدولة بعد الإقلاع (يعرضه صف الحالة).
     val nightRunLog: StateFlow<NightRunLog> = nightRunLogStore.lastRunFlow
+
+    // v1.0.22 (N2/N3): مفتاح الوكيل الليلي (متوقف افتراضياً حتى يفعّله علي).
+    val nightAgentEnabled: StateFlow<Boolean> = nightPreferences.nightAgentEnabled
+
+    /** يفعّل الوكيل الليلي أو يوقفه (يجدول العمل والمنبه أو يلغيهما). */
+    fun setNightAgentEnabled(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { NightScheduler.setEnabled(appContext, enabled) }
+        }
+    }
 
     private val _installedAppsByPackage = MutableStateFlow<Map<String, InstalledAppInfo>>(emptyMap())
     val installedAppsByPackage: StateFlow<Map<String, InstalledAppInfo>> = _installedAppsByPackage.asStateFlow()
@@ -608,6 +626,12 @@ class CommandsViewModel(
         }
         viewModelScope.launch(Dispatchers.IO) {
             appUpdateManager.checkSilentOnStartup()
+        }
+        // v1.0.22: إعادة تأكيد جدولة العمل الليلي عند بدء التطبيق إن كان
+        // مفعّلاً (المنبه الدقيق لا ينجو من إيقاف قسري؛ العمل الدوري يعيد
+        // نفسه بـ KEEP — الاستدعاء عديم الأثر إن كان مجدولاً أصلاً).
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { NightScheduler.ensureScheduled(appContext) }
         }
     }
 
@@ -4344,7 +4368,16 @@ class CommandsViewModel(
 
         val summary = buildString {
             appendLine("☀️ تم تنفيذ «الروتين الصباحي»:")
-            if (pendingTasks.isEmpty()) {
+            // v1.0.22 (N2): ملخص مجهز ليلاً لهذا اليوم — يُعرض كما هو دون
+            // إعادة حساب؛ إن لم يوجد (أو كان ليوم آخر) تُستخدم القائمة الحية.
+            val preparedSummary = runCatching { nightSummaryDao.getLatest() }.getOrNull()
+                ?.takeIf { NightDates.isSameLocalDay(it.targetDateMillis, System.currentTimeMillis()) }
+            if (preparedSummary != null) {
+                appendLine(preparedSummary.summaryText)
+                val preparedTime = SimpleDateFormat("HH:mm", Locale("ar"))
+                    .format(Date(preparedSummary.preparedAtMillis))
+                appendLine("• (مُجهز ليلاً $preparedTime — أي مهمة أُضيفت بعده تظهر في قائمتك الحية.)")
+            } else if (pendingTasks.isEmpty()) {
                 appendLine("• لا توجد مهام أو منبهات معلّقة حالياً.")
             } else {
                 appendLine("• لديك ${pendingTasks.size} مهام/تذكيرات نشطة: ${pendingTasks.take(4).joinToString("، ") { it.title }}.")
