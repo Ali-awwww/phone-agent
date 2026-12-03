@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.util.Log
 import androidx.work.CoroutineWorker
-import androidx.work.Result
 import androidx.work.WorkerParameters
 import com.example.data.local.NightSummaryEntity
 import com.example.data.local.PhoneAgentDatabase
