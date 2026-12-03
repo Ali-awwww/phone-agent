@@ -4,6 +4,7 @@ package com.example.policy
 import com.example.model.AgentPlan
 import com.example.model.AgentPlanStep
 import com.example.model.StepActionType
+import java.text.Normalizer
 
 enum class ForbiddenCategory(val titleAr: String) {
     PASSWORDS("كلمات المرور"),
@@ -104,11 +105,17 @@ class AgentPolicy {
         ForbiddenRule(
             category = ForbiddenCategory.PURCHASES,
             patterns = listOf(
-                Regex("(?:^|\\s)(?:[بلوف])?(?:(?:ال)?شراء|اشتري|اشتر|شراء\\s*من|اطلب\\s*شراء)(?:\\s|$)"),
+                Regex("(?:^|\\s)(?:[بلوف])?(?:(?:ال)?شراء|اشتري|اشتر|اشترك|اشتراك|شراء\\s*من|اطلب\\s*شراء)(?:\\s|$)"),
                 Regex("(?:اتمام|تاكيد)\\s*(?:ال)?(?:شراء|طلب)"),
                 Regex("عملي[ةه]\\s*شراء"),
+                // v1.0.26 (95): «اطلب» alone is ambiguous («اطلب
+                // المساعدة» is allowed) — only the food/store order is
+                // forbidden: «اطلب» + a food/drink noun, or «اطلب من» +
+                // a shop. «اطلب تقريراً» / «اطلب المساعدة» still pass.
+                Regex("(?:^|\\s)اطلب\\s+(?:بيتزا|طعام|اكل|وجب[ةه]|سندويش|برجر|شاورما|قهو[ةه]|عصير|مشروب|حلويات|خبز|دواء|ادوي[ةه]|فطور|غداء|عشاء|من\\s+(?:ال)?(?:مطعم|متجر|صيدلي[ةه]|مخبز|مقهى|سوبرماركت|بقال[ةه]))"),
                 Regex("\\bpurchase\\b", RegexOption.IGNORE_CASE),
                 Regex("\\bbuy\\b", RegexOption.IGNORE_CASE),
+                Regex("\\bsubscribe\\b", RegexOption.IGNORE_CASE),
                 Regex("\\bplace\\s*order\\b", RegexOption.IGNORE_CASE)
             )
         ),
@@ -172,12 +179,33 @@ class AgentPolicy {
         val normalized = normalizeArabic(text)
         if (normalized.isBlank()) return null
         for (rule in forbiddenRules) {
+            // v1.0.26 (95/F1): a free channel subscription is not a
+            // purchase — «اشترك في القناة» must pass the gate, exactly as
+            // the accessibility guard exempts the same label. Without
+            // this, adding «اشترك» to PURCHASES above would newly refuse
+            // a free action the service layer deliberately allows.
+            if (rule.category == ForbiddenCategory.PURCHASES && isFreeChannelSubscribe(normalized)) {
+                continue
+            }
             if (rule.patterns.any { it.containsMatchIn(normalized) }) {
                 return rule.category
             }
         }
         return null
     }
+
+    /**
+     * v1.0.26 (95/F1): «اشترك» together with a channel word («قناة» /
+     * «قناه», matched via the shared prefix «قنا») — or «subscribe» +
+     * «channel» — is a free channel subscription, not a purchase. Same
+     * rule as the service guard's isChannelSubscribeLabel; keep the two
+     * in sync. (A paid channel membership is «انضم» / Join in the
+     * YouTube UI, not «اشترك» — it is not exempted here.)
+     */
+    internal fun isFreeChannelSubscribe(normalizedText: String): Boolean =
+        (normalizedText.contains("اشترك") && normalizedText.contains("قنا")) ||
+            (normalizedText.contains("subscribe", ignoreCase = true) &&
+                normalizedText.contains("channel", ignoreCase = true))
 
     fun isPhoneCommandHint(
         command: String,
@@ -578,7 +606,15 @@ class AgentPolicy {
     }
 
     internal fun normalizeArabic(input: String): String {
-        return input
+        // v1.0.26 (92 — shared rule, same in the service,
+        // GenericTaskEngine and ChatIntentRouter): NFKC (presentation
+        // forms → standard letters) + tatweel U+0640 + zero-width
+        // U+200B/U+200C/U+200D/U+FEFF + diacritics + alef/yeh
+        // unification. «كـلـمـة الـمـرور» used to slip past this gate
+        // (and the guard and the game-button barrier) at once.
+        return Normalizer.normalize(input, Normalizer.Form.NFKC)
+            .replace("\u0640", "")
+            .replace(Regex("[\\u200B-\\u200D\\uFEFF]"), "")
             .replace(Regex("[\\u064B-\\u065F\\u0670]"), "") // إزالة التشكيل
             .replace('أ', 'ا')
             .replace('إ', 'ا')
