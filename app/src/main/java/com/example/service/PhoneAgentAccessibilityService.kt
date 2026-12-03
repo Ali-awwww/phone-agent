@@ -11,6 +11,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.model.ScreenSnapshot
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.text.Normalizer
 import kotlin.coroutines.resume
 
 data class GameElementBound(
@@ -80,23 +81,86 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
             "passcode", "fingerprint", "biometric", "payment", "checkout", "cvv", "cvc",
             "iban", "credit card", "debit card", "رقم البطاقة", "كود التحقق", "رمز التأكيد",
             "رقم الهوية", "رقم الحساب", "حساب بنكي", "الرمز السري", "رمز الأمان", "otp",
-            "التحقق البشري", "تأكيد عملية الدفع",
-            // v1.0.25 (item 73 — safety): purchase words. The guard is the
-            // last click gate for every path (findAndClickByText,
-            // performTapAt, performSwipe); until now a buy-now / pay-now
-            // button on a screen with no payment text did NOT stop execution
-            // except in game tasks (BLOCKED_GAME_BUTTON_LABELS in
-            // GenericTaskEngine, whose own comment deferred this to later
-            // work). The agent never buys — so a subscribe tap stops too
-            // (purchase-adjacent), by design.
-            // Keywords are normalised before contains (see the D12 guard
-            // below), so the two spellings of the buy verb collapse to one
-            // form at match time; both are kept here for readability.
-            "شراء", "اشترِ", "اشتر", "ادفع", "اشترك"
+            "التحقق البشري", "تأكيد عملية الدفع"
         )
 
+        // v1.0.26 (F1 — purchase words are target-scoped, not screen-wide):
+        // the five purchase words used to live in SENSITIVE_KEYWORDS, so
+        // ANY node on the screen mentioning one blocked every tap and
+        // every screen read (a free «اشترك في قناة» command on YouTube was
+        // refused; a screen merely mentioning «سعر الشراء 50 ريال» blocked
+        // a tap on «افتح الإعدادات»). They now live in their own list:
+        // the screen-wide flag hasSensitiveSecurityField is set ONLY by
+        // the sensitive list above (and password nodes), while a purchase
+        // word blocks ONLY the action whose own target label contains one
+        // (findAndClickByText / the element under a tap / swipe endpoints).
+        // A real payment screen is still blocked screen-wide — it contains
+        // «الدفع» / «بطاقة ائتمان» / «payment» / «checkout» from the
+        // sensitive list above, not just a purchase word.
+        // Keywords are normalised before contains (see the D12 guard
+        // below), so the two spellings of the buy verb collapse to one
+        // form at match time; both are kept here for readability.
+        // v1.0.26 (91): the English purchase verbs — the list used to
+        // hold only «payment»/«checkout» in English while the game-button
+        // list (BLOCKED_GAME_BUTTON_LABELS) held them all, so a «Buy now»
+        // or «Subscribe» button slipped past this last click gate. Added
+        // as substrings like everything else here (the normaliser
+        // lowercases first, so «Buy» matches «buy»): «pay» also matches
+        // «PayPal» (a payment button — correct to block) and «buy»
+        // matches «buyer» / «subscribe» matches «subscription» and
+        // «unsubscribe» — accepted over-block, safe direction, rare
+        // targets; see the boundary probes in BUILD-1.0.26.md §91.
+        val PURCHASE_KEYWORDS = listOf(
+            "شراء", "اشترِ", "اشتر", "ادفع", "اشترك",
+            "buy", "pay", "purchase", "subscribe"
+        )
+
+        /** Does this already-normalised text contain a sensitive keyword? */
+        internal fun containsSensitiveWord(normalizedText: String): Boolean =
+            SENSITIVE_KEYWORDS.any { normalizedText.contains(normalizeArabicForMatch(it)) }
+
+        /** Does this already-normalised text contain a purchase word? */
+        internal fun containsPurchaseWord(normalizedText: String): Boolean =
+            PURCHASE_KEYWORDS.any { normalizedText.contains(normalizeArabicForMatch(it)) }
+
+        /**
+         * v1.0.26 (F1 — channel-subscribe exemption): subscribing to a
+         * channel is free by definition, not a purchase. A label that
+         * says «اشترك» together with a channel word («قناة» / «قناه» —
+         * matched via the shared prefix «قنا») is exempt from the
+         * purchase block. Bare «اشترك» without a channel word stays
+         * blocked, as does any label with «شراء» / «ادفع».
+         */
+        internal fun isChannelSubscribeLabel(normalizedLabel: String): Boolean =
+            normalizedLabel.contains("اشترك") && normalizedLabel.contains("قنا")
+
+        /**
+         * v1.0.26 (F1): should an action on this (already-normalised)
+         * target label be blocked as a purchase? True when the target's
+         * own label contains a purchase word, unless it is the free
+         * channel-subscribe label above.
+         */
+        internal fun isPurchaseBlockedTarget(normalizedTargetLabel: String): Boolean =
+            containsPurchaseWord(normalizedTargetLabel) &&
+                !isChannelSubscribeLabel(normalizedTargetLabel)
+
         internal fun normalizeArabicForMatch(input: String): String {
-            return input
+            // v1.0.26 (92 — shared rule, same in GenericTaskEngine,
+            // AgentPolicy and ChatIntentRouter; the three copies are
+            // deliberate, each file must stay free of the others' imports,
+            // so keep the rule text identical in all four places):
+            // 1. NFKC — Arabic presentation forms (U+FB50–FEFF) become
+            //    their standard letters («ﺍﻟﻣﺭﻭﺭ» → «المرور», «ﷲ» →
+            //    «الله»); 2. tatweel U+0640 («كـلـمـة» → «كلمة», F3);
+            // 3. zero-width chars U+200B/U+200C/U+200D/U+FEFF («كلمة‌
+            //    المرور» with a ZWNJ → «كلمة المرور»); 4. diacritics
+            //    (D12); 5. alef/yeh unification; 6. trim + lowercase.
+            // NFKC does NOT strip tatweel, zero-width chars or
+            // Arabic-Indic digits — those need their own steps (verified
+            // by a local NFKC probe, see BUILD-1.0.26.md §92).
+            return Normalizer.normalize(input, Normalizer.Form.NFKC)
+                .replace("\u0640", "")
+                .replace(Regex("[\\u200B-\\u200D\\uFEFF]"), "")
                 .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
                 .replace('أ', 'ا')
                 .replace('إ', 'ا')
@@ -192,10 +256,20 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
             val editableHints = linkedSetOf<String>()
             val elementBounds = mutableListOf<GameElementBound>()
             var hasSensitiveField = false
+            // v1.0.26 (F1): purchase words tracked separately from the
+            // screen-wide sensitive flag — see PURCHASE_KEYWORDS above.
+            var hasPurchaseWord = false
             val rect = Rect()
 
             fun traverse(node: AccessibilityNodeInfo?, depth: Int, isRootNode: Boolean) {
-                if (node == null || depth > 14 || elementBounds.size >= 80) return
+                // v1.0.26 (93): the guard used to stop at depth 14 while
+                // click collection (collectNodes) reaches 25 — a password
+                // or purchase node deeper than 14 (deep WebView trees are
+                // common) was never flagged sensitive, yet its button was
+                // still clickable. Both depths are 25 now; the traversal
+                // is still bounded by the 80-element cap below, so the
+                // deeper walk costs nothing on wide trees.
+                if (node == null || depth > 25 || elementBounds.size >= 80) return
                 try {
                     if (node.isPassword) {
                         hasSensitiveField = true
@@ -216,9 +290,17 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                     // text AND the keyword: two keywords contain «أ»
                     // ("رمز التأكيد", "تأكيد عملية الدفع"), and normalising
                     // only the text would break them ("التأكيد" -> "التاكيد").
+                    // v1.0.26 (F1): the two lists are checked separately —
+                    // a sensitive word sets the screen-wide flag, a purchase
+                    // word only records that the screen mentions one; the
+                    // action paths below decide per target whether a
+                    // purchase word blocks.
                     val combinedNormalized = normalizeArabicForMatch("$text $desc $hint")
-                    if (SENSITIVE_KEYWORDS.any { combinedNormalized.contains(normalizeArabicForMatch(it)) }) {
+                    if (containsSensitiveWord(combinedNormalized)) {
                         hasSensitiveField = true
+                    }
+                    if (containsPurchaseWord(combinedNormalized)) {
+                        hasPurchaseWord = true
                     }
 
                     val isInteractableVisible = node.isVisibleToUser && node.isEnabled
@@ -292,7 +374,8 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                 visibleTexts = visibleTexts.toList(),
                 clickableLabels = clickableLabels.toList(),
                 editableHints = editableHints.toList(),
-                hasSensitiveSecurityField = hasSensitiveField
+                hasSensitiveSecurityField = hasSensitiveField,
+                hasPurchaseWord = hasPurchaseWord
             )
             return GameScreenObservation(
                 snapshot = snapshot,
@@ -416,6 +499,11 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                 screenH = dm.heightPixels.coerceAtLeast(1).toFloat(),
                 recycleRoot = false
             )
+            // Screen-wide block for sensitive words only (password / OTP /
+            // payment details). v1.0.26 (F1): purchase words no longer set
+            // this flag — they are checked per target below, so a screen
+            // merely mentioning «سعر الشراء 50 ريال» no longer blocks a
+            // tap on an unrelated label.
             if (obs.snapshot.hasSensitiveSecurityField) {
                 return false
             }
@@ -442,6 +530,17 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                     target = parent
                 }
                 if (target != null && target.isVisibleToUser && target.isClickable && target.isEnabled) {
+                    // v1.0.26 (F1): purchase words block only when the
+                    // TARGET label contains one — the matched node's own
+                    // label plus the clickable ancestor's (the ancestor
+                    // often carries no text while the child does). A
+                    // blocked match is skipped, not fatal: another match
+                    // for the same query may be a legitimate target.
+                    // The free «اشترك في القناة» label is exempt.
+                    val targetLabel = targetLabelNormalized(match, target)
+                    if (isPurchaseBlockedTarget(targetLabel)) {
+                        continue
+                    }
                     if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                         return true
                     }
@@ -470,6 +569,8 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                 screenH = screenH,
                 recycleRoot = false
             )
+            // v1.0.26 (F1): sensitive words only, screen-wide — purchase
+            // words are checked per match below, not here.
             if (obs.snapshot.hasSensitiveSecurityField) {
                 return false
             }
@@ -488,6 +589,16 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
             val rect = Rect()
 
             for (match in matches) {
+                // v1.0.26 (F1): same per-target purchase check as
+                // findAndClickByText — a purchase-labelled match is skipped
+                // in favour of the next match instead of being tapped.
+                val matchLabel = normalizeArabicForMatch(
+                    "${match.text?.toString().orEmpty()} " +
+                        match.contentDescription?.toString().orEmpty()
+                )
+                if (isPurchaseBlockedTarget(matchLabel)) {
+                    continue
+                }
                 match.getBoundsInScreen(rect)
                 if (rect.width() > 0 && rect.height() > 0) {
                     val cx = (rect.exactCenterX() / screenW).coerceIn(0.02f, 0.98f)
@@ -516,6 +627,9 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                 screenH = dm.heightPixels.coerceAtLeast(1).toFloat(),
                 recycleRoot = false
             )
+            // v1.0.26 (F1): typing into a field is not a purchase — the
+            // screen-wide block here covers sensitive words only, and a
+            // purchase word on the screen no longer blocks input.
             if (obs.snapshot.hasSensitiveSecurityField) {
                 return false
             }
@@ -555,6 +669,14 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
     }
 
     fun scrollForward(): Boolean {
+        // v1.0.26 (93): scrollForward was the only service action with no
+        // guard check at all (performTapAt/performSwipe check the
+        // snapshot). Scrolling alone cannot buy anything, so the check is
+        // sensitive-only — a purchase word on the screen does not block a
+        // scroll, a password/payment screen does.
+        if (captureCurrentScreen()?.hasSensitiveSecurityField == true) {
+            return false
+        }
         val root = rootInActiveWindow ?: return false
         val acquiredNodes = mutableListOf<AccessibilityNodeInfo>()
         try {
@@ -573,6 +695,88 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         }
     }
 
+    /**
+     * v1.0.26 (F1): the normalised label of the element being acted on —
+     * the matched node's own text/description plus the clickable
+     * ancestor's (the ancestor often carries no text while the child
+     * does). Used by findAndClickByText for the per-target purchase check.
+     */
+    private fun targetLabelNormalized(
+        match: AccessibilityNodeInfo,
+        target: AccessibilityNodeInfo
+    ): String {
+        return normalizeArabicForMatch(
+            "${match.text?.toString().orEmpty()} " +
+                "${match.contentDescription?.toString().orEmpty()} " +
+                "${target.text?.toString().orEmpty()} " +
+                target.contentDescription?.toString().orEmpty()
+        )
+    }
+
+    /**
+     * v1.0.26 (F1): true when the element under the tap point (x/y in
+     * pixels) carries a purchase word in its own text / description /
+     * hint — and is not the free channel-subscribe label. The root is
+     * fetched and recycled here; a missing root means "no element", so
+     * the tap is not blocked on this ground.
+     */
+    private fun isPurchaseBlockedAtPoint(xPx: Float, yPx: Float): Boolean {
+        val root = rootInActiveWindow ?: windows?.firstOrNull { it.isActive }?.root ?: return false
+        return try {
+            val label = deepestLabelAtPoint(root, xPx, yPx)
+            label.isNotBlank() && isPurchaseBlockedTarget(label)
+        } finally {
+            safeRecycle(root)
+        }
+    }
+
+    /**
+     * v1.0.26 (F1): the normalised label of the deepest node whose bounds
+     * contain the point, preferring the deepest non-blank label (a tap
+     * may land on a blank image child of a labelled purchase button —
+     * the button's label still counts). Returns "" when no containing
+     * node carries a label. Child nodes acquired with getChild are
+     * recycled here; the root stays owned by the caller.
+     */
+    private fun deepestLabelAtPoint(
+        node: AccessibilityNodeInfo,
+        xPx: Float,
+        yPx: Float,
+        depth: Int = 0
+    ): String {
+        if (depth > 20) return ""
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        if (xPx < rect.left || xPx >= rect.right || yPx < rect.top || yPx >= rect.bottom) {
+            return ""
+        }
+        var best = nodeLabelNormalized(node)
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            try {
+                val childLabel = deepestLabelAtPoint(child, xPx, yPx, depth + 1)
+                if (childLabel.isNotBlank()) {
+                    best = childLabel
+                }
+            } finally {
+                safeRecycle(child)
+            }
+        }
+        return best
+    }
+
+    /** Normalised text + description + hint of one node ("" when blank). */
+    private fun nodeLabelNormalized(node: AccessibilityNodeInfo): String {
+        val text = node.text?.toString().orEmpty()
+        val desc = node.contentDescription?.toString().orEmpty()
+        val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            node.hintText?.toString().orEmpty()
+        } else {
+            ""
+        }
+        return normalizeArabicForMatch("$text $desc $hint")
+    }
+
     suspend fun performTapAt(xRatio: Float, yRatio: Float): Boolean {
         val snapshot = captureCurrentScreen()
         if (snapshot?.hasSensitiveSecurityField == true) {
@@ -581,6 +785,14 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         val dm = resources.displayMetrics
         val x = (dm.widthPixels * xRatio.coerceIn(0.02f, 0.98f))
         val y = (dm.heightPixels * yRatio.coerceIn(0.02f, 0.98f))
+        // v1.0.26 (F1): a purchase word on the screen blocks only a tap
+        // whose OWN element carries one — the element under the tap point
+        // is known at tap time, so check its label, not the whole screen.
+        // A screen merely mentioning a purchase word no longer blocks a
+        // tap on an unrelated element.
+        if (snapshot?.hasPurchaseWord == true && isPurchaseBlockedAtPoint(x, y)) {
+            return false
+        }
         val path = Path().apply {
             moveTo(x, y)
         }
@@ -605,6 +817,13 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         val startY = dm.heightPixels * startYRatio.coerceIn(0.02f, 0.98f)
         val endX = dm.widthPixels * endXRatio.coerceIn(0.02f, 0.98f)
         val endY = dm.heightPixels * endYRatio.coerceIn(0.02f, 0.98f)
+        // v1.0.26 (F1): a swipe has no single target label — check the
+        // elements at BOTH ends; a purchase word on either blocks it.
+        if (snapshot?.hasPurchaseWord == true &&
+            (isPurchaseBlockedAtPoint(startX, startY) || isPurchaseBlockedAtPoint(endX, endY))
+        ) {
+            return false
+        }
 
         val path = Path().apply {
             moveTo(startX, startY)
