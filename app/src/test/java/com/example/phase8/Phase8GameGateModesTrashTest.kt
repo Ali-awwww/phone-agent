@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import androidx.lifecycle.viewModelScope
 import com.example.data.ai.GeminiModelClient
 import com.example.data.ai.GeminiRepository
 import com.example.data.local.ActionLogRepository
@@ -64,6 +65,7 @@ import com.example.ui.viewmodel.AppsViewModel
 import com.example.ui.viewmodel.CommandsViewModel
 import com.example.verifier.ScreenVerifier
 import com.example.voice.VoiceAssistantManager
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -99,6 +101,10 @@ class Phase8GameGateModesTrashTest {
     private lateinit var chatHistoryRepo: ChatHistoryRepository
     private lateinit var habitEngine: HabitLearningEngine
     private lateinit var sandboxDir: File
+
+    // F7 (v1.0.24): بيئة الاختبار الحالية — حتى يلغي tearDown نطاقات
+    // ViewModels قبل إغلاق قاعدة البيانات (انظر tearDown).
+    private var currentEnv: TestEnv? = null
 
     @Before
     fun setup() {
@@ -138,6 +144,17 @@ class Phase8GameGateModesTrashTest {
 
     @After
     fun tearDown() {
+        // F7 (v1.0.24 — تسرب run #35): إلغاء نطاقات ViewModels أولاً، قبل
+        // إغلاق قاعدة البيانات. نطاق حي (تجميع uiState في ActionLogViewModel
+        // يراقب تدفقات Room، أو إطلاق معلّق في CommandsViewModel) كان يرمي
+        // على قاعدة مغلقة داخل viewModelScope، فيتسرّب الاستثناء غير
+        // الملتقط إلى الاختبار التالي ويفشله.
+        currentEnv?.let { env ->
+            env.commandsVm.viewModelScope.cancel()
+            env.actionLogVm.viewModelScope.cancel()
+            env.appsVm.viewModelScope.cancel()
+        }
+        currentEnv = null
         setAccessibilityEnabled(false)
         ScreenStateBridge.clearSnapshot()
         memoryPrefs.setActiveAgentMode(AgentMode.NORMAL)
@@ -328,7 +345,7 @@ class Phase8GameGateModesTrashTest {
             organizer = organizer,
             fileManager = fileManager,
             trashManager = trashManager
-        )
+        ).also { currentEnv = it }
     }
 
     private suspend fun awaitCondition(
@@ -836,5 +853,80 @@ class Phase8GameGateModesTrashTest {
         awaitCondition { file.exists() }
         assertTrue(file.exists())
         assertEquals("ui-restore-ok", file.readText())
+    }
+
+    // ==================== (F7 — v1.0.24) انحدار تسرب الاستثناء بعد إغلاق قاعدة البيانات ====================
+    //
+    // سيناريو run #35: اختبار سابق يترك ViewModels حية، فيغلق tearDown قاعدة
+    // البيانات، ثم يرمي إطلاق معلّق في viewModelScope على القاعدة المغلقة
+    // (إدراج سجل تدقيق داخل عمليات السلة في PhoneFileManager) فيتسرّب
+    // الاستثناء غير الملتقط إلى الاختبار التالي.
+    // ملاحظة تشخيصية: مسار init نفسه (refreshTrashItems) كان محمياً أصلاً
+    // في main بـ runCatching؛ التسرب الحقيقي كان من مسارات الاستعادة/
+    // الإفراغ/الحذف غير المحمية ومن تجميع تدفقات Room في uiState — لذلك
+    // الإصلاح هنا طبقتان: إلغاء النطاقات في tearDown + حماية كل استدعاءات
+    // السلة في ActionLogViewModel.
+
+    private fun buildIsolatedTrashVm(): Triple<PhoneAgentDatabase, ActionLogViewModel, File> {
+        val env = buildTestEnv()
+        // قاعدة مستقلة عن قاعدة الاختبار المشتركة — حتى لا نمسّ إغلاقها
+        // المزدوج في tearDown ولا اختبارات الفئة الأخرى.
+        val localDb = Room.inMemoryDatabaseBuilder(context, PhoneAgentDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val localRepo = ActionLogRepository(localDb.actionLogDao(), privacyPrefs)
+        val localTrashRoot = File(sandboxDir, "f7_trash").apply { mkdirs() }
+        val localFm = PhoneFileManager(
+            context = context,
+            actionLogRepository = localRepo,
+            agentPolicy = AgentPolicy(),
+            trashRootDir = localTrashRoot,
+            trashManager = FileTrashManager(localTrashRoot, context.packageName)
+        )
+        val localVm = ActionLogViewModel(
+            actionLogRepository = localRepo,
+            appOrganizer = env.organizer,
+            commandExecutor = env.executor,
+            phoneFileManager = localFm
+        )
+        return Triple(localDb, localVm, localTrashRoot)
+    }
+
+    @Test
+    fun `regression f7 - trash actions after database close do not leak an uncaught exception`() = runBlocking {
+        val (localDb, localVm, _) = buildIsolatedTrashVm()
+        localDb.close()
+        // كل عمليات السلة بعد الإغلاق: بلا حماية كان إدراج سجل التدقيق
+        // على القاعدة المغلقة يرمي داخل viewModelScope فيفشل هذا الاختبار
+        // (Robolectric يفشل الاختبار على أي استثناء غير ملتقط في خيط آخر).
+        // الوصول إلى هنا بعد الانتظار هو الإثبات — لا يُجمع uiState هنا
+        // عمداً لأن تجميعه نفسه يراقب تدفقات Room على قاعدة مغلقة.
+        localVm.refreshTrashItems(purgeExpired = true)
+        localVm.restoreTrashItem("missing-id")
+        localVm.restoreAllTrashItems()
+        localVm.permanentlyDeleteTrashItem("missing-id")
+        localVm.emptyTrash()
+        composeRule.waitForIdle()
+        delay(500)
+        localVm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `regression f7 - cancelling a viewmodel scope before closing its database leaves no leaking coroutine`() = runBlocking {
+        val (localDb, localVm, _) = buildIsolatedTrashVm()
+        val collected = mutableListOf<Int>()
+        val collectJob = kotlinx.coroutines.launch {
+            localVm.uiState.collect { collected.add(it.trashItems.size) }
+        }
+        composeRule.waitForIdle()
+        assertTrue(collected.isNotEmpty())
+        // ترتيب tearDown المُصلح على هذه النسخة: الإلغاء أولاً، ثم الإغلاق.
+        // بلا الإلغاء كان تجميع تدفقات Room في uiState يرمي على القاعدة
+        // المغلقة أثناء ضخ الخيط الرئيسي هنا فيفشل الاختبار.
+        localVm.viewModelScope.cancel()
+        localDb.close()
+        composeRule.waitForIdle()
+        delay(200)
+        collectJob.cancel()
     }
 }
