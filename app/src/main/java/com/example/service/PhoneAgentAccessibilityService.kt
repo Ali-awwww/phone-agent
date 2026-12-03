@@ -69,7 +69,8 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         "الدفع", "بطاقة ائتمان", "رمز التحقق", "pin", "password",
         "passcode", "fingerprint", "biometric", "payment", "checkout", "cvv", "cvc",
         "iban", "credit card", "debit card", "رقم البطاقة", "كود التحقق", "رمز التأكيد",
-        "رقم الهوية", "رقم الحساب", "حساب بنكي", "الرمز السري", "رمز الأمان", "otp"
+        "رقم الهوية", "رقم الحساب", "حساب بنكي", "الرمز السري", "رمز الأمان", "otp",
+        "التحقق البشري", "تأكيد عملية الدفع"
     )
 
     private var lastWindowEventCaptureMs: Long = 0L
@@ -87,7 +88,8 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
             "الدفع", "بطاقة ائتمان", "رمز التحقق", "pin", "password",
             "passcode", "fingerprint", "biometric", "payment", "checkout", "cvv", "cvc",
             "iban", "credit card", "debit card", "رقم البطاقة", "كود التحقق", "رمز التأكيد",
-            "رقم الهوية", "رقم الحساب", "حساب بنكي", "الرمز السري", "رمز الأمان", "otp"
+            "رقم الهوية", "رقم الحساب", "حساب بنكي", "الرمز السري", "رمز الأمان", "otp",
+            "التحقق البشري", "تأكيد عملية الدفع"
         )
 
         internal fun normalizeArabicForMatch(input: String): String {
@@ -613,7 +615,7 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         endYRatio: Float,
         durationMs: Long = 650L
     ): Boolean {
-        return performSwipe(startXRatio, startYRatio, endXRatio, endYRatio, durationMs)
+        return performSwipe(startXRatio, startYRatio, endXRatio, durationMs)
     }
 
     private suspend fun dispatchGestureSuspend(gesture: GestureDescription): Boolean {
