@@ -107,6 +107,15 @@ class Phase8GameGateModesTrashTest {
     // ViewModels قبل إغلاق قاعدة البيانات (انظر tearDown).
     private var currentEnv: TestEnv? = null
 
+    // v1.0.25 (F7 failure-path leak, QA-1.0.24 §F7): the isolated DB/VM
+    // built by buildIsolatedTrashVm() were locals — if a regression test
+    // failed mid-body (before its own cancel/close lines), tearDown never
+    // knew about them and the live scope + closed DB leaked into the next
+    // test. Track them here and clean them in tearDown (same order:
+    // cancel the scope before closing its DB).
+    private var isolatedDb: PhoneAgentDatabase? = null
+    private var isolatedVm: ActionLogViewModel? = null
+
     @Before
     fun setup() {
         context = ApplicationProvider.getApplicationContext()
@@ -156,6 +165,13 @@ class Phase8GameGateModesTrashTest {
             env.appsVm.viewModelScope.cancel()
         }
         currentEnv = null
+        // v1.0.25: clean the isolated F7 DB/VM too (see field comment).
+        // runCatching: on the success path the test itself already
+        // cancelled/closed them; cleanup must never fail tearDown.
+        isolatedVm?.let { runCatching { it.viewModelScope.cancel() } }
+        isolatedDb?.let { runCatching { it.close() } }
+        isolatedVm = null
+        isolatedDb = null
         setAccessibilityEnabled(false)
         ScreenStateBridge.clearSnapshot()
         memoryPrefs.setActiveAgentMode(AgentMode.NORMAL)
@@ -890,25 +906,83 @@ class Phase8GameGateModesTrashTest {
             commandExecutor = env.executor,
             phoneFileManager = localFm
         )
+        // v1.0.25: register the isolated pair so tearDown cleans them even
+        // if the calling test fails mid-body.
+        isolatedDb = localDb
+        isolatedVm = localVm
         return Triple(localDb, localVm, localTrashRoot)
     }
 
     @Test
     fun `regression f7 - trash actions after database close do not leak an uncaught exception`() = runBlocking {
-        val (localDb, localVm, _) = buildIsolatedTrashVm()
+        val (localDb, localVm, localTrashRoot) = buildIsolatedTrashVm()
+        // v1.0.25 (§7.5): seed REAL trash items before closing the DB, so
+        // every operation below actually reaches its audit insert — on an
+        // empty trash only restoreTrashItem logs at all (restoreAll /
+        // permanentlyDelete / emptyTrash skip the insert when nothing
+        // happened), so the old "missing-id"-only version never exercised
+        // their DB paths. FileTrashManager is file-only (manifest on disk),
+        // so seeding needs no DB. Pattern from FileTrashManagerTest.
+        val seedDir = File(sandboxDir, "f7_seed").apply { mkdirs() }
+        val seedTrash = FileTrashManager(localTrashRoot, context.packageName)
+        fun seed(name: String): TrashItemRecord {
+            val file = File(seedDir, name).apply { writeText("seed $name") }
+            val item = ScannedFileItem(
+                path = file.absolutePath,
+                name = file.name,
+                sizeBytes = file.length(),
+                category = FileScanCategory.TEMPORARY,
+                isDirectory = false,
+                lastModifiedMillis = 10_000L
+            )
+            return seedTrash.moveToTrash(item).getOrThrow()
+        }
+        val recordA = seed("f7_seed_a.txt")
+        val recordB = seed("f7_seed_b.txt")
+        val recordC = seed("f7_seed_c.txt")
+        // Explicit pre-condition (file system, no DB): the trash really
+        // holds the 3 seeded items and their originals are gone.
+        assertEquals(3, seedTrash.listActiveItems().size)
+        assertFalse(File(seedDir, "f7_seed_a.txt").exists())
+        assertFalse(File(seedDir, "f7_seed_b.txt").exists())
+        assertFalse(File(seedDir, "f7_seed_c.txt").exists())
+
         localDb.close()
-        // كل عمليات السلة بعد الإغلاق: بلا حماية كان إدراج سجل التدقيق
-        // على القاعدة المغلقة يرمي داخل viewModelScope فيفشل هذا الاختبار
-        // (Robolectric يفشل الاختبار على أي استثناء غير ملتقط في خيط آخر).
-        // الوصول إلى هنا بعد الانتظار هو الإثبات — لا يُجمع uiState هنا
-        // عمداً لأن تجميعه نفسه يراقب تدفقات Room على قاعدة مغلقة.
+        // كل عمليات السلة بعد الإغلاق — كل واحدة تصل إلى إدراج سجل التدقيق
+        // الآن (استعادة عنصر حقيقي، حذف نهائي لعنصر حقيقي، استعادة الكل
+        // وفيها عنصر، إفراغ وفيه عنصر أُعيد زرعه أدناه): بلا حماية كان
+        // الإدراج على القاعدة المغلقة يرمي داخل viewModelScope فيفشل هذا
+        // الاختبار (Robolectric يفشل الاختبار على أي استثناء غير ملتقط في
+        // خيط آخر). الوصول إلى النهاية بعد الانتظار هو إثبات عدم التسرب —
+        // لا يُجمع uiState هنا عمداً لأن تجميعه نفسه يراقب تدفقات Room على
+        // قاعدة مغلقة. Each op is serialised with awaitCondition on its
+        // file-system effect before the next starts (the ViewModel launches
+        // are async; restoreAll racing ahead of the delete would restore B
+        // first and break the asserts below).
         localVm.refreshTrashItems(purgeExpired = true)
+        localVm.restoreTrashItem(recordA.id)
+        awaitCondition { File(seedDir, "f7_seed_a.txt").exists() }
         localVm.restoreTrashItem("missing-id")
+        localVm.permanentlyDeleteTrashItem(recordB.id)
+        awaitCondition { seedTrash.listActiveItems().none { it.id == recordB.id } }
         localVm.restoreAllTrashItems()
-        localVm.permanentlyDeleteTrashItem("missing-id")
+        awaitCondition { File(seedDir, "f7_seed_c.txt").exists() }
+        // restoreAll empties the trash, so emptyTrash would purge 0 items
+        // and skip its audit insert — re-seed one real item (file-only, no
+        // DB needed even after the close) so emptyTrash hits the DB too.
+        seed("f7_seed_d.txt")
         localVm.emptyTrash()
+        awaitCondition { seedTrash.listActiveItems().isEmpty() }
         composeRule.waitForIdle()
         delay(500)
+        // Explicit post-close asserts (file system only — uiState cannot be
+        // collected on a closed DB): each operation really ran, not just
+        // no-opped on missing ids.
+        assertTrue("restored item A must be back at its original path", File(seedDir, "f7_seed_a.txt").exists())
+        assertTrue("restored item C must be back at its original path", File(seedDir, "f7_seed_c.txt").exists())
+        assertFalse("permanently deleted item B must not come back", File(seedDir, "f7_seed_b.txt").exists())
+        assertFalse("emptied item D must not come back", File(seedDir, "f7_seed_d.txt").exists())
+        assertTrue("trash must be empty after restore-all + empty", seedTrash.listActiveItems().isEmpty())
         localVm.viewModelScope.cancel()
     }
 
