@@ -44,8 +44,14 @@ class ActionLogRepository(
         // here, at the source: a failed audit returns -1L (never a valid
         // Room row id; the one caller that keeps the id, CommandsViewModel
         // L4290 pendingLogId (passed on as pendingApprovalLogId), only feeds
-        // it back to updateStatus, which is a no-op for a missing row)
-        // instead of throwing.
+        // it back to updateStatus) instead of throwing.
+        // v1.0.26 (100 — correction to the claim above as first written):
+        // -1L is safe for a MISSING row because a Room update on a missing
+        // row is a silent no-op — but NOT for a CLOSED database, where the
+        // update query itself throws before ever reaching the row check.
+        // That half is now covered too: updateStatus / markUndone /
+        // clearAll / getLogsSince are guarded with the same runCatching
+        // pattern below (F2), so a -1L id is safe on both grounds.
         return runCatching {
             dao.insertLog(
                 ActionLogEntity(
@@ -62,19 +68,28 @@ class ActionLogRepository(
         }.getOrDefault(-1L)
     }
 
+    // v1.0.26 (F2 — same guard class as the F7 logAction fix in v1.0.25):
+    // updateStatus / markUndone / clearAll / getLogsSince call the DAO
+    // directly, so a database that closes between log creation and
+    // approval/timeout (the approval flow calls updateStatus from
+    // CommandsViewModel, the last call inside a withContext(NonCancellable)
+    // finally block) would throw IllegalStateException out of the caller.
+    // Guard them here, at the source, the same way logAction is guarded:
+    // a failed audit write is a no-op (getLogsSince returns an empty list)
+    // instead of throwing. Signatures unchanged.
     suspend fun updateStatus(id: Long, status: ActionStatus, canUndo: Boolean = false) {
-        dao.updateStatus(id, status.name, canUndo)
+        runCatching { dao.updateStatus(id, status.name, canUndo) }
     }
 
     suspend fun markUndone(id: Long) {
-        dao.markUndone(id, ActionStatus.UNDONE.name)
+        runCatching { dao.markUndone(id, ActionStatus.UNDONE.name) }
     }
 
     suspend fun getLogsSince(sinceTimestamp: Long): List<ActionLogEntity> {
-        return dao.getLogsSince(sinceTimestamp)
+        return runCatching { dao.getLogsSince(sinceTimestamp) }.getOrDefault(emptyList())
     }
 
     suspend fun clearAll() {
-        dao.clearAllLogs()
+        runCatching { dao.clearAllLogs() }
     }
 }
