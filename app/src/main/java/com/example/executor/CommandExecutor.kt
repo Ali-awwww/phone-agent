@@ -387,7 +387,15 @@ class CommandExecutor(
                 targetCal.get(Calendar.HOUR_OF_DAY),
                 targetCal.get(Calendar.MINUTE)
             )
-            Triple(true, "تم جدولة تذكير «$message» للساعة $formattedTime.", undoJson)
+            // v1.0.25 (75a): same honesty rule as CommandsViewModel — the
+            // inexact fallback (setAndAllowWhileIdle) must not be reported
+            // as an exact scheduling.
+            val scheduledAr = if (canExact) {
+                "تم جدولة تذكير «$message» للساعة $formattedTime."
+            } else {
+                "تم جدولة تذكير «$message» للساعة $formattedTime — قد يتأخر قليلاً لأن إذن المنبه الدقيق غير ممنوح."
+            }
+            Triple(true, scheduledAr, undoJson)
         } catch (e: Exception) {
             Triple(false, "تعذر جدولة التذكير: ${e.localizedMessage}", null)
         }
