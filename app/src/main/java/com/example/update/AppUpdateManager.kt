@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -77,11 +77,21 @@ class AppUpdateManager(private val context: Context) {
         prefs.edit().putString(KEY_LAST_CHECK_DATE, getTodayDateString()).apply()
     }
 
-    suspend fun checkSilentOnStartup() = withContext(Dispatchers.IO) {
+    /**
+     * الفحص الصامت عند فتح التطبيق (وفي الليل عبر N3).
+     *
+     * يعيد `true` فقط إن اكتمل الفحص فعلاً (جلب + تحليل ناجحان، أو
+     * نتيجة مخزنة من فحص سابق اليوم)؛ ويعيد `false` عند أي فشل
+     * (بلا شبكة، رد غير 200، حمولة تالفة) أو عند كتم البطاقة اليوم.
+     * الفشل لا يُسجَّل أبداً «لا يوجد تحديث»: لا تُمسّ البطاقة ولا
+     * التخزين المؤقت، ولا يُسجَّل اليوم كمفحوص (فيُعاد الفحص غداً
+     * أو عند الفتح التالي) — إصلاح F2 في جولة إصلاح v1.0.22.
+     */
+    suspend fun checkSilentOnStartup(): Boolean = withContext(Dispatchers.IO) {
         try {
             if (isMutedForToday()) {
                 Log.d(TAG, "Update card muted for today.")
-                return@withContext
+                return@withContext false
             }
             if (hasCheckedToday()) {
                 Log.d(TAG, "Update already checked today, loading cached if present.")
@@ -96,12 +106,18 @@ class AppUpdateManager(private val context: Context) {
                         isUpdateAvailable = true
                     )
                 }
-                return@withContext
+                return@withContext true
             }
 
             val result = queryShowcaseApi()
+            if (result == null) {
+                // فشل الجلب أو التحليل (أو غياب التطبيق من الحمولة):
+                // ليس «لا يوجد تحديث» — لا يُسجَّل اليوم كمفحوص.
+                Log.w(TAG, "Silent update check failed — no result from showcase API")
+                return@withContext false
+            }
             recordCheckToday()
-            if (result != null && result.isUpdateAvailable) {
+            if (result.isUpdateAvailable) {
                 prefs.edit()
                     .putString(KEY_CACHED_UPDATE_VERSION, result.latestVersion)
                     .putString(KEY_CACHED_UPDATE_CHANGELOG, result.changelogLine)
@@ -111,7 +127,7 @@ class AppUpdateManager(private val context: Context) {
                 if (!isMutedForToday()) {
                     _updateCardInfo.value = result
                 }
-            } else if (result != null && !result.isUpdateAvailable) {
+            } else {
                 prefs.edit()
                     .remove(KEY_CACHED_UPDATE_VERSION)
                     .remove(KEY_CACHED_UPDATE_CHANGELOG)
@@ -119,8 +135,10 @@ class AppUpdateManager(private val context: Context) {
                     .apply()
                 _updateCardInfo.value = null
             }
+            true
         } catch (e: Exception) {
-            Log.w(TAG, "Silent update check completed silently: ${e.message}")
+            Log.w(TAG, "Silent update check failed: ${e.message}")
+            false
         }
     }
 
@@ -128,16 +146,20 @@ class AppUpdateManager(private val context: Context) {
         _manualStatus.value = ManualUpdateStatus.Checking
         try {
             val result = queryShowcaseApi()
-            recordCheckToday()
             if (result == null) {
                 _manualStatus.value = ManualUpdateStatus.Error("تعذر العثور على تحديثات لتطبيق وكيل الهاتف في المعرض.")
-            } else if (result.isUpdateAvailable) {
-                _manualStatus.value = ManualUpdateStatus.UpdateAvailable(result)
-                if (!isMutedForToday()) {
-                    _updateCardInfo.value = result
-                }
             } else {
-                _manualStatus.value = ManualUpdateStatus.UpToDate(CURRENT_VERSION)
+                // الفشل فقط لا يُسجَّل اليوم كمفحوص (وإلا حُجب الفحص
+                // الصامت بقية اليوم رغم أنه لم يكتمل).
+                recordCheckToday()
+                if (result.isUpdateAvailable) {
+                    _manualStatus.value = ManualUpdateStatus.UpdateAvailable(result)
+                    if (!isMutedForToday()) {
+                        _updateCardInfo.value = result
+                    }
+                } else {
+                    _manualStatus.value = ManualUpdateStatus.UpToDate(CURRENT_VERSION)
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Manual update check failed", e)
@@ -169,46 +191,6 @@ class AppUpdateManager(private val context: Context) {
         }
     }
 
-    fun parseShowcaseResponse(jsonString: String): AppUpdateInfo? {
-        val jsonArray = JSONArray(jsonString)
-        for (i in 0 until jsonArray.length()) {
-            val item = jsonArray.optJSONObject(i) ?: continue
-            val repo = item.optString("repo")
-            val name = item.optString("name")
-            if (repo == "phone-agent" || name == "وكيل الهاتف") {
-                val tag = item.optString("tag")
-                val apkUrl = item.optString("apkUrl").ifBlank {
-                    PermissionHelper.OUR_APPS_SHOWCASE_URL
-                }
-                val body = item.optString("body")
-                val changelogLine = extractFirstChangelogLine(body)
-                val isNewer = isNewerVersion(tag, CURRENT_VERSION)
-                return AppUpdateInfo(
-                    latestVersion = tag,
-                    changelogLine = changelogLine,
-                    apkUrl = apkUrl,
-                    isUpdateAvailable = isNewer
-                )
-            }
-        }
-        return null
-    }
-
-    fun extractFirstChangelogLine(body: String): String {
-        val lines = body.lines()
-        for (line in lines) {
-            val trimmed = line.trim()
-            if (trimmed.isBlank()) continue
-            if (trimmed.startsWith("#")) continue
-            if (trimmed.startsWith("للتثبيت") || trimmed.startsWith("البصمة") || trimmed.startsWith("- SHA")) continue
-            val cleaned = trimmed.removePrefix("-").removePrefix("*").removePrefix("•").trim()
-            if (cleaned.isNotBlank()) {
-                return if (cleaned.length > 90) cleaned.take(87) + "..." else cleaned
-            }
-        }
-        return "تحسينات عامة وإصلاحات في الأداء."
-    }
-
     companion object {
         val CURRENT_VERSION: String get() = BuildConfig.VERSION_NAME
         const val API_URL: String = "https://apps-showcase.pages.dev/api/latest"
@@ -222,6 +204,59 @@ class AppUpdateManager(private val context: Context) {
         const val KEY_CACHED_UPDATE_APK_URL = "cached_update_apk_url"
 
         private const val TAG = "AppUpdateManager"
+
+        /**
+         * يحلّل ردّ `/api/latest` — دالة خالصة (في companion لتُختبر
+         * بلا Context)؛ يرمي JSONException على الحمولة التالفة، ويعيد
+         * null إن كانت الحمولة سليمة لكن بلا إدخال لوكيل الهاتف.
+         *
+         * إصلاح B1 في جولة إصلاح v1.0.22: الردّ كائن JSON
+         * `{ok, source, ..., apps:[...]}` لا مصفوفة — وكان
+         * `new JSONArray(...)` يرمي JSONException على كل فحص، فيبتلعه
+         * الفحص الصامت ويُبلَّغ «لا يوجد تحديث» كذباً. يُقرأ الآن
+         * `apps[]` من الكائن ويُطابَق `repo == "phone-agent"`
+         * (أو الاسم «وكيل الهاتف» احتياطاً).
+         */
+        fun parseShowcaseResponse(jsonString: String): AppUpdateInfo? {
+            val root = JSONObject(jsonString)
+            val apps = root.optJSONArray("apps") ?: return null
+            for (i in 0 until apps.length()) {
+                val item = apps.optJSONObject(i) ?: continue
+                val repo = item.optString("repo")
+                val name = item.optString("name")
+                if (repo == "phone-agent" || name == "وكيل الهاتف") {
+                    val tag = item.optString("tag")
+                    val apkUrl = item.optString("apkUrl").ifBlank {
+                        PermissionHelper.OUR_APPS_SHOWCASE_URL
+                    }
+                    val body = item.optString("body")
+                    val changelogLine = extractFirstChangelogLine(body)
+                    val isNewer = isNewerVersion(tag, CURRENT_VERSION)
+                    return AppUpdateInfo(
+                        latestVersion = tag,
+                        changelogLine = changelogLine,
+                        apkUrl = apkUrl,
+                        isUpdateAvailable = isNewer
+                    )
+                }
+            }
+            return null
+        }
+
+        fun extractFirstChangelogLine(body: String): String {
+            val lines = body.lines()
+            for (line in lines) {
+                val trimmed = line.trim()
+                if (trimmed.isBlank()) continue
+                if (trimmed.startsWith("#")) continue
+                if (trimmed.startsWith("للتثبيت") || trimmed.startsWith("البصمة") || trimmed.startsWith("- SHA")) continue
+                val cleaned = trimmed.removePrefix("-").removePrefix("*").removePrefix("•").trim()
+                if (cleaned.isNotBlank()) {
+                    return if (cleaned.length > 90) cleaned.take(87) + "..." else cleaned
+                }
+            }
+            return "تحسينات عامة وإصلاحات في الأداء."
+        }
 
         fun isNewerVersion(remoteVersion: String, currentVersion: String): Boolean {
             val cleanRemote = remoteVersion.trim().removePrefix("v").removePrefix("V")
