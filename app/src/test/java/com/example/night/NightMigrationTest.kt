@@ -1,0 +1,135 @@
+package com.example.night
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.ActionLogEntity
+import com.example.data.local.AgentTaskDao
+import com.example.data.local.AgentTaskEntity
+import com.example.data.local.AppOrganizationEntity
+import com.example.data.local.ChatMessageDao
+import com.example.data.local.ChatMessageEntity
+import com.example.data.local.ConversationSummaryEntity
+import com.example.data.local.HabitLogEntity
+import com.example.data.local.NightSummaryEntity
+import com.example.data.local.PhoneAgentDatabase
+import com.example.data.local.QueuedCommandEntity
+import com.example.data.local.UserMemoryEntity
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * وكيل الهاتف v1.0.22 — اختبار هجرة قاعدة البيانات v6→v7.
+ *
+ * يعمل في الـ workflow فقط (Robolectric + Room الحقيقية) — لا يعمل
+ * بـ kotlinc العادي محلياً. يثبت أن بيانات المستخدم الحقيقية تنجو
+ * من الترقية وأن جدول `night_summaries` الجديد يُنشأ بمخطط يطابق
+ * الكيان تماماً (Room تتحقق من المخطط حقلاً بحقل عند الفتح بعد الهجرة
+ * — وهو الفحص نفسه الذي كشف كارثة v1.0.14).
+ *
+ * كيف تُبنى قاعدة v6 بأمانة (لا SQL مُعاد بناؤه يدوياً): قاعدة اختبارية
+ * خاصة بنفس الكيانات الثمانية ونفس الإصدار 6 — فيفتحها Room نفسه
+ * فيولّد مخطط v6 الحقيقي + بصمة الهوية، ثم تُفتح بالكود الحقيقي v7
+ * مع MIGRATION_6_7.
+ */
+@Database(
+    entities = [
+        ActionLogEntity::class,
+        AppOrganizationEntity::class,
+        ChatMessageEntity::class,
+        AgentTaskEntity::class,
+        UserMemoryEntity::class,
+        HabitLogEntity::class,
+        ConversationSummaryEntity::class,
+        QueuedCommandEntity::class
+    ],
+    version = 6,
+    exportSchema = false
+)
+abstract class TestV6Database : RoomDatabase() {
+    abstract fun agentTaskDao(): AgentTaskDao
+    abstract fun chatMessageDao(): ChatMessageDao
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class NightMigrationTest {
+
+    private val dbName = "night-migration-test.db"
+
+    @Test
+    fun `v6 to v7 preserves tasks and messages and creates night summaries`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(dbName)
+
+        // 1. قاعدة v6 حقيقية (يولّدها Room) مع صف مهمة ورسالة.
+        val v6 = Room.databaseBuilder(context, TestV6Database::class.java, dbName)
+            .allowMainThreadQueries()
+            .build()
+        val taskId = v6.agentTaskDao().insertTask(
+            AgentTaskEntity(
+                title = "تذكير قبل الترقية",
+                taskType = "REMINDER",
+                dueAtMillis = 1_800_000_000_000L,
+                isMissed = true
+            )
+        )
+        val messageId = v6.chatMessageDao().insertMessage(
+            ChatMessageEntity(sender = "USER", text = "رسالة قبل الترقية")
+        )
+        v6.close()
+
+        // 2. الفتح بالكود الحقيقي v7 + الهجرة — لا fallback مدمر هنا عمداً:
+        //    إن نقصت الهجرة أو خالف المخطط، يرمي الفتح نفسه.
+        val v7 = Room.databaseBuilder(context, PhoneAgentDatabase::class.java, dbName)
+            .addMigrations(PhoneAgentDatabase.MIGRATION_6_7)
+            .allowMainThreadQueries()
+            .build()
+
+        // 3. البيانات القديمة نجت كما هي — المهمة والرسالة معاً.
+        val tasks = v7.agentTaskDao().getActiveTasks()
+        assertEquals(1, tasks.size)
+        assertEquals(taskId, tasks[0].id)
+        assertEquals("تذكير قبل الترقية", tasks[0].title)
+        assertTrue(tasks[0].isMissed)
+
+        val messages = v7.chatMessageDao().observeRecentMessages(10).first()
+        assertEquals(1, messages.size)
+        assertEquals(messageId, messages[0].id)
+        assertEquals("رسالة قبل الترقية", messages[0].text)
+
+        // 4. الجدول الجديد يعمل: كتابة ملخص وقراءته.
+        val summaryId = v7.nightSummaryDao().insertSummary(
+            NightSummaryEntity(
+                targetDateMillis = 1_800_000_000_000L,
+                preparedAtMillis = 1_800_000_000_000L,
+                taskCount = 2,
+                reminderCount = 1,
+                messageCount = 1,
+                summaryText = "ملخص اليوم — اختبار"
+            )
+        )
+        assertTrue(summaryId > 0L)
+        val latest = v7.nightSummaryDao().getLatest()
+        assertNotNull(latest)
+        assertEquals("ملخص اليوم — اختبار", latest?.summaryText)
+        assertEquals(2, latest?.taskCount)
+
+        v7.close()
+        context.deleteDatabase(dbName)
+        // B2 (جولة إصلاح v1.0.22): آخر عبارة كانت deleteDatabase
+        // (Boolean) فأرجع الاختبار Boolean ورفضه JUnit 4 (يجب أن يكون
+        // void) — فيموت سير الإصدار عند خطوة الاختبارات. Unit هنا
+        // تجعل runBlocking (والاختبار) يعيد Unit.
+        Unit
+    }
+}
