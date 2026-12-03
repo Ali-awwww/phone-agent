@@ -36,18 +36,30 @@ class ActionLogRepository(
         }
         val scrubbedUndo = undoPayload?.let { SensitiveDataScrubber.scrub(it) }
 
-        return dao.insertLog(
-            ActionLogEntity(
-                timestamp = System.currentTimeMillis(),
-                title = scrubbedTitle,
-                details = finalDetails,
-                status = status.name,
-                actionType = actionType,
-                canUndo = canUndo,
-                undoPayload = scrubbedUndo,
-                isUndone = false
+        // v1.0.25 (F7 root cause): the audit insert must never break the
+        // operation it records. On a closed database dao.insertLog throws
+        // IllegalStateException, which used to leak out of viewModelScope and
+        // fail the task — the ViewModel-level runCatching in
+        // ActionLogViewModel only wrapped the callers. Guard the insert
+        // here, at the source: a failed audit returns -1L (never a valid
+        // Room row id; the one caller that keeps the id, CommandsViewModel
+        // L4290 pendingLogId (passed on as pendingApprovalLogId), only feeds
+        // it back to updateStatus, which is a no-op for a missing row)
+        // instead of throwing.
+        return runCatching {
+            dao.insertLog(
+                ActionLogEntity(
+                    timestamp = System.currentTimeMillis(),
+                    title = scrubbedTitle,
+                    details = finalDetails,
+                    status = status.name,
+                    actionType = actionType,
+                    canUndo = canUndo,
+                    undoPayload = scrubbedUndo,
+                    isUndone = false
+                )
             )
-        )
+        }.getOrDefault(-1L)
     }
 
     suspend fun updateStatus(id: Long, status: ActionStatus, canUndo: Boolean = false) {
