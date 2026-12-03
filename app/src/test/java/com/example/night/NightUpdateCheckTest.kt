@@ -10,6 +10,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * وكيل الهاتف v1.0.22 — اختبارات فحص التحديث الليلي N3 (منطق نقي،
@@ -25,6 +28,8 @@ import org.junit.Test
  *    فعلاً — كائن JSON فيه `apps[]` — لا مصفوفة؛ وأن الحمولة
  *    التالفة فشل لا «لا يوجد تحديث».
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class NightUpdateCheckTest {
 
     // ---- isNewerVersion (من AppUpdateManager — يُعاد استخدامه كما هو) ----
