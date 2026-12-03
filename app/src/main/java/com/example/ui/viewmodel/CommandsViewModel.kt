@@ -4721,7 +4721,7 @@ class CommandsViewModel(
         }
 
         val summary = buildString {
-            appendLine("☀️ تم تنفيذ «الروتين الصباحي»:)
+            appendLine("☀️ تم تنفيذ «الروتين الصباحي":")
             // v1.0.22 (N2): ملخص مجهز ليلاً لهذا اليوم — يُعرض كما هو دون
             // إعادة حساب؛ إن لم يوجد (أو كان ليوم آخر) تُستخدم القائمة الحية.
             val preparedSummary = runCatching { nightSummaryDao.getLatest() }.getOrNull()
