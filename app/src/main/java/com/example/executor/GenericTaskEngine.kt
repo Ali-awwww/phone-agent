@@ -1,5 +1,7 @@
 package com.example.executor
 
+import java.text.Normalizer
+
 /**
  * المنفّذ العام — النواة الحتمية (v1.0.23).
  *
@@ -207,9 +209,18 @@ fun buildGameTaskPlan(gameLabel: String, buttonLabel: String): GenericTaskPlan {
  * PhoneAgentAccessibilityService.normalizeArabicForMatch (إزالة التشكيل،
  * توحيد الألف والياء، تصغير الإنجليزية)، مكررة هنا عمداً ليبقى هذا الملف
  * خالص Kotlin بلا اعتماد على صنف أندرويد.
+ * v1.0.26 (92 — shared rule, same in the service, AgentPolicy and
+ * ChatIntentRouter): NFKC (presentation forms → standard letters) +
+ * tatweel U+0640 + zero-width U+200B/U+200C/U+200D/U+FEFF + diacritics
+ * + alef/yeh unification. «كـلـمـة الـمـرور» and «اشـتـرِ الآن» and
+ * «كلمة‌ المرور» (ZWNJ) and «ﺍﻟﻣﺭﻭﺭ» (presentation forms) all
+ * normalise to their plain forms now — before, all three layers
+ * (guard, game-button barrier, policy gate) shared this hole.
  */
 fun normalizeForTaskMatch(input: String): String {
-    return input
+    return Normalizer.normalize(input, Normalizer.Form.NFKC)
+        .replace("\u0640", "")
+        .replace(Regex("[\\u200B-\\u200D\\uFEFF]"), "")
         .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
         .replace('أ', 'ا')
         .replace('إ', 'ا')
@@ -279,9 +290,12 @@ fun looksInstalledOnStorePage(visibleTexts: List<String>): Boolean {
  * `SENSITIVE_KEYWORDS`): تحوي «الدفع» لكنها **لا تحوي «شراء» ولا
  * «اشترِ» ولا «ادفع»** — فـ `findAndClickByText("شراء")` لن يرفضه
  * الحارس. هذه القائمة هي الحاجز داخل المنفّذ نفسه (السائق + ViewModel)،
- * وتُفحص قبل أي نقر بل قبل فتح اللعبة أصلاً. إضافة «شراء»/«اشترِ»/
- * «ادفع» إلى `SENSITIVE_KEYWORDS` في الخدمة نفسها عمل لاحق (الملف
- * خارج دلتا v1.0.23) — انظر BUILD-REPORT §FIX ROUND 1.
+ * وتُفحص قبل أي نقر بل قبل فتح اللعبة أصلاً.
+ * v1.0.26 (تصحيح تعليق قديم): ما فوق كان صحيحاً حتى v1.0.24؛ في v1.0.25
+ * (البند 73) أُضيفت «شراء»/«اشترِ»/«ادفع»/«اشترك» إلى قائمة الخدمة
+ * فعلاً، وفي v1.0.26 (F1) صار حارس الخدمة يمنع كلمات الشراء فقط حين
+ * تحويها تسمية الهدف نفسه. هذه القائمة تبقى مع ذلك الحاجزَ الأسبق —
+ * تُفحص قبل فتح اللعبة أصلاً، بينما حارس الخدمة لا يعمل إلا بعد فتحها.
  */
 val BLOCKED_GAME_BUTTON_LABELS: List<String> = listOf(
     "شراء", "اشتر", "اشتري", "ادفع",
@@ -338,9 +352,22 @@ fun detectStopConditionFromTexts(visibleTexts: List<String>): StopRule? {
                 "شراء الآن", "شراء الان", "ادفع الآن", "ادفع الان",
                 "بطاقة ائتمان", "بطاقه ائتمان", "أضف بطاقة", "اضف بطاقه",
                 "payment", "checkout", "buy now", "confirm purchase",
-                "السعر", "اشترك الآن", "اشترك الان"
+                // v1.0.26 (98): «السعر» removed — as a substring it matched
+                // any description mentioning prices, so a FREE app whose
+                // page shows in-app-purchase prices was reported PAYWALL
+                // («هذا التطبيق مدفوع») and the install task aborted. The
+                // remaining phrases are explicit payment actions, not a
+                // bare noun. «اشترك الآن» stays: a subscribe-now button is
+                // a payment action, not a description.
+                "اشترك الآن", "اشترك الان"
             )
         ) -> StopRule.PAYWALL
+        // v1.0.26 (98 — reviewed, kept): «login» / «create account» as
+        // substrings were reviewed with «السعر» above. Unlike «السعر»
+        // they are action phrases for screens that actually demand a
+        // login, and a description merely mentioning «login» is rare —
+        // the stop direction is safe and the false-positive surface is
+        // far smaller than a bare price noun on every free-app page.
         screenContainsAny(
             visibleTexts,
             listOf(
