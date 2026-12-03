@@ -5,7 +5,7 @@ on:
       tag:
         description: "Release tag (e.g. v1.0.11)"
         required: true
-        default: "v1.0.23"
+        default: "v1.0.24"
 permissions:
   contents: write
 jobs:
@@ -72,32 +72,21 @@ jobs:
           echo "Using apksigner: $APKSIGNER"
           "$APKSIGNER" verify --print-certs --verbose app/build/outputs/apk/release/app-release.apk
           sha256sum app/build/outputs/apk/release/app-release.apk
+      - name: Verify release notes
+        run: |
+          test -s RELEASE_NOTES.md
+          grep -q "1.0.24" RELEASE_NOTES.md
       - name: Create GitHub Release with the signed APK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
         run: |
+          # F1 (v1.0.24): الملاحظات تُقرأ من RELEASE_NOTES.md في جذر المستودع
+          # (--notes-file) بدل نسخة مضمّنة هنا — النسخة المضمّنة كانت تتكرر
+          # قديمة عند كل إصدار. النمط من Vibe (body_path: RELEASE_NOTES.md).
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" app/build/outputs/apk/release/app-release.apk --clobber
-            gh release edit "$TAG" --title "وكيل الهاتف $TAG" --notes "## وكيل الهاتف v1.0.23
-
-            - المنفّذ العام — الشريحة الأولى: قل «نزّل وثبّت تطبيق X» فينقلك الوكيل إلى صفحة التطبيق في Play Store، ويعرض خطة التثبيت، ويطلب موافقتك الصريحة على التطبيق المحدد قبل أي خطوة، ثم يراقب اكتمال التثبيت ويبلّغك «تم التثبيت» مع زر لفتح التطبيق. التطبيق المدفوع يتوقف عند شاشة الدفع ولا يشتري أبداً، وتحذير Play Protect يوقف التنفيذ فوراً.
-            - مهمة داخل لعبة — الشريحة الصادقة: قل «اضغط زر ابدأ في لعبة X» فيفتح الوكيل اللعبة ويخبرك بما يراه على الشاشة وينقر الزر المسمّى الظاهر ثم يتحقق من تغيّر الشاشة، بحد 10 خطوات. إن كانت اللعبة ترسم واجهتها بنفسها (Unity/Canvas) ولا تعرض أزراراً مقروءة، يقول الوكيل ذلك بصراحة ولا ينقر أعمى.
-            - افتراضياً يضغط علي زر «تثبيت» بيده والوكيل يكتفي بالمراقبة؛ نقر الوكيل للزر موجود خلف مفتاح متوقف افتراضياً بانتظار قرار علي (سؤال Q1).
-            - لا تثبيت صامت، ولا تنزيل APK من خارج المتجر، ولا شراء — هذه خارج هذا الإصدار بقرار تصميمي موثّق.
-
-            للتثبيت: حمّل app-release.apk وثبّته فوق النسخة الحالية دون حذفها — لا تحذف التطبيق أولاً، حتى تبقى محادثاتك ومهامك.
-
-            ملاحظة عن الأذونات: مكتبة WorkManager 2.12.0 تدمج إذنَي FOREGROUND_SERVICE و WAKE_LOCK (عاديان، بلا طلب من المستخدم) في الـ APK المدمج؛ التطبيق نفسه لا يستدعي setForeground ولا يمسك WakeLock، ولم يُضف التطبيق أي عنصر إذن جديد في هذا الإصدار."
+            gh release edit "$TAG" --title "وكيل الهاتف $TAG" --notes-file RELEASE_NOTES.md
           else
-            gh release create "$TAG" app/build/outputs/apk/release/app-release.apk --title "وكيل الهاتف $TAG" --notes "## وكيل الهاتف v1.0.23
-
-            - المنفّذ العام — الشريحة الأولى: قل «نزّل وثبّت تطبيق X» فينقلك الوكيل إلى صفحة التطبيق في Play Store، ويعرض خطة التثبيت، ويطلب موافقتك الصريحة على التطبيق المحدد قبل أي خطوة، ثم يراقب اكتمال التثبيت ويبلّغك «تم التثبيت» مع زر لفتح التطبيق. التطبيق المدفوع يتوقف عند شاشة الدفع ولا يشتري أبداً، وتحذير Play Protect يوقف التنفيذ فوراً.
-            - مهمة داخل لعبة — الشريحة الصادقة: قل «اضغط زر ابدأ في لعبة X» فيفتح الوكيل اللعبة ويخبرك بما يراه على الشاشة وينقر الزر المسمّى الظاهر ثم يتحقق من تغيّر الشاشة، بحد 10 خطوات. إن كانت اللعبة ترسم واجهتها بنفسها (Unity/Canvas) ولا تعرض أزراراً مقروءة، يقول الوكيل ذلك بصراحة ولا ينقر أعمى.
-            - افتراضياً يضغط علي زر «تثبيت» بيده والوكيل يكتفي بالمراقبة؛ نقر الوكيل للزر موجود خلف مفتاح متوقف افتراضياً بانتظار قرار علي (سؤال Q1).
-            - لا تثبيت صامت، ولا تنزيل APK من خارج المتجر، ولا شراء — هذه خارج هذا الإصدار بقرار تصميمي موثّق.
-
-            للتثبيت: حمّل app-release.apk وثبّته فوق النسخة الحالية دون حذفها — لا تحذف التطبيق أولاً، حتى تبقى محادثاتك ومهامك.
-
-            ملاحظة عن الأذونات: مكتبة WorkManager 2.12.0 تدمج إذنَي FOREGROUND_SERVICE و WAKE_LOCK (عاديان، بلا طلب من المستخدم) في الـ APK المدمج؛ التطبيق نفسه لا يستدعي setForeground ولا يمسك WakeLock، ولم يُضف التطبيق أي عنصر إذن جديد في هذا الإصدار."
+            gh release create "$TAG" app/build/outputs/apk/release/app-release.apk --title "وكيل الهاتف $TAG" --notes-file RELEASE_NOTES.md
           fi
