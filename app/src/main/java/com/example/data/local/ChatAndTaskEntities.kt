@@ -100,7 +100,44 @@ interface AgentTaskDao {
 
     @Query("UPDATE agent_tasks SET isCancelled = 1 WHERE id = :id")
     suspend fun markCancelled(id: Long)
+
+    // v1.0.26 (75b — unique alarm request code from the Room row id):
+    // the alarm code is derived from the row id returned by insertTask,
+    // so the creation flow is insert (code null) -> derive -> schedule ->
+    // store the code here. A row whose code was never stored keeps null
+    // (scheduling failed, or this update failed) and the boot path falls
+    // back to the same value — see alarmRequestCodeForRowId below.
+    @Query("UPDATE agent_tasks SET alarmRequestCode = :code WHERE id = :id")
+    suspend fun updateAlarmRequestCode(id: Long, code: Int)
 }
+
+/**
+ * v1.0.26 (75b): the alarm request code for a reminder/task row is the
+ * row id itself. Two rows always get different codes (Room ids are
+ * unique), so two reminders created in the same 100ms bucket can no
+ * longer silently replace each other via FLAG_UPDATE_CURRENT — the old
+ * derivation `((dueMillis / 100L) % Int.MAX_VALUE).toInt()` in
+ * CommandsViewModel and `(currentTimeMillis % Int.MAX_VALUE).toInt()` in
+ * CommandExecutor both collided by time bucket.
+ *
+ * Consistency, by construction: BootRescheduleDecider.requestCodeFor
+ * prefers the stored code and falls back to `task.id.toInt()` — exactly
+ * this value. So a row whose stored code is null (scheduling failed, or
+ * the post-schedule update below failed) reschedules at boot with the
+ * SAME PendingIntent the alarm was created with: the boot pass overwrites
+ * it instead of duplicating it, and cancel (which reads the stored code)
+ * simply finds nothing to cancel for a never-stored row. The other
+ * request-code users already live in this space: ReminderPolicyManager
+ * fires missed reminders with `task.id.toInt()`, and the night alarm uses
+ * 90300, far above any row id in practice. Old rows keep their stored
+ * time-derived codes untouched (boot prefers stored), so nothing already
+ * scheduled changes meaning.
+ *
+ * Row ids from Room @Insert with REPLACE are the inserted row id (> 0);
+ * callers must only call this with a valid id (the creation flow checks
+ * `rowId > 0` and leaves the code null otherwise).
+ */
+fun alarmRequestCodeForRowId(rowId: Long): Int = rowId.toInt()
 
 class ChatHistoryRepository(
     private val chatMessageDao: ChatMessageDao,
@@ -164,6 +201,14 @@ class ChatHistoryRepository(
 
     suspend fun cancelTask(id: Long) {
         agentTaskDao.markCancelled(id)
+    }
+
+    // v1.0.26 (75b): store the alarm request code derived from the row id
+    // after scheduling. Callers keep null semantics on failure (runCatching
+    // at the call site): a row that was never updated keeps null, and the
+    // boot path falls back to the same id-derived value.
+    suspend fun setTaskAlarmRequestCode(id: Long, code: Int) {
+        agentTaskDao.updateAlarmRequestCode(id, code)
     }
 }
 
