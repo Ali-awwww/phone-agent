@@ -819,7 +819,7 @@ object ChatIntentRouter {
      * المتجر، فيفشل النقر والبحث به.
      */
     private fun stripQuotes(value: String): String {
-        val quoteChars = setOf('«', '»', '“', '”', '‘', '’', '"', '\\'', '`')
+        val quoteChars = setOf('«', '»', '“', '”', '‘', '’', '"', '\'', '`')
         return value.filterNot { it in quoteChars }.trim()
     }
 
