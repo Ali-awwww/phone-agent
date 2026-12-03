@@ -150,9 +150,11 @@ class GameTaskDriver(
         machine.onStepCompleted()
 
         // 4. الزر المطلوب: هل هو ظاهر أصلاً؟ بلا ظهور لا نقر.
-        val normalizedButton = normalizeForTaskMatch(buttonLabel)
-        val buttonVisible = visibleButtons.any { normalizeForTaskMatch(it).contains(normalizedButton) } ||
-            observation.snapshot.visibleTexts.any { normalizeForTaskMatch(it).contains(normalizedButton) }
+        // (F5 — v1.0.24: مطابقة دقيقة بعد التطبيع عبر screenContainsExactLabel،
+        // نفس تحصين اكتمال التثبيت D9/D10 — المطابقة الجزئية كانت تطابق
+        // «ابدأ» داخل «ابدأ اللعب» مثلاً، فينقر زراً غير المطلوب.)
+        val buttonVisible = screenContainsExactLabel(visibleButtons, listOf(buttonLabel)) ||
+            screenContainsExactLabel(observation.snapshot.visibleTexts, listOf(buttonLabel))
         if (!buttonVisible) {
             return fail(
                 machine, visibleButtons, observation.snapshot.visibleTexts.take(10), null,
