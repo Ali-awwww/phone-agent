@@ -615,7 +615,7 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         endYRatio: Float,
         durationMs: Long = 650L
     ): Boolean {
-        return performSwipe(startXRatio, startYRatio, endXRatio, durationMs)
+        return performSwipe(startXRatio, startYRatio, endXRatio, endYRatio, durationMs)
     }
 
     private suspend fun dispatchGestureSuspend(gesture: GestureDescription): Boolean {
