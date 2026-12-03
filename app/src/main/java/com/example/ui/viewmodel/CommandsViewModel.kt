@@ -2965,7 +2965,7 @@ class CommandsViewModel(
                 minute = intent.minute
             )
             val generatedCode = ((dueMillis / 100L) % Int.MAX_VALUE).toInt().coerceAtLeast(1001)
-            val scheduledOk = scheduleExactAlarmInternal(
+            val (scheduledOk, wasExact) = scheduleExactAlarmInternal(
                 requestCode = generatedCode,
                 dueAtMillis = dueMillis,
                 title = "${intent.taskType.titleAr}: ${intent.title}",
@@ -2974,7 +2974,16 @@ class CommandsViewModel(
             if (scheduledOk) {
                 requestCode = generatedCode
                 val formatted = SimpleDateFormat("hh:mm a", Locale("ar")).format(Date(dueMillis))
-                scheduleNoteAr = " (مجدول بدقة عند الساعة $formatted)"
+                scheduleNoteAr = if (wasExact) {
+                    " (مجدول بدقة عند الساعة $formatted)"
+                } else {
+                    // v1.0.25 (75a): never claim exact scheduling when the
+                    // exact-alarm permission is missing — the alarm is set
+                    // with setAndAllowWhileIdle and may fire late. The
+                    // re-grant path already exists in the permissions screen
+                    // (PermissionHelper opens the exact-alarm settings).
+                    " (مُجدول عند الساعة $formatted — قد يتأخر قليلاً لأن إذن المنبه الدقيق غير ممنوح)"
+                }
             } else {
                 scheduleNoteAr = " (محفوظ في قائمتك مع تعذر جدولة منبه النظام)"
             }
@@ -4462,12 +4471,16 @@ class CommandsViewModel(
         }
     }.trim()
 
+    // v1.0.25 (item 75a — honest scheduling): returns (scheduled, exact).
+    // The old Boolean hid the inexact fallback: the caller said "مجدول
+    // بدقة" whenever scheduling returned true, even when the exact-alarm
+    // permission was missing and setAndAllowWhileIdle was used instead.
     private fun scheduleExactAlarmInternal(
         requestCode: Int,
         dueAtMillis: Long,
         title: String,
         message: String
-    ): Boolean {
+    ): Pair<Boolean, Boolean> {
         return try {
             ReminderReceiver.ensureReminderChannel(appContext)
             val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -4488,10 +4501,10 @@ class CommandsViewModel(
             } else {
                 alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dueAtMillis, pendingIntent)
             }
-            true
+            true to canExact
         } catch (e: Exception) {
             Log.e(TAG, "Exact alarm scheduling failed", e)
-            false
+            false to false
         }
     }
 
