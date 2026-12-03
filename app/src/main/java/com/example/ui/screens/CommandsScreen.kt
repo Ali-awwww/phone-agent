@@ -298,6 +298,7 @@ fun CommandsScreen(
     ) {
         Column(
             modifier = Modifier
+            modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 680.dp)
                 .padding(horizontal = 12.dp),
@@ -492,12 +493,11 @@ fun CommandsScreen(
                         }
                     }
                 }
-
                 NetworkConnectivityIndicator(
                     networkTier = state.networkTier,
                     queuedCommandsCount = state.queuedCommandsCount
                 )
-
+                
                 val activeError = state.activeError
                 if (activeError != null) {
                     CompactErrorCard(
@@ -863,6 +863,55 @@ fun CommandsScreen(
             nextStep = state.pendingApprovalNextStep,
             onApprove = { viewModel.resolveApproval(true) },
             onReject = { viewModel.resolveApproval(false) }
+        )
+    }
+
+    // حوار موافقة التثبيت الصريح (v1.0.23 — المنفّذ العام): الاسم + الحزمة +
+    // «من Play Store» قبل أي خطوة تثبيت. الرفض أو الإغلاق = إلغاء، بلا تنفيذ.
+    state.pendingInstallConsent?.let { consent ->
+        AlertDialog(
+            onDismissRequest = { viewModel.declineInstallConsent() },
+            containerColor = CyberSurfaceNavy,
+            titleContentColor = CyberTextPrimary,
+            textContentColor = CyberTextPrimary,
+            title = {
+                Text(
+                    text = "تأكيد تثبيت تطبيق",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = consent.consentTextAr,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.confirmInstallConsent() },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("confirm_install_button"),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StatusCancelled,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("نعم، ثبّته", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { viewModel.declineInstallConsent() },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("cancel_install_button"),
+                    border = BorderStroke(1.dp, CyberBorderGlow)
+                ) {
+                    Text("إلغاء", color = CyberTextPrimary)
+                }
+            }
         )
     }
 
@@ -2289,80 +2338,80 @@ private fun NightRunLogRow(
                 imageVector = Icons.Rounded.Schedule,
                 contentDescription = "سجل الوكيل الليلي",
                 tint = CyberElectricCyan,
-                modifier = Modifier.size(16.dp)
-            )
-            Column(
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "الوكيل الليلي — آخر تشغيل",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = CyberTextPrimary
-                )
-                Text(
-                    text = when {
-                        !nightEnabled -> "متوقف — فعّل «الوكيل الليلي» من المفتاح أعلاه " +
-                            "ليعمل فحص 03:00 وتجهيز ملخص اليوم وفحص التحديث ليلاً."
-                        !ranTonight -> "لم يعمل الليلة بعد — سيعمل عند 03:00 إن كان " +
-                            "الهاتف يعمل. إن لم يعمل، تحقق من التشغيل التلقائي " +
-                            "وإعفاء البطارية."
-                        else -> {
-                            val time = SimpleDateFormat("dd/MM HH:mm", Locale("ar"))
-                                .format(Date(log.lastRunAtMillis))
-                            "آخر تشغيل $time — أُعيدت جدولة ${log.rescheduledCount} · " +
-                                "فائت ${log.missedCount} · تم تخطيه ${log.skippedCount}"
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "الوكيل الليلي — آخر تشغيل",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CyberTextPrimary
+                                )
+                                Text(
+                                    text = when {
+                                        !nightEnabled -> "متوقف — فعّل «الوكيل الليلي» من المفتاح أعلاه " +
+                                            "ليعمل فحص 03:00 وتجهيز ملخص اليوم وفحص التحديث ليلاً."
+                                        !ranTonight -> "لم يعمل الليلة بعد — سيعمل عند 03:00 إن كان " +
+                                            "الهاتف يعمل. إن لم يعمل، تحقق من التشغيل التلقائي " +
+                                            "وإعفاء البطارية."
+                                        else -> {
+                                            val time = SimpleDateFormat("dd/MM HH:mm", Locale("ar"))
+                                                .format(Date(log.lastRunAtMillis))
+                                            "آخر تشغيل $time — أُعيدت جدولة ${log.rescheduledCount} · " +
+                                                "فائت ${log.missedCount} · تم تخطيه ${log.skippedCount}"
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = CyberTextSecondary
+                                )
+                                if (ranTonight && log.hasSummary) {
+                                    val preparedTime = SimpleDateFormat("HH:mm", Locale("ar"))
+                                        .format(Date(log.summaryPreparedAtMillis))
+                                    Text(
+                                        text = "ملخص اليوم مُجهز $preparedTime — ${log.summaryTaskCount} مهام · " +
+                                            "${log.summaryReminderCount} تذكيرات · ${log.summaryMessageCount} رسائل",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = CyberTextSecondary
+                                    )
+                                }
+                                if (ranTonight) {
+                                    Text(
+                                        text = when {
+                                            !log.updateChecked && log.updateCheckFailed -> "التحديث: تعذّر فحصه الليلة — سيُعاد الفحص غداً."
+                                            !log.updateChecked -> "التحديث: لم يُفحص الليلة (بلا شبكة)."
+                                            log.updateAvailable -> "التحديث: يوجد تحديث " +
+                                                "${log.updateLatestVersion ?: ""} — ستظهر بطاقته في المحادثة."
+                                            else -> "التحديث: لا يوجد تحديث جديد."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = CyberTextSecondary
+                                    )
+                                }
+                                if (ranTonight && log.duplicateCodeCount > 0) {
+                                    Text(
+                                        text = "تنبيه: ${log.duplicateCodeCount} مهمة أُسقطت لرمز طلب مكرر — " +
+                                            "مهام مختلفة تشترك في رمز المنبه نفسه، بالوقت نفسه أو بأوقات مختلفة.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = StatusPending
+                                    )
+                                }
+                                if (ranTonight && !log.exactAlarmAvailable) {
+                                    Text(
+                                        text = "تنبيه: إذن المنبه الدقيق غير ممنوح — تُجدول التذكيرات بلا دقة.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = StatusPending
+                                    )
+                                }
+                                if (log.hasError) {
+                                    Text(
+                                        text = "خطأ في آخر تشغيل: ${log.errorMessage}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = StatusPending
+                                    )
+                                }
+                            }
                         }
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CyberTextSecondary
-                )
-                if (ranTonight && log.hasSummary) {
-                    val preparedTime = SimpleDateFormat("HH:mm", Locale("ar"))
-                        .format(Date(log.summaryPreparedAtMillis))
-                    Text(
-                        text = "ملخص اليوم مُجهز $preparedTime — ${log.summaryTaskCount} مهام · " +
-                            "${log.summaryReminderCount} تذكيرات · ${log.summaryMessageCount} رسائل",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CyberTextSecondary
-                    )
+                    }
                 }
-                if (ranTonight) {
-                    Text(
-                        text = when {
-                            !log.updateChecked && log.updateCheckFailed -> "التحديث: تعذّر فحصه الليلة — سيُعاد الفحص غداً."
-                            !log.updateChecked -> "التحديث: لم يُفحص الليلة (بلا شبكة)."
-                            log.updateAvailable -> "التحديث: يوجد تحديث " +
-                                "${log.updateLatestVersion ?: ""} — ستظهر بطاقته في المحادثة."
-                            else -> "التحديث: لا يوجد تحديث جديد."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CyberTextSecondary
-                    )
-                }
-                if (ranTonight && log.duplicateCodeCount > 0) {
-                    Text(
-                        text = "تنبيه: ${log.duplicateCodeCount} مهمة أُسقطت لرمز طلب مكرر — " +
-                            "مهام مختلفة تشترك في رمز المنبه نفسه، بالوقت نفسه أو بأوقات مختلفة.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StatusPending
-                    )
-                }
-                if (ranTonight && !log.exactAlarmAvailable) {
-                    Text(
-                        text = "تنبيه: إذن المنبه الدقيق غير ممنوح — تُجدول التذكيرات بلا دقة.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StatusPending
-                    )
-                }
-                if (log.hasError) {
-                    Text(
-                        text = "خطأ في آخر تشغيل: ${log.errorMessage}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StatusPending
-                    )
-                }
-            }
-        }
-    }
-}
