@@ -917,7 +917,7 @@ class Phase8GameGateModesTrashTest {
         val (localDb, localVm, _) = buildIsolatedTrashVm()
         val collected = mutableListOf<Int>()
         val collectJob = launch {
-            localVm.uiState.collect {rashItems.size) }
+            localVm.uiState.collect { collected.add(it.trashItems.size) }
         }
         composeRule.waitForIdle()
         assertTrue(collected.isNotEmpty())
