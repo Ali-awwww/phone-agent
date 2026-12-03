@@ -91,6 +91,31 @@ sealed interface ChatRouteIntent {
         val rawCommand: String
     ) : ChatRouteIntent
 
+    /**
+     * تنزيل وتثبيت تطبيق من Play Store محلياً (v1.0.23 — المنفّذ العام).
+     * appQuery اسم التطبيق كما قاله علي؛ packageName إن أعطى حزمة صريحة
+     * (com.…‎)؛ installThisOpenApp true لأمر «ثبّت هذا التطبيق» حين تكون
+     * صفحة التفاصيل مفتوحة أمامه في المتجر (بلا حزمة معروفة).
+     * الكشف محلي حتمي (بحث §6.2) — لا تخطيط نموذج لتدفق التثبيت.
+     */
+    data class LocalInstallApp(
+        val appQuery: String,
+        val packageName: String?,
+        val installThisOpenApp: Boolean,
+        val rawCommand: String
+    ) : ChatRouteIntent
+
+    /**
+     * مهمة زر مسمّى واحد في لعبة (v1.0.23 — الشريحة الصادقة، بحث §4):
+     * فتح اللعبة وقراءة شاشتها ثم نقر زر ظاهر واحد مع تحقق.
+     * gameQuery اسم اللعبة، buttonLabel الزر المطلوب كما قاله علي.
+     */
+    data class LocalGameTask(
+        val gameQuery: String,
+        val buttonLabel: String,
+        val rawCommand: String
+    ) : ChatRouteIntent
+
     data class ActivateAgentMode(
         val mode: AgentMode,
         val enable: Boolean,
@@ -221,6 +246,20 @@ object ChatIntentRouter {
         detectLocalDialPhoneIntent(raw, norm)?.let { return it }
         detectLocalOpenAppIntent(raw, norm)?.let { return it }
 
+        // 4.6 المنفّذ العام (v1.0.23): تثبيت تطبيق / زر مسمّى في لعبة —
+        // قبل مسار Gemini (الخطوة 5) لأن أفعال «نزّل/ثبّت/اضغط زر…» تطابق
+        // أفعال مسار التنفيذ العام، ولأن التثبيت خطة محلية حتمية أصلاً
+        // (بحث §6.2) لا يحتاج نموذجاً. الترتيب مقصود: «افتح تطبيق X» أعلاه
+        // يلتقط «افتح» فقط، وهنا «نزّل/ثبّت» و«اضغط زر… في لعبة…».
+        detectLocalInstallAppIntent(raw, norm)?.let { return it }
+        detectLocalGameTaskIntent(raw, norm)?.let { return it }
+
+        // FIX ROUND 1 (D5/D6/D7): أمر تثبيت/زر بلا هدف حقيقي لا يُوجَّه
+        // للتنفيذ — بل سؤال توضيح صادق («أي تطبيق؟» / «أي زر؟» /
+        // «في أي لعبة؟») قبل أن يسلك مسار Gemini العام.
+        bareInstallClarification(raw, norm)?.let { return ChatRouteIntent.ConversationalChat(it) }
+        bareGameTaskClarification(raw, norm)?.let { return ChatRouteIntent.ConversationalChat(it) }
+
         // 5. أوامر الهاتف التنفيذية داخل التطبيقات والإعدادات (Flash)
         if (isPhoneUsageCommand(norm, knownAppNames)) {
             return ChatRouteIntent.ExecuteCommandPlan(raw)
@@ -259,6 +298,8 @@ object ChatIntentRouter {
             is ChatRouteIntent.LocalSetRingerMode,
             is ChatRouteIntent.LocalSetBrightness,
             is ChatRouteIntent.LocalOpenAppInfo,
+            is ChatRouteIntent.LocalInstallApp,
+            is ChatRouteIntent.LocalGameTask,
             is ChatRouteIntent.ActivateAgentMode -> ModelRouteTier.FLASH
         }
     }
@@ -773,6 +814,229 @@ object ChatIntentRouter {
     }
 
     /**
+     * FIX ROUND 1 (D4): يجرّد علامات التنصيص العربية «» والإنجليزية "" و''
+     * من الاسم المستخرج — الاقتباس لا يطابق نص الزر على الشاشة ولا بحث
+     * المتجر، فيفشل النقر والبحث به.
+     */
+    private fun stripQuotes(value: String): String {
+        val quoteChars = setOf('«', '»', '“', '”', '‘', '’', '"', '\'', '`')
+        return value.filterNot { it in quoteChars }.trim()
+    }
+
+    /** أدب الطلب اللاحق الذي يلوّث الاسم إن بقي في آخره (D3). */
+    private val TRAILING_POLITENESS_REGEX = Regex(
+        "\\s+(?:من\\s+فضلكم?|لو\\s+سمحت(?:م)?|رجاء[\\u064B]?|فضلا[\\u064B]?|إذا\\s+سمحت|ان\\s+سمحت|إن\\s+سمحت|بعد\\s+إذنك|من\\s+بعد\\s+إذنك)\\s*$"
+    )
+
+    /** «لي» البادئة (D1) — مع صيغة «لـ» الملصقة. */
+    private val LEADING_LI_REGEX = Regex("^(?:لي\\s+|لـ)")
+
+    /** اسم جنس بادئ («تطبيق»/«التطبيق»/«البرنامج»/«لعبة»…) — ضجيج لا اسم (D2). */
+    private val LEADING_APP_WORD_REGEX = Regex("^(?:ال)?(?:تطبيق|برنامج|لعبة|لعبه)\\s+")
+
+    /**
+     * ينظّف هدف التثبيت المستخرج (FIX ROUND 1، D1–D5):
+     * - يجرّد التنصيص (D4) وعلامات الترقيم الختامية؛
+     * - يحذف أدب الطلب اللاحق «من فضلك»/«لو سمحت»/«رجاءً»… (D3)؛
+     * - يحذف «لي» البادئة (D1) واسم الجنس البادئ بصيغتيه «تطبيق» و
+     *   «التطبيق» (D2) — بالتكرار حتى الثبات («لي التطبيق الفلاني» →
+     *   «الفلاني»)؛
+     * - يحذف «لي» اللاحقة («ثبّت واتساب لي» → «واتساب») و«من المتجر».
+     * قد يعيد سلسلة فارغة — على المتصل رفضها (D5).
+     */
+    private fun cleanInstallTarget(rawTarget: String): String {
+        var target = stripQuotes(rawTarget)
+            .replace(Regex("[؟?.!]+$"), "")
+            .trim()
+        var previous: String
+        do {
+            previous = target
+            target = target.replace(TRAILING_POLITENESS_REGEX, "").trim()
+        } while (target != previous)
+        do {
+            previous = target
+            target = target
+                .replace(LEADING_LI_REGEX, "")
+                .replace(LEADING_APP_WORD_REGEX, "")
+                .trim()
+        } while (target != previous)
+        target = target
+            .replace(Regex("\\s+لي\\s*$"), "")
+            .replace(Regex("\\s+(?:من\\s+المتجر|من\\s+متجر\\s+بلاي|من\\s+play\\s+store)\\s*$"), "")
+            .trim()
+        return stripQuotes(target).replace(Regex("[؟?.!]+$"), "").trim()
+    }
+
+    /** هل الهدف المنظَّف ضجيج لا يسمّي تطبيقاً («التطبيق»/«لي»/«تحديثات»…)؟ (D5) */
+    private fun isInstallNoiseTarget(target: String): Boolean {
+        if (target.isBlank()) return true
+        val norm = normalizeDigitsAndArabic(target)
+        if (norm in setOf(
+                "التطبيق", "البرنامج", "اللعبة", "اللعبه",
+                "تطبيق", "برنامج", "لعبة", "لعبه", "لي", "هذا",
+                "هذا التطبيق", "هذا البرنامج",
+                "التطبيقات", "تطبيقات", "الالعاب", "التحديثات", "تحديثات"
+            )
+        ) return true
+        return norm.contains("تحديث")
+    }
+
+    /** ينظّف تسمية زر/لعبة مستخرجة: تجريد التنصيص وحذف «زر»/«لعبة» البادئة (D4/D6/D7). */
+    private fun cleanGameLabel(rawValue: String): String {
+        var label = stripQuotes(rawValue).replace(Regex("[؟?.!]+$"), "").trim()
+        var previous: String
+        do {
+            previous = label
+            label = label
+                .replace(Regex("^(?:ال)?زر\\s+"), "")
+                .replace(Regex("^(?:ال)?(?:لعبة|لعبه)\\s+"), "")
+                .trim()
+        } while (label != previous)
+        return stripQuotes(label).replace(Regex("[؟?.!]+$"), "").trim()
+    }
+
+    /** هل القيمة المنظَّفة وهمية («لعبة»/«زر» وحدهما لا يسمّيان شيئاً)؟ (D6/D7) */
+    private fun isGameNoiseName(value: String): Boolean {
+        val norm = normalizeDigitsAndArabic(value).trim()
+        return norm.isBlank() || norm in setOf("لعبة", "لعبه", "اللعبة", "اللعبه", "زر", "الزر")
+    }
+
+    /**
+     * كاشف أمر التثبيت (FIX ROUND 1، D1): بدائل «نزل لي»/«ثبّت لي»
+     * قبل الفعل العاري — ترتيب التناوب في الـ regex كان يطابق «نزل»
+     * أولاً فيبقى «لي» في الهدف. التنظيف في cleanInstallTarget حاجز
+     * ثانٍ إن تغيّر الترتيب مستقبلاً.
+     */
+    private val installVerbRegex = Regex(
+        "^(?:من\\s+فضلك\\s+)?(?:نزل لي|نزّل لي|ثبت لي|ثبّت لي|حمل لي|حمّل لي|نزل|نزّل|ثبت|ثبّت|حمل|حمّل|ركب|ركّب|\\binstall\\b|\\bdownload\\b)\\s+(?:تطبيق\\s+|برنامج\\s+|لعبة\\s+|لعبه\\s+)?(.+)$",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** كاشف أمر زر اللعبة — يُستخدم في الكشف وفي توضيح الأمر الناقص (D6/D7). */
+    private val gameTaskRegex = Regex(
+        "^(?:من\\s+فضلك\\s+)?(?:اضغط|انقر|دوس|\\btap\\b|\\bclick\\b)\\s+(?:زر\\s+|على\\s+زر\\s+|علي\\s+زر\\s+)?(.+?)\\s+(?:في|داخل|من)\\s+(?:لعبة\\s+|لعبه\\s+)?(.+)$",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * توضيح أمر تثبيت بلا هدف حقيقي (FIX ROUND 1، D5): «ثبّت التطبيق» /
+     * «ثبّت لي» / «نزل لي التطبيق» تطابق فعل التثبيت لكن هدفها المنظَّف
+     * ضجيج — يعيد سؤال «أي تطبيق؟» الصريح بدل توجيهها للتثبيت. يعيد
+     * null إن لم يكن الأمر أمر تثبيت أصلاً أو كان هدفه حقيقياً.
+     */
+    private fun bareInstallClarification(raw: String, norm: String): String? {
+        val match = installVerbRegex.find(raw) ?: installVerbRegex.find(norm) ?: return null
+        val target = cleanInstallTarget(match.groupValues[1])
+        if (!isInstallNoiseTarget(target)) return null
+        return "أي تطبيق تريد تثبيته؟ لم تذكر اسم تطبيق — قل مثلاً «نزّل تطبيق واتساب»."
+    }
+
+    /**
+     * توضيح أمر زر لعبة ناقص (FIX ROUND 1، D6/D7): زر بلا لعبة مسماة
+     * («اضغط زر ابدأ في لعبة») أو لعبة بلا زر مسمّى («اضغط زر في لعبة
+     * X») — يعيد السؤال الصريح المناسب. يعيد null إن لم يكن الأمر أمر
+     * زر لعبة أصلاً أو كان مكتملاً.
+     */
+    private fun bareGameTaskClarification(raw: String, norm: String): String? {
+        val match = gameTaskRegex.find(raw) ?: gameTaskRegex.find(norm) ?: return null
+        val button = cleanGameLabel(match.groupValues[1])
+        val game = cleanGameLabel(match.groupValues[2])
+        val buttonNoise = isGameNoiseName(button)
+        val gameNoise = isGameNoiseName(game)
+        return when {
+            buttonNoise && gameNoise -> "أي زر وفي أي لعبة؟ قل مثلاً «اضغط زر ابدأ في لعبة سباق المعلومات»."
+            buttonNoise -> "أي زر تريد أن أضغطه في لعبة «$game»؟ قل مثلاً «اضغط زر ابدأ في لعبة $game»."
+            gameNoise -> "في أي لعبة تريد أن أضغط زر «$button»؟ قل مثلاً «اضغط زر $button في لعبة سباق المعلومات»."
+            else -> null
+        }
+    }
+
+    /**
+     * كشف أمر تنزيل/تثبيت تطبيق محلياً (v1.0.23، بحث §6.2):
+     * «نزّل تطبيق X» / «ثبّت تطبيق X» / «حمّل X» / «نزّل X» / «ثبّت X»
+     * / «ثبّت com.example.app» / «ثبّت هذا التطبيق».
+     * - حزمة صريحة (com.…‎) تُستخدم مباشرة — لا بحث ولا تخمين.
+     * - اسم فقط → بحث المتجر + عرض النتائج على علي للاختيار (لا تثبيت
+     *   تلقائي لأول نتيجة أبداً — بحث §5).
+     * - «هذا التطبيق» → التثبيت من صفحة المتجر المفتوحة أمامه.
+     * الأسئلة المعلوماتية («ما هو التثبيت؟») والمركبة («... ثم افتح ...»)
+     * تُترك لمسارها المعتاد. «ثبّت تحديثات التطبيقات» ليست أمر تثبيت
+     * لتطبيق محدد — تُترك لمسار Gemini.
+     */
+    private fun detectLocalInstallAppIntent(raw: String, norm: String): ChatRouteIntent.LocalInstallApp? {
+        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)(?:\\s|$)")
+            .containsMatchIn(norm)
+        if (isInformationalQuestion) return null
+
+        val compoundMarkers = listOf(" ثم ", " وبعد", " وافتح", " وابحث", " وارسل", " واضغط")
+        if (compoundMarkers.any { norm.contains(it) }) return null
+
+        // «ثبّت هذا التطبيق» / «نزّل هذا التطبيق» — من صفحة المتجر المفتوحة.
+        // المطابقة على النص الخام أولاً (يحفظ صياغة علي كما قالها) ثم على
+        // المطبَّع عند الحاجة — نفس نمط detectLocalDialPhoneIntent.
+        val thisAppRegex = Regex(
+            "^(?:من\\s+فضلك\\s+)?(?:نزل|نزّل|ثبت|ثبّت|حمل|حمّل|ركب|ركّب|install|download)\\s+(?:هذا\\s+)?(?:التطبيق|البرنامج|اللعبة|اللعبه)(?:\\s|$)",
+            RegexOption.IGNORE_CASE
+        )
+        if ((thisAppRegex.containsMatchIn(raw) || thisAppRegex.containsMatchIn(norm)) &&
+            (raw.contains("هذا التطبيق") || raw.contains("هذا البرنامج") ||
+                raw.contains("هذه اللعبة") || raw.contains("هذه اللعبه") ||
+                norm.contains("هذا التطبيق") || norm.contains("هذا البرنامج"))
+        ) {
+            return ChatRouteIntent.LocalInstallApp(
+                appQuery = "هذا التطبيق",
+                packageName = null,
+                installThisOpenApp = true,
+                rawCommand = raw
+            )
+        }
+
+        val match = installVerbRegex.find(raw) ?: installVerbRegex.find(norm) ?: return null
+
+        // FIX ROUND 1 (D1–D5): تنظيف مركزي للهدف (لي/ال/من فضلك/«») ثم
+        // رفض الهدف الوهمي («التطبيق»/«لي» وحدهما) بدل توجيهه للتثبيت.
+        val target = cleanInstallTarget(match.groupValues[1])
+        if (isInstallNoiseTarget(target)) return null
+
+        // حزمة صريحة تُستخدم مباشرة.
+        val packageName = target.takeIf { isValidPackageName(it) }
+        val appQuery = if (packageName != null) target else target
+        return ChatRouteIntent.LocalInstallApp(
+            appQuery = appQuery,
+            packageName = packageName,
+            installThisOpenApp = false,
+            rawCommand = raw
+        )
+    }
+
+    /**
+     * كشف أمر زر مسمّى واحد في لعبة محلياً (v1.0.23 — الشريحة الصادقة):
+     * «اضغط زر ابدأ في لعبة X» / «انقر زر العب في X» / «اضغط ابدأ في لعبة X».
+     * يتطلب زراً مسمّى ولعبة مسماة معاً؛ بلا زر («العب اللعبة») يسلك مسار
+     * اللعب العام، وبلا لعبة يُترك لمسار Gemini. الأوامر المركبة تُستثنى.
+     */
+    private fun detectLocalGameTaskIntent(raw: String, norm: String): ChatRouteIntent.LocalGameTask? {
+        val compoundMarkers = listOf(" ثم ", " وبعد", " وافتح", " وابحث", " وارسل")
+        if (compoundMarkers.any { norm.contains(it) }) return null
+
+        // المطابقة على النص الخام أولاً ليبقى اسم الزر واللعبة كما قالهما علي
+        // («ابدأ» لا «ابدا») — نفس نمط detectLocalDialPhoneIntent؛ والمطبَّع
+        // احتياط عند اختلاف الهمزات في النطق الصوتي.
+        val match = gameTaskRegex.find(raw) ?: gameTaskRegex.find(norm) ?: return null
+
+        // FIX ROUND 1 (D4/D6/D7): تجريد التنصيص، ورفض القيم الوهمية —
+        // «لعبة» وحدها ليست اسم لعبة و«زر» وحده ليس زراً.
+        val buttonLabel = cleanGameLabel(match.groupValues[1])
+        val gameQuery = cleanGameLabel(match.groupValues[2])
+        if (isGameNoiseName(buttonLabel) || isGameNoiseName(gameQuery)) return null
+        return ChatRouteIntent.LocalGameTask(
+            gameQuery = gameQuery,
+            buttonLabel = buttonLabel,
+            rawCommand = raw
+        )
+    }
+
+    /**
      * v1.0.22 (F3): كان هذا التنفيذ نسخة مكررة حرفياً من
      * BootRescheduleDecider.computeDueMillis (نفس الساعة/الدقيقة، نفس
      * الانقلاب للغد، نفس احتياط 10 دقائق) — فصار يستدعي القانوني وحده.
@@ -793,7 +1057,7 @@ object ChatIntentRouter {
             delayMinutes = delayMinutes
         )
     }
-
+    
     /**
      * Parses a JSON directive returned by Gemini during the general gameplay observe-and-act loop.
      */
