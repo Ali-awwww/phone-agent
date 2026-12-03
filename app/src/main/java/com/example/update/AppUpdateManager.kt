@@ -159,6 +159,18 @@ class AppUpdateManager(private val context: Context) {
                     }
                 } else {
                     _manualStatus.value = ManualUpdateStatus.UpToDate(CURRENT_VERSION)
+                    // v1.0.25 (item 77): clear the cached update exactly as
+                    // the silent path does on "no update" (:131-136) — else
+                    // a stale cached version keeps showing its card via the
+                    // cached path (:98-113) even after a manual "up to date"
+                    // (same false-card class as item 1, needs a showcase
+                    // tag rollback to trigger — rare, but the same bug).
+                    prefs.edit()
+                        .remove(KEY_CACHED_UPDATE_VERSION)
+                        .remove(KEY_CACHED_UPDATE_CHANGELOG)
+                        .remove(KEY_CACHED_UPDATE_APK_URL)
+                        .apply()
+                    _updateCardInfo.value = null
                 }
             }
         } catch (e: Exception) {
