@@ -215,6 +215,31 @@ object ToolRegistry {
         )
         register(
             AgentToolDefinition(
+                name = "install_app",
+                titleAr = "تنزيل وتثبيت تطبيق من Play Store",
+                descriptionAr = "تنزيل تطبيق وتثبيته من Play Store بخطة حتمية: فتح صفحة التطبيق، وموافقة صريحة على التطبيق المحدد بالاسم والحزمة قبل أي خطوة، ثم مراقبة اكتمال التثبيت باستطلاع PackageManager. الوكيل لا يشتري أبداً ولا يتجاوز تحذير Play Protect ولا يثبّت تطبيقاً صامتاً. افتراضياً يضغط المستخدم زر «تثبيت» بيده والوكيل يراقب فقط (نقر الوكيل للزر خلف مفتاح متوقف افتراضياً بانتظار قرار المستخدم — سؤال Q1).",
+                parameters = listOf(
+                    ToolParameter("appName", "string", "اسم التطبيق أو حزمته (com.…‎) أو «هذا التطبيق» لصفحة المتجر المفتوحة", true)
+                ),
+                requiresApproval = true,
+                category = "DEVICE"
+            )
+        )
+        register(
+            AgentToolDefinition(
+                name = "game_task",
+                titleAr = "مهمة زر مسمّى في لعبة",
+                descriptionAr = "فتح لعبة وقراءة شاشتها ثم النقر على زر مسمّى ظاهر واحد مع تحقق بإعادة قراءة الشاشة، بحد 10 خطوات. إن كانت اللعبة ترسم واجهتها بنفسها (Unity/Canvas) ولا تعرض أزراراً مقروءة، يتوقف الوكيل ويقول ذلك بصراحة ولا ينقر أعمى على إحداثيات.",
+                parameters = listOf(
+                    ToolParameter("gameName", "string", "اسم اللعبة", true),
+                    ToolParameter("buttonLabel", "string", "تسمية الزر المطلوب كما تظهر على الشاشة", true)
+                ),
+                requiresApproval = false,
+                category = "GAME"
+            )
+        )
+        register(
+            AgentToolDefinition(
                 name = AgentMode.LEARNING.toolName,
                 titleAr = AgentMode.LEARNING.titleAr,
                 descriptionAr = AgentMode.LEARNING.descriptionAr,
@@ -307,6 +332,8 @@ object ToolRegistry {
             is ChatRouteIntent.LocalSetRingerMode -> "set_ringer_mode"
             is ChatRouteIntent.LocalSetBrightness -> "set_brightness"
             is ChatRouteIntent.LocalOpenAppInfo -> "open_app_info"
+            is ChatRouteIntent.LocalInstallApp -> "install_app"
+            is ChatRouteIntent.LocalGameTask -> "game_task"
             is ChatRouteIntent.ActivateAgentMode -> intent.mode.toolName
             is ChatRouteIntent.ListTasksAndReminders,
             is ChatRouteIntent.CancelTaskOrReminder,
