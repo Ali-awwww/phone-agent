@@ -159,7 +159,17 @@ class ActionLogViewModel(
                     }
                     "CANCEL_REMINDER" -> {
                         val reminderId = json.getInt("reminderId")
-                        commandExecutor.cancelScheduledReminder(reminderId)
+                        val alarmCancelled = commandExecutor.cancelScheduledReminder(reminderId)
+                        // v1.0.26 (96): a plan-step reminder now has a Room
+                        // row (taskId in the undo payload) — cancel it too,
+                        // or the boot rescheduler would resurrect the undone
+                        // reminder from the surviving row. Old payloads
+                        // (session-only, no taskId) have no row to cancel.
+                        val taskId = json.optLong("taskId", -1L)
+                        if (taskId > 0) {
+                            commandExecutor.cancelReminderTask(taskId)
+                        }
+                        alarmCancelled
                     }
                     "UNDO_FILE_TRASH" -> {
                         val fm = phoneFileManager ?: return@runCatching false
