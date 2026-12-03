@@ -154,6 +154,19 @@ class AppUpdateManager(private val context: Context) {
                 recordCheckToday()
                 if (result.isUpdateAvailable) {
                     _manualStatus.value = ManualUpdateStatus.UpdateAvailable(result)
+                    // v1.0.26 (97 — mirror of item 77, opposite direction):
+                    // write the cache exactly as the silent path does
+                    // (:120-130). Until now the manual check recorded today
+                    // as checked WITHOUT storing anything, so a restart
+                    // hid a confirmed update card until tomorrow (the
+                    // cached path :98-113 reads an empty store while
+                    // hasCheckedToday() is true). The card itself is still
+                    // shown only when not muted, as in the silent path.
+                    prefs.edit()
+                        .putString(KEY_CACHED_UPDATE_VERSION, result.latestVersion)
+                        .putString(KEY_CACHED_UPDATE_CHANGELOG, result.changelogLine)
+                        .putString(KEY_CACHED_UPDATE_APK_URL, result.apkUrl)
+                        .apply()
                     if (!isMutedForToday()) {
                         _updateCardInfo.value = result
                     }
