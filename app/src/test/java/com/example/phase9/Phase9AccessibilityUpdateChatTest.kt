@@ -66,7 +66,7 @@ class Phase9AccessibilityUpdateChatTest {
     @Test
     fun testShowcaseResponseParsing_detectsPhoneAgent() {
         val sampleJson = """
-            [
+            {"ok":true,"apps": [
               {
                 "repo": "sibaq-al-maalumat",
                 "name": "سباق المعلومات",
@@ -81,10 +81,10 @@ class Phase9AccessibilityUpdateChatTest {
                 "apkUrl": "https://github.com/Ali-awwww/phone-agent/releases/download/v1.0.13/app-release.apk",
                 "body": "## وكيل الهاتف v1.0.13\n\n- فحص التحديث داخل التطبيق ورابط إمكانية الوصول بنقرة واحدة.\n- سطر ثان للتفاصيل."
               }
-            ]
+            ]}
         """.trimIndent()
         
-        val parsed = appUpdateManager.parseShowcaseResponse(sampleJson)
+        val parsed = AppUpdateManager.parseShowcaseResponse(sampleJson)
         assertNotNull(parsed)
         assertEquals("v1.0.13", parsed?.latestVersion)
         assertEquals("https://github.com/Ali-awwww/phone-agent/releases/download/v1.0.13/app-release.apk", parsed?.apkUrl)
@@ -94,7 +94,7 @@ class Phase9AccessibilityUpdateChatTest {
     @Test
     fun testShowcaseResponseParsing_noPhoneAgentReturnsNull() {
         val sampleJson = """
-            [
+            {"ok":true,"apps": [
               {
                 "repo": "other-app",
                 "name": "تطبيق آخر",
@@ -102,10 +102,10 @@ class Phase9AccessibilityUpdateChatTest {
                 "apkUrl": "https://example.com/app.apk",
                 "body": "nothing"
               }
-            ]
+            ]}
         """.trimIndent()
         
-        val parsed = appUpdateManager.parseShowcaseResponse(sampleJson)
+        val parsed = AppUpdateManager.parseShowcaseResponse(sampleJson)
         assertNull(parsed)
     }
 
@@ -121,7 +121,7 @@ class Phase9AccessibilityUpdateChatTest {
             - SHA-256: 123456
         """.trimIndent()
         
-        val line = appUpdateManager.extractFirstChangelogLine(body)
+        val line = AppUpdateManager.extractFirstChangelogLine(body)
         assertTrue(line.contains("أداة فحص وإدارة الملفات"))
         assertFalse(line.startsWith("-"))
         assertFalse(line.startsWith("#"))
