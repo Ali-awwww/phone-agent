@@ -13,6 +13,11 @@ import android.provider.Settings
 import com.example.data.ai.GeminiRepository
 import com.example.data.local.ActionLogRepository
 import com.example.data.local.ActionStatus
+import com.example.data.local.AgentTaskEntity
+import com.example.data.local.AgentTaskType
+import com.example.data.local.ChatHistoryRepository
+import com.example.data.local.PhoneAgentDatabase
+import com.example.data.local.alarmRequestCodeForRowId
 import com.example.model.AgentPlanStep
 import com.example.model.ScreenVerificationResult
 import com.example.model.StepActionType
@@ -46,6 +51,50 @@ data class StepExecutionOutcome(
     val unableToVerify: Boolean = verification.status == StepVerificationStatus.UNABLE_TO_VERIFY
 )
 
+/**
+ * v1.0.26 (75b — CommandExecutor half, session-only fallback): the
+ * request code for a plan-step reminder when its Room row could NOT be
+ * created (database unavailable — see executeSetReminder). AgentPlanStep
+ * has NO stable id (only stepNumber, a position in the plan, not a
+ * global id), so the row-id derivation used by CommandsViewModel cannot
+ * apply to a row that does not exist. The old code for EVERY reminder
+ * was `(System.currentTimeMillis() % Int.MAX_VALUE).toInt()`: any two
+ * reminders created in the same millisecond collided and the second
+ * silently replaced the first via FLAG_UPDATE_CURRENT.
+ *
+ * This fallback mixes a stable content hash (title + message, via the
+ * specified deterministic String.hashCode) with the trigger time
+ * (second bucket) and the creation time (millisecond). Collision now
+ * requires the SAME content hash AND the SAME trigger second AND the
+ * SAME creation millisecond — a strict subset of the old collision
+ * condition (same millisecond alone, any content). Distinct reminders
+ * created in the same millisecond get different codes; the same
+ * reminder re-created at a different time gets a different code; only
+ * an identical re-creation in the same millisecond still dedupes.
+ *
+ * Re-derivation is NOT needed: the only consumer of the code after
+ * creation is undo, which reads the stored `reminderId` from the action
+ * log (ActionLogViewModel CANCEL_REMINDER). The primary path now
+ * persists a Room row and derives the code from its id (item 96) — this
+ * function runs only when that save fails, and the reply then says so
+ * honestly (session-only, lost on reboot).
+ *
+ * Pure function (no Android dependency) so the harness can test it.
+ */
+internal fun planStepReminderRequestCode(
+    titleAr: String,
+    message: String,
+    triggerAtMillis: Long,
+    nowMillis: Long
+): Int {
+    var h = 17
+    h = 31 * h + titleAr.hashCode()
+    h = 31 * h + message.hashCode()
+    h = 31 * h + (triggerAtMillis / 1_000L).toInt()
+    h = 31 * h + (nowMillis % Int.MAX_VALUE).toInt()
+    return h
+}
+
 class CommandExecutor(
     private val context: Context,
     private val actionLogRepository: ActionLogRepository,
@@ -53,8 +102,47 @@ class CommandExecutor(
     private val screenVerifier: ScreenVerifier,
     private val agentPolicy: AgentPolicy = AgentPolicy(),
     private val sensitiveActionGate: SensitiveActionGate = SensitiveActionGate(agentPolicy),
-    private val privacyPreferences: com.example.security.PrivacyPreferences? = null
+    private val privacyPreferences: com.example.security.PrivacyPreferences? = null,
+    // v1.0.26 (96): the Room task repository for plan-step reminders.
+    // Optional + trailing so every existing (named-arg) construction keeps
+    // compiling; when null it is resolved lazily from the database
+    // singleton below — the same database the ViewModel path uses.
+    private val chatHistoryRepository: ChatHistoryRepository? = null
 ) {
+    // v1.0.26 (96): cached resolution of the task repository. Resolved at
+    // most once; a database that cannot be opened resolves to null and the
+    // reminder falls back to session-only scheduling with an honest note
+    // (see executeSetReminder) instead of throwing.
+    private var cachedTaskRepository: ChatHistoryRepository? = null
+    private var taskRepositoryResolved = false
+
+    private fun taskRepository(): ChatHistoryRepository? {
+        if (taskRepositoryResolved) return cachedTaskRepository
+        taskRepositoryResolved = true
+        cachedTaskRepository = chatHistoryRepository ?: runCatching {
+            val db = PhoneAgentDatabase.getInstance(context.applicationContext)
+            ChatHistoryRepository(db.chatMessageDao(), db.agentTaskDao())
+        }.getOrNull()
+        return cachedTaskRepository
+    }
+
+    /**
+     * v1.0.26 (96): cancel a plan-step reminder's Room row (used by the
+     * automatic rollback in executeStep and by the action-log undo for
+     * CANCEL_REMINDER). The AlarmManager alarm itself is cancelled
+     * separately via cancelScheduledReminder — both halves must go, or
+     * the boot rescheduler would resurrect an undone reminder from the
+     * surviving row. Returns false for an unknown id or a closed DB.
+     */
+    suspend fun cancelReminderTask(taskId: Long): Boolean {
+        if (taskId <= 0) return false
+        val repo = taskRepository() ?: return false
+        return runCatching {
+            repo.cancelTask(taskId)
+            true
+        }.getOrDefault(false)
+    }
+
     fun findMatchingAppPackage(appNameOrPackage: String, installedApps: List<InstalledAppInfo>): InstalledAppInfo? {
         return screenVerifier.matchRealInstalledApp(appNameOrPackage, installedApps)
     }
@@ -129,6 +217,9 @@ class CommandExecutor(
         var canUndo = false
         var undoPayload: String? = null
         var scheduledReminderId: Int? = null
+        // v1.0.26 (96): the Room row id of a plan-step reminder, so the
+        // automatic rollback below can cancel the row as well as the alarm.
+        var scheduledReminderTaskId: Long? = null
 
         val (executed, messageAr) = when (step.actionType) {
             StepActionType.OPEN_APP -> executeOpenApp(step, installedApps)
@@ -141,6 +232,9 @@ class CommandExecutor(
                 if (res.third != null) {
                     scheduledReminderId = runCatching {
                         JSONObject(res.third!!).optInt("reminderId", -1)
+                    }.getOrNull()?.takeIf { it > 0 }
+                    scheduledReminderTaskId = runCatching {
+                        JSONObject(res.third!!).optLong("taskId", -1L)
                     }.getOrNull()?.takeIf { it > 0 }
                 }
                 res.first to res.second
@@ -182,7 +276,14 @@ class CommandExecutor(
             verification.status == StepVerificationStatus.NOT_FOUND_ON_SCREEN
         if (isExplicitFailure) {
             if (scheduledReminderId != null) {
-                rolledBack = cancelScheduledReminder(scheduledReminderId)
+                val alarmCancelled = cancelScheduledReminder(scheduledReminderId)
+                // v1.0.26 (96): cancel the Room row too — otherwise the
+                // boot rescheduler would resurrect the rolled-back
+                // reminder from the surviving row. A session-only
+                // reminder (no row) counts as row-cancelled. The rollback
+                // only counts as done when BOTH halves are gone.
+                val rowCancelled = scheduledReminderTaskId?.let { cancelReminderTask(it) } ?: true
+                rolledBack = alarmCancelled && rowCancelled
                 if (rolledBack) {
                     rollbackNote = " | تم التراجع التلقائي عن التذكير المجدول لعدم التحقق."
                     canUndo = false
@@ -333,7 +434,7 @@ class CommandExecutor(
         }
     }
 
-    private fun executeSetReminder(step: AgentPlanStep): Triple<Boolean, String, String?> {
+    private suspend fun executeSetReminder(step: AgentPlanStep): Triple<Boolean, String, String?> {
         ReminderReceiver.ensureReminderChannel(context)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
@@ -349,8 +450,49 @@ class CommandExecutor(
             targetCal.add(Calendar.MINUTE, 10)
         }
 
-        val reminderId = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
         val message = step.targetQueryOrText.ifBlank { step.descriptionAr }
+
+        // v1.0.26 (96 — silent reminder loss, the CommandExecutor half of
+        // 75b): this path used to schedule the AlarmManager alarm and
+        // return only an undoJson — it NEVER created a Room task, so a
+        // reminder made via a Gemini plan was invisible in the task list,
+        // un-cancellable from the UI, and died silently on reboot (boot
+        // rescheduling reads Room tasks only). Persist it exactly like
+        // the direct-chat path does (CommandsViewModel): insert with a
+        // null code, derive the code from the returned row id, schedule
+        // with it, then store it.
+        val repo = taskRepository()
+        val taskRowId: Long = if (repo != null) {
+            runCatching {
+                repo.createTask(
+                    AgentTaskEntity(
+                        title = step.titleAr,
+                        taskType = AgentTaskType.REMINDER.name,
+                        dueAtMillis = targetCal.timeInMillis,
+                        hour = step.hour,
+                        minute = step.minute,
+                        alarmRequestCode = null
+                    )
+                )
+            }.getOrDefault(-1L)
+        } else {
+            -1L
+        }
+        // Row saved → the code is the row id (75b, same as the ViewModel
+        // path and the boot fallback). Row NOT saved → session-only
+        // scheduling with the content+time fallback code, and the reply
+        // says so honestly instead of pretending the reminder persists.
+        val reminderId: Int = if (taskRowId > 0) {
+            alarmRequestCodeForRowId(taskRowId)
+        } else {
+            planStepReminderRequestCode(
+                titleAr = step.titleAr,
+                message = message,
+                triggerAtMillis = targetCal.timeInMillis,
+                nowMillis = System.currentTimeMillis()
+            )
+        }
+        val sessionOnly = taskRowId <= 0
         val receiverIntent = Intent(context, ReminderReceiver::class.java).apply {
             putExtra(ReminderReceiver.EXTRA_TITLE, "تذكير: ${step.titleAr}")
             putExtra(ReminderReceiver.EXTRA_MESSAGE, message)
@@ -378,9 +520,22 @@ class CommandExecutor(
                     pendingIntent
                 )
             }
+            if (taskRowId > 0) {
+                // Store the code; if the DB closed in between, keep null
+                // semantics — the boot fallback derives the same value
+                // from the row id, so the alarm is still rescheduled.
+                runCatching {
+                    repo?.setTaskAlarmRequestCode(taskRowId, reminderId)
+                }
+            }
             val undoJson = JSONObject().apply {
                 put("type", "CANCEL_REMINDER")
                 put("reminderId", reminderId)
+                // The row id lets the undo (ActionLogViewModel) and the
+                // automatic rollback (executeStep) cancel the Room row as
+                // well as the alarm — otherwise boot would resurrect an
+                // undone reminder from the surviving row.
+                if (taskRowId > 0) put("taskId", taskRowId)
             }.toString()
             val formattedTime = String.format(
                 "%02d:%02d",
@@ -395,9 +550,19 @@ class CommandExecutor(
             } else {
                 "تم جدولة تذكير «$message» للساعة $formattedTime — قد يتأخر قليلاً لأن إذن المنبه الدقيق غير ممنوح."
             }
-            Triple(true, scheduledAr, undoJson)
+            val honestAr = if (sessionOnly) {
+                "$scheduledAr (مجدول لهذه الجلسة فقط — تعذّر حفظه في قائمتك، وسيفقد عند إعادة تشغيل الهاتف.)"
+            } else {
+                scheduledAr
+            }
+            Triple(true, honestAr, undoJson)
         } catch (e: Exception) {
-            Triple(false, "تعذر جدولة التذكير: ${e.localizedMessage}", null)
+            val savedNote = if (taskRowId > 0) {
+                " — محفوظ في قائمتك بلا منبه نظام."
+            } else {
+                ""
+            }
+            Triple(false, "تعذر جدولة التذكير: ${e.localizedMessage}$savedNote", null)
         }
     }
 
