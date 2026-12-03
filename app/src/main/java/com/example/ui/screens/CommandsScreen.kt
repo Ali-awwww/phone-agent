@@ -298,7 +298,6 @@ fun CommandsScreen(
     ) {
         Column(
             modifier = Modifier
-            modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 680.dp)
                 .padding(horizontal = 12.dp),
