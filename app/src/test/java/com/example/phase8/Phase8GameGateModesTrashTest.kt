@@ -68,6 +68,7 @@ import com.example.voice.VoiceAssistantManager
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -915,8 +916,8 @@ class Phase8GameGateModesTrashTest {
     fun `regression f7 - cancelling a viewmodel scope before closing its database leaves no leaking coroutine`() = runBlocking {
         val (localDb, localVm, _) = buildIsolatedTrashVm()
         val collected = mutableListOf<Int>()
-        val collectJob = kotlinx.coroutines.launch {
-            localVm.uiState.collect { collected.add(it.trashItems.size) }
+        val collectJob = launch {
+            localVm.uiState.collect {rashItems.size) }
         }
         composeRule.waitForIdle()
         assertTrue(collected.isNotEmpty())
