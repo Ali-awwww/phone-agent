@@ -250,8 +250,11 @@ fun screenContainsExactLabel(visibleTexts: List<String>, labels: List<String>): 
  *
  * القواعد (بالترتيب):
  * 1. نص «مثبّت» / «تم التثبيت» كتسمية كاملة = مثبّت.
- * 2. ظهور «إلغاء التثبيت» (بأي صيغة) = مثبّت أصلاً — زر الإلغاء لا
- *    يظهر إلا لتطبيق مثبّت.
+ * 2. ظهور «إلغاء التثبيت» (بأي صيغة من القائمة) كتسمية كاملة = مثبّت
+ *    أصلاً — زر الإلغاء لا يظهر إلا لتطبيق مثبّت. v1.0.25 (item 76):
+ *    كانت هذه القاعدة وحدها مطابقة جزئية (screenContainsAny) بينما
+ *    القاعدتان 1 و3 دقيقتان — فنص وصفي على الصفحة يحوي عبارة «إلغاء
+ *    التثبيت» (مثلاً فقرة شرح) كان يُبلَّغ «مثبّت» كذباً.
  * 3. زر «فتح» كتسمية كاملة مع غياب زر «تثبيت» كتسمية كاملة = مثبّت.
  *    المطابقة الدقيقة هنا هي الإصلاح: «إلغاء التثبيت» لا يساوي «تثبيت»،
  *    و«جارٍ التثبيت» لا يساويه، و«Google Play» لا تساوي «Play» (وقد
@@ -261,7 +264,7 @@ fun screenContainsExactLabel(visibleTexts: List<String>, labels: List<String>): 
 fun looksInstalledOnStorePage(visibleTexts: List<String>): Boolean {
     if (visibleTexts.isEmpty()) return false
     if (screenContainsExactLabel(visibleTexts, PlayStoreLabels.INSTALLED_TEXTS)) return true
-    if (screenContainsAny(visibleTexts, PlayStoreLabels.UNINSTALL_LABELS)) return true
+    if (screenContainsExactLabel(visibleTexts, PlayStoreLabels.UNINSTALL_LABELS)) return true
     val hasExactInstallButton = screenContainsExactLabel(visibleTexts, PlayStoreLabels.INSTALL_LABELS)
     val hasExactOpenButton = screenContainsExactLabel(visibleTexts, PlayStoreLabels.OPEN_LABELS)
     return hasExactOpenButton && !hasExactInstallButton
