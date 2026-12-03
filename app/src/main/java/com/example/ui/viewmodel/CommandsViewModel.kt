@@ -37,7 +37,15 @@ import java.util.Calendar
 import com.example.executor.ChatIntentRouter
 import com.example.executor.ChatRouteIntent
 import com.example.executor.CommandExecutor
+import com.example.executor.GameTaskDriver
+import com.example.executor.GenericTaskRunner
+import com.example.executor.InstallConsentRequest
+import com.example.executor.InstallTarget
 import com.example.executor.LocalPlanBuilder
+import com.example.executor.PlayStoreDriver
+import com.example.executor.StopRule
+import com.example.executor.buildInstallPlan
+import com.example.executor.isBlockedGameButtonLabel
 import com.example.executor.ReminderReceiver
 import com.example.executor.TaskCancelResolution
 import com.example.executor.TaskCancellationResolver
@@ -212,6 +220,12 @@ data class CommandsScreenState(
     val geminiElapsedSeconds: Int = 0,
     val geminiTimeoutSeconds: Int = (com.example.data.ai.TOTAL_GEMINI_COMMAND_TIMEOUT_MS / 1000L).toInt(),
     val pendingMorningRoutineApproval: Boolean = false,
+    /**
+     * طلب موافقة تثبيت معلّق (v1.0.23 — المنفّذ العام): يعرض CommandsScreen
+     * حوار موافقة صريحاً (الاسم + الحزمة + «من Play Store»)؛ بلا موافقة لا
+     * يبدأ التثبيت أبداً. يُمسح عند الموافقة أو الرفض.
+     */
+    val pendingInstallConsent: InstallConsentRequest? = null,
     val activePredictiveSuggestion: PredictiveSuggestion? = null,
     val showMemoryHabitsDialog: Boolean = false,
     val predictiveLearningEnabled: Boolean = false,
@@ -1524,6 +1538,8 @@ class CommandsViewModel(
             is ChatRouteIntent.LocalSetRingerMode -> handleLocalSetRingerMode(route, cmdText)
             is ChatRouteIntent.LocalSetBrightness -> handleLocalSetBrightness(route, cmdText)
             is ChatRouteIntent.LocalOpenAppInfo -> handleLocalOpenAppInfo(route, installedApps, cmdText)
+            is ChatRouteIntent.LocalInstallApp -> handleLocalInstallApp(route)
+            is ChatRouteIntent.LocalGameTask -> handleLocalGameTask(route, installedApps)
             is ChatRouteIntent.ActivateAgentMode -> handleActivateAgentMode(route, installedApps)
             is ChatRouteIntent.ConversationalChat -> handleConversationalChat(
                 userMessage = route.message,
@@ -2021,6 +2037,344 @@ class CommandsViewModel(
         )
         _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
         speakIfEnabled(reply)
+    }
+
+    /**
+     * أمر «نزّل وثبّت تطبيق X» (v1.0.23 — المنفّذ العام، بحث §5 الخيار أ).
+     *
+     * ثلاث نقاط دخول، كلها بلا تثبيت صامت وبلا نقر «أول نتيجة»:
+     * 1. حزمة صريحة (com.…‎): فحص «مثبّت أصلاً» أولاً، ثم خطة + حوار موافقة.
+     * 2. اسم فقط: بحث المتجر + عرض أول 3 نتائج على علي ليختار (ثم يرسل
+     *    الحزمة أو يفتح الصفحة ويقول «ثبّت هذا التطبيق»).
+     * 3. «ثبّت هذا التطبيق»: من صفحة المتجر المفتوحة أمامه (بلا حزمة).
+     * التنفيذ نفسه بعد الموافقة في GenericTaskRunner (المسار اليدوي
+     * افتراضياً — Q1 بلا إجابة).
+     */
+    private suspend fun handleLocalInstallApp(route: ChatRouteIntent.LocalInstallApp) {
+        val playStoreDriver = PlayStoreDriver(appContext)
+        if (route.installThisOpenApp) {
+            val target = InstallTarget(appName = "هذا التطبيق", packageName = null)
+            presentInstallPlanAndAskConsent(
+                target = target,
+                rawCommand = route.rawCommand,
+                sourceAr = "صفحة المتجر المفتوحة أمامك"
+            )
+            return
+        }
+        val packageName = route.packageName
+        if (!packageName.isNullOrBlank()) {
+            if (playStoreDriver.isInstalled(packageName)) {
+                val reply = "تطبيق «${route.appQuery}» مثبّت أصلاً على جهازك — لا حاجة لتنزيله. قل «افتح ${route.appQuery}» لفتحه."
+                actionLogRepository.logAction(
+                    title = "تثبيت «${route.appQuery}» — مثبّت أصلاً",
+                    details = "$packageName — لا حاجة لتنزيله.",
+                    status = ActionStatus.SUCCESS,
+                    actionType = "INSTALL_APP"
+                )
+                recordConversationTurn(route.rawCommand, reply)
+                chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
+                _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
+                speakIfEnabled(reply)
+                return
+            }
+            presentInstallPlanAndAskConsent(
+                target = InstallTarget(appName = route.appQuery, packageName = packageName),
+                rawCommand = route.rawCommand,
+                sourceAr = "حزمة صريحة"
+            )
+            return
+        }
+        // اسم فقط — بلا حزمة: بحث المتجر وعرض النتائج للاختيار.
+        if (!playStoreDriver.openSearch(route.appQuery)) {
+            val reply = "تعذّر فتح بحث المتجر لـ «${route.appQuery}» — تأكد من اتصال الشبكة وأن المتجر يعمل."
+            actionLogRepository.logAction(
+                title = "تعذر فتح بحث المتجر: ${route.appQuery}",
+                details = reply,
+                status = ActionStatus.FAILED,
+                actionType = "INSTALL_APP"
+            )
+            recordConversationTurn(route.rawCommand, reply)
+            chatHistoryRepository.addAgentMessage(reply, ChatMessageType.ERROR)
+            _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
+            speakIfEnabled(reply)
+            return
+        }
+        val service = ScreenStateBridge.getService()
+        val results = if (service != null) {
+            playStoreDriver.readSearchResults(service)
+        } else {
+            emptyList()
+        }
+        if (results.isEmpty()) {
+            val reply = "فتحت بحث المتجر عن «${route.appQuery}» لكني لم أستطع قراءة النتائج من الشاشة — اختر التطبيق بنفسك من المتجر ثم افتح صفحته وقل «ثبّت هذا التطبيق»، أو أرسل اسم حزمته (com.…)."
+            actionLogRepository.logAction(
+                title = "بحث المتجر لـ «${route.appQuery}» — نتائج غير مقروءة",
+                details = reply,
+                status = ActionStatus.UNVERIFIED,
+                actionType = "INSTALL_APP"
+            )
+            recordConversationTurn(route.rawCommand, reply)
+            chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
+            _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
+            speakIfEnabled(reply)
+            return
+        }
+        val listed = results.mapIndexed { index, name -> "${index + 1}. $name" }.joinToString("\n")
+        val reply = "وجدت في المتجر لـ «${route.appQuery}»: \n$listed\nاختر التطبيق الصحيح — أرسل اسم حزمته (com.…‎) أو افتح صفحته في المتجر ثم قل «ثبّت هذا التطبيق». لن أثبّت أول نتيجة تلقائياً أبداً."
+        actionLogRepository.logAction(
+            title = "عرض نتائج بحث المتجر لـ «${route.appQuery}»",
+            details = "النتائج: ${results.joinToString("، ")} — بانتظار اختيار علي.",
+            status = ActionStatus.SUCCESS,
+            actionType = "INSTALL_APP"
+        )
+        recordConversationTurn(route.rawCommand, reply)
+        chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
+        _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
+        speakIfEnabled("وجدت عدة نتائج في المتجر، اختر التطبيق الصحيح منها.")
+    }
+
+    /** يعرض خطة التثبيت الحتمية نصاً في المحادثة ويرفع حوار الموافقة الصريح. */
+    private suspend fun presentInstallPlanAndAskConsent(
+        target: InstallTarget,
+        rawCommand: String,
+        sourceAr: String
+    ) {
+        val plan = buildInstallPlan(target)
+        val consent = InstallConsentRequest(
+            target = target,
+            rawCommand = rawCommand,
+            sourceAr = sourceAr
+        )
+        val planText = plan.toDisplayTextAr() + "\n\n" + consent.consentTextAr
+        recordConversationTurn(rawCommand, planText)
+        chatHistoryRepository.addAgentMessage(planText, ChatMessageType.TEXT)
+        _state.update {
+            it.copy(
+                uiState = CommandsUiState.Idle,
+                pendingInstallConsent = consent,
+                lastSpokenReply = consent.consentTextAr
+            )
+        }
+        speakIfEnabled(consent.consentTextAr)
+    }
+
+    /** موافقة علي على التثبيت في الحوار → بدء التنفيذ عبر المنسّق (بلا حوار لا تنفيذ). */
+    fun confirmInstallConsent() {
+        val consent = _state.value.pendingInstallConsent ?: return
+        _state.update {
+            it.copy(
+                pendingInstallConsent = null,
+                isExecuting = true,
+                statusNoticeAr = "بدأ تثبيت «${consent.target.appName}» من Play Store…",
+                liveDoingNowAr = "أفتح صفحة التطبيق في المتجر…"
+            )
+        }
+        viewModelScope.launch {
+            val runner = GenericTaskRunner(appContext, actionLogRepository)
+            val report = runner.runInstall(
+                target = consent.target,
+                onProgress = { progressAr ->
+                    _state.update {
+                        it.copy(
+                            statusNoticeAr = progressAr,
+                            liveDoingNowAr = progressAr
+                        )
+                    }
+                }
+            )
+            val packageName = report.target.packageName
+            if (report.success && !packageName.isNullOrBlank()) {
+                // زر «افتح التطبيق»: رسالة APPS_LIST بالتطبيق المثبّت (نمط
+                // MultipleMatches نفسه — الضغط عليها يفتح التطبيق).
+                val jsonArr = JSONArray()
+                jsonArr.put(
+                    JSONObject().apply {
+                        put("packageName", packageName)
+                        put("label", report.target.appName)
+                        put("folderAr", AppFolder.TOOLS.titleAr)
+                    }
+                )
+                recordConversationTurn(consent.rawCommand, report.reportAr)
+                chatHistoryRepository.addAgentMessage(
+                    text = report.reportAr,
+                    type = ChatMessageType.APPS_LIST,
+                    payloadJson = jsonArr.toString()
+                )
+            } else {
+                recordConversationTurn(consent.rawCommand, report.reportAr)
+                chatHistoryRepository.addAgentMessage(
+                    report.reportAr,
+                    if (report.success) ChatMessageType.TEXT else ChatMessageType.ERROR
+                )
+            }
+            _state.update {
+                it.copy(
+                    uiState = CommandsUiState.Idle,
+                    isExecuting = false,
+                    statusNoticeAr = "",
+                    liveDoingNowAr = "",
+                    liveNextStepAr = "",
+                    liveWaitingForUserAr = "",
+                    lastSpokenReply = report.reportAr
+                )
+            }
+            speakIfEnabled(report.reportAr)
+        }
+    }
+
+    /** رفض علي التثبيت في الحوار → إلغاء قبل أي خطوة، مع سجل. */
+    fun declineInstallConsent() {
+        val consent = _state.value.pendingInstallConsent ?: return
+        _state.update { it.copy(pendingInstallConsent = null) }
+        viewModelScope.launch {
+            val reply = "ألغيت تثبيت «${consent.target.appName}» — لم أثبّت شيئاً."
+            actionLogRepository.logAction(
+                title = "تثبيت «${consent.target.appName}» — رفضه المستخدم",
+                details = reply,
+                status = ActionStatus.CANCELLED,
+                actionType = "INSTALL_APP"
+            )
+            recordConversationTurn(consent.rawCommand, reply)
+            chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
+            _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
+            speakIfEnabled(reply)
+        }
+    }
+
+    /**
+     * أمر «اضغط زر X في لعبة Y» (v1.0.23 — الشريحة الصادقة، بحث §4).
+     * اللعبة تُطابق ضد المثبتات (بلا تخمين حزمة)؛ الأمر المسمّى نفسه هو
+     * الموافقة على الهدف المحدد، والتنفيذ في GameTaskDriver (فتح + قراءة
+     * + نقر زر ظاهر واحد + تحقق، حد 10 خطوات).
+     */
+    private suspend fun handleLocalGameTask(
+        route: ChatRouteIntent.LocalGameTask,
+        installedApps: List<InstalledAppInfo>
+    ) {
+        // FIX ROUND 1 (D8 — سلامة حرجة): زر شراء/دفع/اشتراك لا يُنقر أبداً.
+        // حاجز ثانٍ هنا (الأول في GameTaskDriver قبل الفتح): يُرفض الأمر
+        // قبل مطابقة اللعبة وقبل فتحها — بلا إطلاق وبلا نقر. حارس الخدمة
+        // وحده لا يكفي (قائمته الحساسة لا تحوي «شراء»/«اشترِ»/«ادفع»).
+        if (isBlockedGameButtonLabel(route.buttonLabel)) {
+            val reply = "زر «${route.buttonLabel}» زر شراء أو دفع — الوكيل لا يشتري أبداً، فلم أنقر شيئاً ولم أفتح اللعبة."
+            actionLogRepository.logAction(
+                title = "مهمة في لعبة — زر شراء محظور: ${route.buttonLabel}",
+                details = reply,
+                status = ActionStatus.FAILED,
+                actionType = "GENERIC_TASK"
+            )
+            recordConversationTurn(route.rawCommand, reply)
+            chatHistoryRepository.addAgentMessage(reply, ChatMessageType.ERROR)
+            _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
+            speakIfEnabled(reply)
+            return
+        }
+        when (val match = AppNameMatcher.match(route.gameQuery, installedApps)) {
+            is AppMatchResult.SingleMatch -> {
+                val app = match.app
+                _state.update {
+                    it.copy(
+                        isBusyWorking = true,
+                        statusNoticeAr = "أنفّذ مهمة في لعبة «${app.label}»…"
+                    )
+                }
+                val service = ScreenStateBridge.getService()
+                if (service == null) {
+                    val reply = StopRule.SERVICE_NOT_ENABLED.messageAr
+                    actionLogRepository.logAction(
+                        title = "مهمة في لعبة «${app.label}» — الخدمة متوقفة",
+                        details = reply,
+                        status = ActionStatus.FAILED,
+                        actionType = "GENERIC_TASK"
+                    )
+                    recordConversationTurn(route.rawCommand, reply)
+                    chatHistoryRepository.addAgentMessage(reply, ChatMessageType.ERROR)
+                    _state.update {
+                        it.copy(
+                            uiState = CommandsUiState.Idle,
+                            isBusyWorking = false,
+                            statusNoticeAr = "",
+                            lastSpokenReply = reply
+                        )
+                    }
+                    speakIfEnabled(reply)
+                    return
+                }
+                val driver = GameTaskDriver(appContext)
+                val result = driver.runGameTask(
+                    service = service,
+                    packageName = app.packageName,
+                    gameLabel = app.label,
+                    buttonLabel = route.buttonLabel,
+                    onProgress = { progressAr ->
+                        _state.update {
+                            it.copy(
+                                statusNoticeAr = progressAr,
+                                liveDoingNowAr = progressAr
+                            )
+                        }
+                    }
+                )
+                actionLogRepository.logAction(
+                    title = if (result.success) "مهمة في لعبة «${app.label}» — نجحت" else "مهمة في لعبة «${app.label}» — لم تكتمل",
+                    details = result.reportAr,
+                    status = if (result.success) ActionStatus.SUCCESS else ActionStatus.FAILED,
+                    actionType = "GENERIC_TASK"
+                )
+                recordConversationTurn(route.rawCommand, result.reportAr)
+                chatHistoryRepository.addAgentMessage(
+                    result.reportAr,
+                    if (result.success) ChatMessageType.TEXT else ChatMessageType.ERROR
+                )
+                _state.update {
+                    it.copy(
+                        uiState = CommandsUiState.Idle,
+                        isBusyWorking = false,
+                        statusNoticeAr = "",
+                        liveDoingNowAr = "",
+                        lastSpokenReply = result.reportAr
+                    )
+                }
+                speakIfEnabled(result.reportAr)
+            }
+
+            is AppMatchResult.MultipleMatches -> {
+                val jsonArr = JSONArray()
+                match.candidates.forEach { app ->
+                    jsonArr.put(
+                        JSONObject().apply {
+                            put("packageName", app.packageName)
+                            put("label", app.label)
+                            put("folderAr", app.folder.titleAr)
+                        }
+                    )
+                }
+                val names = match.candidates.joinToString("، ") { it.label }
+                val reply = "وجدت ${match.candidates.size} لعبات مطابقة لـ «${route.gameQuery}» ($names) — أيها تقصد؟ اضغط على اللعبة المطلوبة ثم أعد الأمر: «اضغط زر ${route.buttonLabel} في لعبة …»."
+                recordConversationTurn(route.rawCommand, reply)
+                chatHistoryRepository.addAgentMessage(
+                    text = reply,
+                    type = ChatMessageType.APPS_LIST,
+                    payloadJson = jsonArr.toString()
+                )
+                _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
+                speakIfEnabled("وجدت عدة لعبات مطابقة، اختر اللعبة التي تقصدها.")
+            }
+
+            is AppMatchResult.NoMatch -> {
+                val reply = "لم أجد أي لعبة مثبّتة تطابق «${route.gameQuery}» على جهازك. تأكّد من الاسم أو قل «اعرض ألعابي»."
+                actionLogRepository.logAction(
+                    title = "تعذر العثور على لعبة: ${route.gameQuery}",
+                    details = reply,
+                    status = ActionStatus.FAILED,
+                    actionType = "GENERIC_TASK"
+                )
+                recordConversationTurn(route.rawCommand, reply)
+                chatHistoryRepository.addAgentMessage(reply, ChatMessageType.ERROR)
+                _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
+                speakIfEnabled(reply)
+            }
+        }
     }
 
     private suspend fun handleFileManagement(queryText: String, userCommand: String) {
@@ -2565,13 +2919,13 @@ class CommandsViewModel(
                     }
                 )
                 recordModelRouteUsage(explainMeta, "قراءة شاشة $appLabel")
-                "${explainMeta.value}\n\n— العناصر المرصودة فعلياً في «$appLabel»:\n$factualElements"
+                "${explainMeta.value}\n\n— العناصر المرصودة فعلياً في «$appLabel»: \n$factualElements"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Screen explanation fell back to LocalScreenSummarizer", e)
                 val reason = classifyModelError(e).category.titleAr
-                "تعذر التلخيص الذكي عبر Gemini ($reason)، إليك الملخص المحلي المرتّب (دون إرسال بيانات):\n\n$factualElements"
+                "تعذر التلخيص الذكي عبر Gemini ($reason)، إليك الملخص المحلي المرتّب (دون إرسال بيانات): \n\n$factualElements"
             } finally {
                 stopGeminiProgressTimer()
             }
@@ -4439,7 +4793,7 @@ class CommandsViewModel(
                 val meta = geminiRepository.summarizeDayWithLite(digest)
                 recordModelRouteUsage(meta, userCommand)
                 meta.value
-            }.getOrNull()?.takeIf { it.isNotBlank() } ?: "📋 ملخص يومك:\n$digest"
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: "📋 ملخص يومي:\n$digest"
         }
         stopGeminiProgressTimer()
 
