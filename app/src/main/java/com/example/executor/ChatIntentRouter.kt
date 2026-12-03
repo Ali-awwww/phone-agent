@@ -7,6 +7,7 @@ import com.example.model.parseBrightnessDelta
 import com.example.model.parseBrightnessPercent
 import com.example.model.parseRingerMode
 import com.example.modes.AgentMode
+import java.text.Normalizer
 import org.json.JSONObject
 
 sealed interface ChatRouteIntent {
@@ -160,7 +161,20 @@ object ChatIntentRouter {
                 }
             }
         }
-        return asciiDigits
+        // v1.0.26 (101/92 — shared rule, same in the service,
+        // GenericTaskEngine and AgentPolicy): NFKC (presentation forms →
+        // standard letters) + tatweel U+0640 + zero-width
+        // U+200B/U+200C/U+200D/U+FEFF, before the diacritics strip and
+        // alef/yeh unification below. Correction to the research note:
+        // diacritics were ALREADY stripped here (the «ذكّرني» case
+        // routed locally before this change — verified by probe, see
+        // BUILD-1.0.26.md §101); what was missing was tatweel and
+        // friends, so «ذكّـرني» fell through to Gemini and failed
+        // offline. (NFKC does not convert Arabic-Indic digits — verified
+        // by a local probe — so the digit loop above stays necessary.)
+        return Normalizer.normalize(asciiDigits, Normalizer.Form.NFKC)
+            .replace("\u0640", "")
+            .replace(Regex("[\\u200B-\\u200D\\uFEFF]"), "")
             .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
             .replace('أ', 'ا')
             .replace('إ', 'ا')
@@ -623,12 +637,27 @@ object ChatIntentRouter {
     }
 
     private fun extractTaskTitleRaw(raw: String): String {
-        return raw
-            .replace(Regex("^(?:من فضلك\\s+)?(?:ذكّرني|ذكرني|نبّهني|نبهني|أضف مهمة|اضف مهمة|أنشئ مهمة|انشئ مهمة|مهمة جديدة|مهمة:|اضبط تذكيراً|اضبط تذكير|اضبط منبهاً|اضبط منبه|ضبط منبه)\\s*"), "")
+        // v1.0.26 (101, F-QA1 fix): normalise with the SAME rule as
+        // normalizeDigitsAndArabic (NFKC → tatweel/ZW → diacritics →
+        // alef/yeh unify) BEFORE the verb-prefix regex — a verb carrying
+        // any diacritic («ذَكّرني») or a presentation-form letter
+        // («ذكّرﺭني») otherwise survives the strip and pollutes the
+        // saved title. The verb regex below therefore lists only the
+        // NORMALISED spellings: diacritic variants («ذكّرني») collapse
+        // to «ذكرني», «أضف»/«أنشئ» to «اضف»/«انشئ», and the tanwin
+        // forms «اضبط تذكيراً»/«اضبط منبهاً» to «اضبط تذكيرا»/
+        // «اضبط منبها» (the plain «تذكير»/«منبه» alternative alone
+        // would leave the trailing «ا» in the title). The title was
+        // already mutated by the tatweel/ZW strip, so this matches the
+        // existing approach; plain/shadda inputs normalise to the same
+        // spellings they matched before.
+        val cleaned = normalizeDigitsAndArabic(raw)
+        return cleaned
+            .replace(Regex("^(?:من فضلك\\s+)?(?:ذكرني|نبهني|اضف مهمة|انشئ مهمة|مهمة جديدة|مهمة:|اضبط تذكيرا|اضبط تذكير|اضبط منبها|اضبط منبه|ضبط منبه)\\s*"), "")
             .replace(Regex("(?:بعد\\s+[\\d٠-٩]+\\s*(?:دقيقة|دقائق|ساعة|ساعات)|بعد\\s+(?:نصف ساعة|ربع ساعة|ساعة|ساعتين|دقيقة))"), "")
             .replace(Regex("(?:على\\s+|في\\s+)?(?:الساعة\\s*)?[\\d٠-٩]{1,2}(?::[\\d٠-٩]{2})?\\s*(?:صباحاً|صباحا|مساءً|مساء|فجراً|فجرا|عصراً|عصرا|ليلاً|ليلا)?"), "")
             .trim()
-            .replace(Regex("^ب(?:ـ)?\\s*(?=\\S)"), "")
+            .replace(Regex("^ب\\s*(?=\\S)"), "")
             .replace(Regex("\\s+"), " ")
             .trim()
     }
