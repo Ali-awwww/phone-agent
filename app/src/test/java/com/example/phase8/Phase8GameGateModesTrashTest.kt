@@ -920,7 +920,14 @@ class Phase8GameGateModesTrashTest {
             localVm.uiState.collect { collected.add(it.trashItems.size) }
         }
         composeRule.waitForIdle()
-        assertTrue(collected.isNotEmpty())
+        // The collector runs on the runBlocking event loop: it only executes
+        // when this coroutine suspends, and waitForIdle() above is a blocking
+        // call, not a suspension point — so asserting immediately is a race
+        // (run #38 failed here; runs 34/36 passed by scheduling luck).
+        // Wait with the file's own awaitCondition helper until the first
+        // emission has actually landed, then assert.
+        awaitCondition { collected.isNotEmpty() }
+        assertTrue("uiState subscription never emitted", collected.isNotEmpty())
         // ترتيب tearDown المُصلح على هذه النسخة: الإلغاء أولاً، ثم الإغلاق.
         // بلا الإلغاء كان تجميع تدفقات Room في uiState يرمي على القاعدة
         // المغلقة أثناء ضخ الخيط الرئيسي هنا فيفشل الاختبار.
