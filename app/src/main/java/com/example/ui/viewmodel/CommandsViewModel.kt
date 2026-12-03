@@ -16,6 +16,7 @@ import com.example.data.local.ActionLogRepository
 import com.example.data.local.ActionStatus
 import com.example.data.local.AgentTaskEntity
 import com.example.data.local.AgentTaskType
+import com.example.data.local.alarmRequestCodeForRowId
 import com.example.data.local.ChatHistoryRepository
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ChatMessageType
@@ -2253,8 +2254,14 @@ class CommandsViewModel(
     ) {
         // FIX ROUND 1 (D8 — سلامة حرجة): زر شراء/دفع/اشتراك لا يُنقر أبداً.
         // حاجز ثانٍ هنا (الأول في GameTaskDriver قبل الفتح): يُرفض الأمر
-        // قبل مطابقة اللعبة وقبل فتحها — بلا إطلاق وبلا نقر. حارس الخدمة
-        // وحده لا يكفي (قائمته الحساسة لا تحوي «شراء»/«اشترِ»/«ادفع»).
+        // قبل مطابقة اللعبة وقبل فتحها — بلا إطلاق وبلا نقر.
+        // v1.0.26 (تصحيح تعليق قديم): ما كان مكتوباً هنا — «حارس الخدمة
+        // وحده لا يكفي (قائمته الحساسة لا تحوي «شراء»/«اشترِ»/«ادفع»)» —
+        // صار خطأً منذ v1.0.25 (البند 73) حين أُضيفت كلمات الشراء إلى
+        // قائمة الخدمة فعلاً. هذا الحاجز يبقى مع ذلك ضرورياً لسببين:
+        // (1) يُفحص قبل فتح اللعبة أصلاً، بينما حارس الخدمة لا يعمل إلا
+        // بعد فتحها؛ (2) حارس الخدمة منذ v1.0.26 (F1) يمنع كلمات الشراء
+        // فقط حين تحويها تسمية الهدف نفسه، فلا يغني عن رفض مبكر بالاسم.
         if (isBlockedGameButtonLabel(route.buttonLabel)) {
             val reply = "زر «${route.buttonLabel}» زر شراء أو دفع — الوكيل لا يشتري أبداً، فلم أنقر شيئاً ولم أفتح اللعبة."
             actionLogRepository.logAction(
@@ -2955,7 +2962,6 @@ class CommandsViewModel(
             (intent.hour != null && intent.minute != null)
 
         var dueMillis: Long? = null
-        var requestCode: Int? = null
         var scheduleNoteAr = ""
 
         if (shouldScheduleAlarm) {
@@ -2964,40 +2970,65 @@ class CommandsViewModel(
                 hour = intent.hour,
                 minute = intent.minute
             )
-            val generatedCode = ((dueMillis / 100L) % Int.MAX_VALUE).toInt().coerceAtLeast(1001)
-            val (scheduledOk, wasExact) = scheduleExactAlarmInternal(
-                requestCode = generatedCode,
-                dueAtMillis = dueMillis,
-                title = "${intent.taskType.titleAr}: ${intent.title}",
-                message = intent.title
-            )
-            if (scheduledOk) {
-                requestCode = generatedCode
-                val formatted = SimpleDateFormat("hh:mm a", Locale("ar")).format(Date(dueMillis))
-                scheduleNoteAr = if (wasExact) {
-                    " (مجدول بدقة عند الساعة $formatted)"
-                } else {
-                    // v1.0.25 (75a): never claim exact scheduling when the
-                    // exact-alarm permission is missing — the alarm is set
-                    // with setAndAllowWhileIdle and may fire late. The
-                    // re-grant path already exists in the permissions screen
-                    // (PermissionHelper opens the exact-alarm settings).
-                    " (مُجدول عند الساعة $formatted — قد يتأخر قليلاً لأن إذن المنبه الدقيق غير ممنوح)"
-                }
-            } else {
-                scheduleNoteAr = " (محفوظ في قائمتك مع تعذر جدولة منبه النظام)"
-            }
         }
 
+        // v1.0.26 (75b — unique alarm request code from the Room row id):
+        // insert FIRST with a null code, derive the code from the returned
+        // row id, schedule with it, then store it. The old order derived
+        // the code from the due time in 100ms buckets
+        // `((dueMillis / 100L) % Int.MAX_VALUE).toInt()`, so two reminders
+        // created in the same bucket silently replaced each other via
+        // FLAG_UPDATE_CURRENT. Row ids are unique, so the new codes are.
         val entity = AgentTaskEntity(
             title = intent.title,
             taskType = intent.taskType.name,
             dueAtMillis = dueMillis,
             hour = intent.hour,
             minute = intent.minute,
-            alarmRequestCode = requestCode
+            alarmRequestCode = null
         )
-        chatHistoryRepository.createTask(entity)
+        val rowId = chatHistoryRepository.createTask(entity)
+
+        if (shouldScheduleAlarm) {
+            val due = dueMillis
+            if (due != null && rowId > 0) {
+                val generatedCode = alarmRequestCodeForRowId(rowId)
+                val (scheduledOk, wasExact) = scheduleExactAlarmInternal(
+                    requestCode = generatedCode,
+                    dueAtMillis = due,
+                    title = "${intent.taskType.titleAr}: ${intent.title}",
+                    message = intent.title
+                )
+                if (scheduledOk) {
+                    // Store the code; if the DB closed between insert and
+                    // this update, keep null semantics (no throw) — the
+                    // boot fallback derives the same value from the row
+                    // id, so the alarm is still rescheduled at boot and
+                    // never duplicated.
+                    runCatching {
+                        chatHistoryRepository.setTaskAlarmRequestCode(rowId, generatedCode)
+                    }
+                    val formatted = SimpleDateFormat("hh:mm a", Locale("ar")).format(Date(due))
+                    scheduleNoteAr = if (wasExact) {
+                        " (مجدول بدقة عند الساعة $formatted)"
+                    } else {
+                        // v1.0.25 (75a): never claim exact scheduling when the
+                        // exact-alarm permission is missing — the alarm is set
+                        // with setAndAllowWhileIdle and may fire late. The
+                        // re-grant path already exists in the permissions screen
+                        // (PermissionHelper opens the exact-alarm settings).
+                        " (مُجدول عند الساعة $formatted — قد يتأخر قليلاً لأن إذن المنبه الدقيق غير ممنوح)"
+                    }
+                } else {
+                    scheduleNoteAr = " (محفوظ في قائمتك مع تعذر جدولة منبه النظام)"
+                }
+            } else {
+                // No valid row id (insert failed) or no due time: the task
+                // is saved, but there is no alarm to schedule with a
+                // row-derived code — same honest note as a failed schedule.
+                scheduleNoteAr = " (محفوظ في قائمتك مع تعذر جدولة منبه النظام)"
+            }
+        }
 
         val reply = "تم حفظ ${intent.taskType.titleAr} «${intent.title}»$scheduleNoteAr."
         recordConversationTurn(userCommand, reply)
