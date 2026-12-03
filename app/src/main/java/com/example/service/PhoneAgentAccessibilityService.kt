@@ -64,15 +64,6 @@ data class GameScreenObservation(
 
 class PhoneAgentAccessibilityService : AccessibilityService() {
 
-    private val sensitiveKeywords = listOf(
-        "كلمة المرور", "كلمة السر", "الرقم السري", "البصمة", "بصمة",
-        "الدفع", "بطاقة ائتمان", "رمز التحقق", "pin", "password",
-        "passcode", "fingerprint", "biometric", "payment", "checkout", "cvv", "cvc",
-        "iban", "credit card", "debit card", "رقم البطاقة", "كود التحقق", "رمز التأكيد",
-        "رقم الهوية", "رقم الحساب", "حساب بنكي", "الرمز السري", "رمز الأمان", "otp",
-        "التحقق البشري", "تأكيد عملية الدفع"
-    )
-
     private var lastWindowEventCaptureMs: Long = 0L
     private var lastClickEventCaptureMs: Long = 0L
     private var lastContentEventCaptureMs: Long = 0L
@@ -89,7 +80,19 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
             "passcode", "fingerprint", "biometric", "payment", "checkout", "cvv", "cvc",
             "iban", "credit card", "debit card", "رقم البطاقة", "كود التحقق", "رمز التأكيد",
             "رقم الهوية", "رقم الحساب", "حساب بنكي", "الرمز السري", "رمز الأمان", "otp",
-            "التحقق البشري", "تأكيد عملية الدفع"
+            "التحقق البشري", "تأكيد عملية الدفع",
+            // v1.0.25 (item 73 — safety): purchase words. The guard is the
+            // last click gate for every path (findAndClickByText,
+            // performTapAt, performSwipe); until now a buy-now / pay-now
+            // button on a screen with no payment text did NOT stop execution
+            // except in game tasks (BLOCKED_GAME_BUTTON_LABELS in
+            // GenericTaskEngine, whose own comment deferred this to later
+            // work). The agent never buys — so a subscribe tap stops too
+            // (purchase-adjacent), by design.
+            // Keywords are normalised before contains (see the D12 guard
+            // below), so the two spellings of the buy verb collapse to one
+            // form at match time; both are kept here for readability.
+            "شراء", "اشترِ", "اشتر", "ادفع", "اشترك"
         )
 
         internal fun normalizeArabicForMatch(input: String): String {
@@ -205,8 +208,16 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                         ""
                     }
 
-                    val combinedLower = "$text $desc $hint".lowercase()
-                    if (SENSITIVE_KEYWORDS.any { combinedLower.contains(it) }) {
+                    // v1.0.25 (D12 diacritics): the guard used bare lowercase()
+                    // + contains, so a diacriticised screen ("أكمل التَّحقق
+                    // البشري", "أدخل كَلِمَة المُرُور") slipped past it while
+                    // findAndClickByText in this same file already strips
+                    // diacritics via normalizeArabicForMatch. Normalise the
+                    // text AND the keyword: two keywords contain «أ»
+                    // ("رمز التأكيد", "تأكيد عملية الدفع"), and normalising
+                    // only the text would break them ("التأكيد" -> "التاكيد").
+                    val combinedNormalized = normalizeArabicForMatch("$text $desc $hint")
+                    if (SENSITIVE_KEYWORDS.any { combinedNormalized.contains(normalizeArabicForMatch(it)) }) {
                         hasSensitiveField = true
                     }
 
