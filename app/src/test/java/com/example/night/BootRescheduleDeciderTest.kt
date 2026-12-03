@@ -6,8 +6,11 @@ import org.junit.Test
 import java.util.Calendar
 
 /**
- * وكيل الهاتف v1.0.21 — اختبارات منطق إعادة الجدولة بعد الإقلاع (منطق نقي،
+ * وكيل الهاتف v1.0.22 — اختبارات منطق إعادة الجدولة بعد الإقلاع (منطق نقي،
  * بلا Robolectric وبلا أندرويد: يعمل بـ kotlinc العادي + JUnit).
+ *
+ * التغييرات عن v1.0.21: O3 (حدّ `<`)، O5/F2 (تضييق احتياط 10 دقائق)،
+ * F1 (إزالة تكرار رموز الطلب)، F3 (computeDueMillis القانوني مع delayMinutes).
  */
 class BootRescheduleDeciderTest {
 
@@ -23,7 +26,8 @@ class BootRescheduleDeciderTest {
         alarmRequestCode: Int? = null,
         isCompleted: Boolean = false,
         isCancelled: Boolean = false,
-        isMissed: Boolean = false
+        isMissed: Boolean = false,
+        isReminderOrAlarm: Boolean = true
     ) = BootReminderTask(
         id = id,
         title = title,
@@ -33,7 +37,8 @@ class BootRescheduleDeciderTest {
         alarmRequestCode = alarmRequestCode,
         isCompleted = isCompleted,
         isCancelled = isCancelled,
-        isMissed = isMissed
+        isMissed = isMissed,
+        isReminderOrAlarm = isReminderOrAlarm
     )
 
     @Test
@@ -79,8 +84,16 @@ class BootRescheduleDeciderTest {
     }
 
     @Test
-    fun `past due task exactly at now counts as missed not rescheduled`() {
+    fun `O3 due exactly at now is rescheduled not missed`() {
+        // كان في v1.0.21 يُعدّ فائتاً (<=)؛ O3 جعله < مثل F33.
         val decision = BootRescheduleDecider.decideOne(task(dueAtMillis = now), now)
+        assertTrue(decision is BootDecision.Reschedule)
+        assertEquals(now, (decision as BootDecision.Reschedule).triggerAtMillis)
+    }
+
+    @Test
+    fun `O3 due one millisecond before now is missed`() {
+        val decision = BootRescheduleDecider.decideOne(task(dueAtMillis = now - 1L), now)
         assertTrue(decision is BootDecision.FireMissedSoon)
     }
 
@@ -113,6 +126,7 @@ class BootRescheduleDeciderTest {
         assertEquals(0, plan.rescheduledCount)
         assertEquals(0, plan.missedCount)
         assertEquals(0, plan.skippedCount)
+        assertEquals(0, plan.duplicateCodeCount)
     }
 
     @Test
@@ -168,9 +182,25 @@ class BootRescheduleDeciderTest {
     }
 
     @Test
-    fun `no due time at all falls back to ten minutes after boot`() {
+    fun `O3 hour minute exactly now fires today not tomorrow`() {
+        // كان في v1.0.21 ينقلب للغد (<=)؛ مع < يبقى اليوم فيُطلق فوراً.
+        val cal = Calendar.getInstance().apply { timeInMillis = now }
         val decision = BootRescheduleDecider.decideOne(
-            task(dueAtMillis = null, hour = null, minute = null),
+            task(
+                dueAtMillis = null,
+                hour = cal.get(Calendar.HOUR_OF_DAY),
+                minute = cal.get(Calendar.MINUTE)
+            ),
+            now
+        )
+        assertTrue(decision is BootDecision.Reschedule)
+        assertEquals(now, (decision as BootDecision.Reschedule).triggerAtMillis)
+    }
+
+    @Test
+    fun `dateless reminder falls back to ten minutes after boot`() {
+        val decision = BootRescheduleDecider.decideOne(
+            task(dueAtMillis = null, hour = null, minute = null, isReminderOrAlarm = true),
             now
         )
         assertTrue(decision is BootDecision.Reschedule)
@@ -178,5 +208,83 @@ class BootRescheduleDeciderTest {
             now + BootRescheduleDecider.NO_DUE_FALLBACK_DELAY_MILLIS,
             (decision as BootDecision.Reschedule).triggerAtMillis
         )
+    }
+
+    @Test
+    fun `O5 F2 dateless plain task is skipped not fired after every boot`() {
+        val decision = BootRescheduleDecider.decideOne(
+            task(dueAtMillis = null, hour = null, minute = null, isReminderOrAlarm = false),
+            now
+        )
+        assertTrue(decision is BootDecision.Skip)
+        assertEquals(BootSkipReason.NO_DUE_TIME, (decision as BootDecision.Skip).reason)
+    }
+
+    @Test
+    fun `F1 second task sharing a request code is skipped and counted`() {
+        val plan = BootRescheduleDecider.decide(
+            listOf(
+                task(id = 1L, dueAtMillis = now + 60_000L, alarmRequestCode = 555),
+                task(id = 2L, dueAtMillis = now + 60_000L, alarmRequestCode = 555),
+                task(id = 3L, dueAtMillis = now + 120_000L, alarmRequestCode = 777)
+            ),
+            now
+        )
+        assertEquals(2, plan.rescheduledCount)
+        assertEquals(1, plan.skippedCount)
+        assertEquals(1, plan.duplicateCodeCount)
+        val skipped = plan.decisions[1] as BootDecision.Skip
+        assertEquals(BootSkipReason.DUPLICATE_REQUEST_CODE, skipped.reason)
+        assertEquals(2L, skipped.task.id)
+    }
+
+    @Test
+    fun `F1 id truncation collision is deduped the same way`() {
+        // id = 2^32 + 5 يُقطع إلى 5 عبر toInt() فيصطدم بالصف id = 5.
+        val bigId = (1L shl 32) + 5L
+        val plan = BootRescheduleDecider.decide(
+            listOf(
+                task(id = 5L, dueAtMillis = now + 60_000L),
+                task(id = bigId, dueAtMillis = now + 90_000L)
+            ),
+            now
+        )
+        assertEquals(1, plan.rescheduledCount)
+        assertEquals(1, plan.duplicateCodeCount)
+        assertEquals(
+            BootSkipReason.DUPLICATE_REQUEST_CODE,
+            (plan.decisions[1] as BootDecision.Skip).reason
+        )
+    }
+
+    @Test
+    fun `F1 first task keeps the code when a missed task collides later`() {
+        val plan = BootRescheduleDecider.decide(
+            listOf(
+                task(id = 1L, dueAtMillis = now + 60_000L, alarmRequestCode = 999),
+                task(id = 2L, dueAtMillis = now - 60_000L, alarmRequestCode = 999)
+            ),
+            now
+        )
+        assertTrue(plan.decisions[0] is BootDecision.Reschedule)
+        assertTrue(plan.decisions[1] is BootDecision.Skip)
+        assertEquals(0, plan.missedCount)
+        assertEquals(1, plan.duplicateCodeCount)
+    }
+
+    @Test
+    fun `F3 delayMinutes wins over hour and minute`() {
+        val due = BootRescheduleDecider.computeDueMillis(
+            hour = 7, minute = 0, nowMillis = now, delayMinutes = 10
+        )
+        assertEquals(now + 10 * 60_000L, due)
+    }
+
+    @Test
+    fun `F3 computeDueMillis without delay keeps the old ten minute fallback`() {
+        val due = BootRescheduleDecider.computeDueMillis(
+            hour = null, minute = null, nowMillis = now
+        )
+        assertEquals(now + 10 * 60_000L, due)
     }
 }
