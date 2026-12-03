@@ -2120,7 +2120,7 @@ class CommandsViewModel(
             return
         }
         val listed = results.mapIndexed { index, name -> "${index + 1}. $name" }.joinToString("\n")
-        val reply = "وجدت في المتجر لـ «${route.appQuery}»: \n$listed\nاختر التطبيق الصحيح — أرسل اسم حزمته (com.…‎) أو افتح صفحته في المتجر ثم قل «ثبّت هذا التطبيق». لن أثبّت أول نتيجة تلقائياً أبداً."
+        val reply = "وجدت في المتجر لـ «${route.appQuery}»:\n$listed\nاختر التطبيق الصحيح — أرسل اسم حزمته (com.…‎) أو افتح صفحته في المتجر ثم قل «ثبّت هذا التطبيق». لن أثبّت أول نتيجة تلقائياً أبداً."
         actionLogRepository.logAction(
             title = "عرض نتائج بحث المتجر لـ «${route.appQuery}»",
             details = "النتائج: ${results.joinToString("، ")} — بانتظار اختيار علي.",
@@ -2919,13 +2919,13 @@ class CommandsViewModel(
                     }
                 )
                 recordModelRouteUsage(explainMeta, "قراءة شاشة $appLabel")
-                "${explainMeta.value}\n\n— العناصر المرصودة فعلياً في «$appLabel»: \n$factualElements"
+                "${explainMeta.value}\n\n— العناصر المرصودة فعلياً في «$appLabel»:\n$factualElements"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Screen explanation fell back to LocalScreenSummarizer", e)
                 val reason = classifyModelError(e).category.titleAr
-                "تعذر التلخيص الذكي عبر Gemini ($reason)، إليك الملخص المحلي المرتّب (دون إرسال بيانات): \n\n$factualElements"
+                "تعذر التلخيص الذكي عبر Gemini ($reason)، إليك الملخص المحلي المرتّب (دون إرسال بيانات):\n\n$factualElements"
             } finally {
                 stopGeminiProgressTimer()
             }
@@ -4721,7 +4721,7 @@ class CommandsViewModel(
         }
 
         val summary = buildString {
-            appendLine("☀️ تم تنفيذ «الروتين الصباحي»: ")
+            appendLine("☀️ تم تنفيذ «الروتين الصباحي»:)
             // v1.0.22 (N2): ملخص مجهز ليلاً لهذا اليوم — يُعرض كما هو دون
             // إعادة حساب؛ إن لم يوجد (أو كان ليوم آخر) تُستخدم القائمة الحية.
             val preparedSummary = runCatching { nightSummaryDao.getLatest() }.getOrNull()
