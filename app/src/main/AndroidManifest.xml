@@ -124,8 +124,10 @@
             android:exported="false" />
 
         <!-- الوكيل الليلي (v1.0.22): مستقبل منبه 03:00 لفحص التذكيرات
-             الفائتة — يُطلق عبر PendingIntent صريح فقط، بلا intent-filter
-             ولا إذن جديد -->
+             الفائتة — يُطلق عبر PendingIntent صريح فقط، بلا intent-filter.
+             ملاحظة: مكتبة WorkManager 2.12.0 تدمج إذنَي FOREGROUND_SERVICE
+             و WAKE_LOCK (عاديان، بلا طلب من المستخدم) في الـ APK المدمج؛
+             التطبيق نفسه لا يستدعي setForeground ولا يمسك WakeLock. -->
         <receiver
             android:name=".night.NightAlarmReceiver"
             android:exported="false" />
