@@ -66,7 +66,9 @@ object PlayStoreLabels {
         "ادفع الآن",
         "بطاقة ائتمان",
         "أضف بطاقة",
-        "السعر",
+        // v1.0.26 (98): «السعر» removed — same false PAYWALL as in
+        // GenericTaskEngine.detectStopConditionFromTexts: a free app's
+        // page showing in-app-purchase prices matched it as a substring.
         "اشترك الآن",
         "payment",
         "checkout",
