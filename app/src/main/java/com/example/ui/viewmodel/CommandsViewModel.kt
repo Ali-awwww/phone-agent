@@ -4696,9 +4696,14 @@ class CommandsViewModel(
             when (ch) {
                 '\\' -> append("\\\\")
                 '"' -> append("\\\"")
-                '\n' -> append("\n")
-                '\r' -> append("\r")
-                '\t' -> append("\t")
+                // v1.0.28 (130): these branches used to append a RAW
+                // newline/CR/tab instead of the escape sequences — the
+                // JSON was broken for any fingerprint containing one.
+                // (Unreachable today: fingerprints are whitespace-
+                // collapsed first. The \" and \\ branches were correct.)
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
                 else -> if (ch < ' ') append("\\u%04x".format(ch.code)) else append(ch)
             }
         }
