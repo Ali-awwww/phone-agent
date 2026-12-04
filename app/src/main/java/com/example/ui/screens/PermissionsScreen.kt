@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
@@ -69,7 +70,13 @@ import com.example.R
 import com.example.permissions.AgentPermissionItem
 import com.example.permissions.AgentPermissionType
 import com.example.permissions.PermissionHelper
+import com.example.assistant.AssistantRoleHelper
 import com.example.ui.components.CyberPanelCard
+import com.example.ui.components.HadithOfDayCard
+import com.example.ui.components.HadithOfDayDialog
+import com.example.ui.theme.ApplePrimaryButton
+import com.example.ui.theme.AppleSecondaryButton
+import com.example.ui.theme.AppleTextAction
 import com.example.ui.components.MemoryAndHabitsManagementSection
 import com.example.ui.theme.CyberBorderGlow
 import com.example.ui.theme.CyberElectricCyan
@@ -97,6 +104,20 @@ fun PermissionsScreen(
     val predictiveLearningEnabled by viewModel.predictiveLearningEnabled.collectAsStateWithLifecycle()
     val anonymizedHabitGeminiConsent by viewModel.anonymizedHabitGeminiConsent.collectAsStateWithLifecycle()
     val morningRoutineApproved by viewModel.morningRoutineApproved.collectAsStateWithLifecycle()
+    val assistantRoleAvailable by viewModel.assistantRoleAvailable.collectAsStateWithLifecycle()
+    val assistantRoleHeld by viewModel.assistantRoleHeld.collectAsStateWithLifecycle()
+    val grants by viewModel.grants.collectAsStateWithLifecycle()
+    val wakeWordEnabled by viewModel.wakeWordEnabled.collectAsStateWithLifecycle()
+    val wakeWordModelPresent by viewModel.wakeWordModelPresent.collectAsStateWithLifecycle()
+    val wakeWordStatsAr by viewModel.wakeWordStatsAr.collectAsStateWithLifecycle()
+    // v1.0.29 (arrow): السهم المرئي للتنفيذ — مفتاح الإظهار/الإخفاء.
+    val arrowEnabled by viewModel.arrowEnabled.collectAsStateWithLifecycle()
+    // v1.0.29 (36): حديث اليوم — المفتاح + ساعة الصباح + حالة آخر إشعار.
+    val hadithEnabled by viewModel.hadithEnabled.collectAsStateWithLifecycle()
+    val hadithMorningHour by viewModel.hadithMorningHour.collectAsStateWithLifecycle()
+    val hadithStatusAr by viewModel.hadithStatusAr.collectAsStateWithLifecycle()
+    val todayHadith by viewModel.todayHadith.collectAsStateWithLifecycle()
+    var showHadithDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var pendingRuntimeType by remember { mutableStateOf<AgentPermissionType?>(null) }
@@ -110,6 +131,12 @@ fun PermissionsScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
+    // v1.0.29 (32): طلب دور المساعد الافتراضي — نافذة النظام فقط؛
+    // النتيجة تُحدَّث عند العودة (الدور يمنحه المستخدم، لا التطبيق).
+    val roleRequestLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { viewModel.refreshAssistantRole() }
 
     val runtimePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -139,7 +166,7 @@ fun PermissionsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f, fill = false)) {
                         Text(
                             text = stringResource(R.string.permissions_title),
                             style = MaterialTheme.typography.headlineSmall,
@@ -187,7 +214,7 @@ fun PermissionsScreen(
                                 tint = CyberElectricCyan,
                                 modifier = Modifier.size(28.dp)
                             )
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f, fill = false)) {
                                 Text(
                                     text = stringResource(R.string.our_apps_title),
                                     style = MaterialTheme.typography.titleMedium,
@@ -246,6 +273,58 @@ fun PermissionsScreen(
                 )
             }
 
+            // v1.0.29 (33): كلمة التنبيه «يا وكيل» — بطاقة جديدة.
+            item {
+                WakeWordCard(
+                    enabled = wakeWordEnabled,
+                    modelPresent = wakeWordModelPresent,
+                    statsAr = wakeWordStatsAr,
+                    onToggle = { viewModel.setWakeWordEnabled(it) }
+                )
+            }
+
+            // v1.0.29 (arrow): السهم المرئي للتنفيذ — بطاقة جديدة.
+            item {
+                ExecutionArrowCard(
+                    enabled = arrowEnabled,
+                    onToggle = { viewModel.setArrowEnabled(it) }
+                )
+            }
+
+            // v1.0.29 (32): المساعد الافتراضي — بطاقة جديدة.
+            item {
+                AssistantRoleCard(
+                    available = assistantRoleAvailable,
+                    held = assistantRoleHeld,
+                    onRequestRole = {
+                        val intent = AssistantRoleHelper.createRequestRoleIntent(context)
+                        if (intent != null) {
+                            roleRequestLauncher.launch(intent)
+                        } else {
+                            context.startActivity(AssistantRoleHelper.createDefaultAppsSettingsIntent())
+                        }
+                        viewModel.refreshAssistantRole()
+                    },
+                    onOpenDefaultAppsSettings = {
+                        context.startActivity(AssistantRoleHelper.createDefaultAppsSettingsIntent())
+                    }
+                )
+            }
+
+            // v1.0.29 (36): حديث اليوم — بطاقة جديدة (مفتاح + ساعة
+            // الصباح + حالة آخر إشعار + عرض حديث اليوم).
+            item {
+                HadithOfDayCard(
+                    enabled = hadithEnabled,
+                    morningHour = hadithMorningHour,
+                    statusAr = hadithStatusAr,
+                    todayHadith = todayHadith,
+                    onToggle = { viewModel.setHadithEnabled(it) },
+                    onHourChange = { viewModel.setHadithMorningHour(it) },
+                    onShowToday = { showHadithDialog = true }
+                )
+            }
+
             item {
                 CyberPanelCard(
                     containerColor = CyberSurfaceNavy,
@@ -274,7 +353,7 @@ fun PermissionsScreen(
                                     tint = if (isPrivacyMode) StatusSuccess else CyberElectricCyan,
                                     modifier = Modifier.size(28.dp)
                                 )
-                                Column {
+                                Column(modifier = Modifier.weight(1f, fill = false)) {
                                     Text(
                                         text = stringResource(R.string.privacy_mode_title),
                                         style = MaterialTheme.typography.titleMedium,
@@ -325,7 +404,8 @@ fun PermissionsScreen(
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (isPrivacyMode) StatusSuccess else StatusPending,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                             }
                         }
@@ -356,6 +436,15 @@ fun PermissionsScreen(
                 )
             }
 
+            // v1.0.29 (161): إدارة المنح — قائمة منح التدرّج مع إبطال لكل منحة.
+            item {
+                GrantsManagementCard(
+                    grants = grants,
+                    grantDisplayName = { viewModel.grantDisplayName(it) },
+                    onRevokeGrant = { viewModel.revokeGrant(it) }
+                )
+            }
+
             item {
                 CyberPanelCard(
                     containerColor = StatusCyanInfoContainer,
@@ -375,7 +464,9 @@ fun PermissionsScreen(
                         Text(
                             text = "خصوصيتك أولاً: تحفظ سجلاتك وإعدادات المجلدات محلياً على جهازك، ولا يتم تنفيذ أي إجراء حساس دون موافقتك.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = CyberTextPrimary
+                            color = CyberTextPrimary,
+                            softWrap = true,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
                 }
@@ -428,6 +519,16 @@ fun PermissionsScreen(
                 }
             }
         }
+    // v1.0.29 (36): حوار حديث اليوم — من بطاقة حديث اليوم.
+    if (showHadithDialog) {
+        todayHadith?.let { hadith ->
+            HadithOfDayDialog(
+                hadith = hadith,
+                onDismiss = { showHadithDialog = false }
+            )
+        }
+    }
+
     }
 }
 
@@ -476,7 +577,9 @@ private fun PermissionItemCard(
                         text = item.titleAr,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = CyberTextPrimary
+                        color = CyberTextPrimary,
+                        softWrap = true,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
 
@@ -509,7 +612,8 @@ private fun PermissionItemCard(
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = if (item.isGranted) StatusSuccess else StatusPending,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
                 }
@@ -574,75 +678,53 @@ private fun UpdatesSectionCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // v1.0.29 text-wrap fix (Ali's screenshot): the header Row
+            // holds icon + title ONLY. The check button sits BELOW the
+            // title, full-width — it never squeezes the title again, so
+            // «التحديثات» can never break mid-word, and the description
+            // below has the whole card width and wraps freely.
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SystemUpdate,
-                        contentDescription = null,
-                        tint = CyberElectricCyan,
-                        modifier = Modifier.size(28.dp)
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = CyberElectricCyan,
+                    modifier = Modifier.size(28.dp)
+                )
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Text(
+                        text = "التحديثات",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = CyberTextPrimary,
+                        softWrap = true
                     )
-                    Column {
-                        Text(
-                            text = "التحديثات",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = CyberTextPrimary
-                        )
-                        Text(
-                            text = "الإصدار الحالي: v$currentVersion",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = CyberTextSecondary
-                        )
-                    }
-                }
-
-                Button(
-                    onClick = onCheckForUpdates,
-                    enabled = status !is ManualUpdateStatus.Checking,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("check_update_manual_button"),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = com.example.ui.theme.CyberElectricBlue,
-                        contentColor = CyberOnCyan
+                    Text(
+                        text = "الإصدار الحالي: v$currentVersion",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CyberTextSecondary,
+                        softWrap = true
                     )
-                ) {
-                    if (status is ManualUpdateStatus.Checking) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = CyberOnCyan
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("جارٍ الفحص...", fontWeight = FontWeight.Bold)
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("التحقق من وجود تحديث", fontWeight = FontWeight.Bold)
-                    }
                 }
             }
+
+            ApplePrimaryButton(
+                text = if (status is ManualUpdateStatus.Checking) "جارٍ الفحص..." else "التحقق من وجود تحديث",
+                onClick = onCheckForUpdates,
+                enabled = status !is ManualUpdateStatus.Checking,
+                modifier = Modifier.testTag("check_update_manual_button")
+            )
 
             when (status) {
                 is ManualUpdateStatus.Idle -> {
                     Text(
                         text = "يتم التحقق تلقائياً من التحديثات يومياً عبر معرض التطبيقات. يمكنك أيضاً الفحص يدوياً في أي وقت.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = CyberTextSecondary
+                        color = CyberTextSecondary,
+                        softWrap = true
                     )
                 }
                 is ManualUpdateStatus.Checking -> {
@@ -665,7 +747,9 @@ private fun UpdatesSectionCard(
                             Text(
                                 text = "جارٍ الاتصال بمعرض التطبيقات والتحقق من التحديثات...",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = CyberElectricCyan
+                                color = CyberElectricCyan,
+                                softWrap = true,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                         }
                     }
@@ -692,7 +776,9 @@ private fun UpdatesSectionCard(
                                 text = "أنت تستخدم أحدث إصدار متاح (v${status.currentVersion}).",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = StatusSuccess
+                                color = StatusSuccess,
+                                softWrap = true,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                         }
                     }
@@ -722,7 +808,9 @@ private fun UpdatesSectionCard(
                                     text = "يوجد تحديث جديد: ${status.info.latestVersion}",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = StatusSuccess
+                                    color = StatusSuccess,
+                                    softWrap = true,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                             }
                             Text(
@@ -774,7 +862,9 @@ private fun UpdatesSectionCard(
                             Text(
                                 text = status.messageAr,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = com.example.ui.theme.StatusCancelled
+                                color = com.example.ui.theme.StatusCancelled,
+                                softWrap = true,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                         }
                     }
@@ -784,3 +874,384 @@ private fun UpdatesSectionCard(
     }
 }
 
+
+// ---------- v1.0.29 (32): المساعد الافتراضي ----------
+//
+// Long-press home opens the agent — but ONLY after Ali picks the app
+// once in system settings. HONEST LIMIT (BUILD-1.0.29.md): the app
+// cannot grant itself the role; this card only launches the system
+// request dialog (RoleManager) or opens the default-apps settings.
+// Text-wrap-guard: Column layout — title, description, note, then the
+// button full-width below; nothing squeezes anything.
+@Composable
+private fun AssistantRoleCard(
+    available: Boolean,
+    held: Boolean,
+    onRequestRole: () -> Unit,
+    onOpenDefaultAppsSettings: () -> Unit
+) {
+    CyberPanelCard(
+        containerColor = CyberSurfaceNavy,
+        borderColor = if (held) StatusSuccess.copy(alpha = 0.6f) else CyberElectricCyan.copy(alpha = 0.45f),
+        modifier = Modifier.testTag("assistant_role_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Apps,
+                    contentDescription = null,
+                    tint = if (held) StatusSuccess else CyberElectricCyan,
+                    modifier = Modifier.size(28.dp)
+                )
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Text(
+                        text = stringResource(R.string.assistant_role_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = CyberTextPrimary,
+                        softWrap = true
+                    )
+                    Text(
+                        text = stringResource(R.string.assistant_role_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CyberTextSecondary,
+                        softWrap = true
+                    )
+                }
+                Surface(
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    color = if (held) StatusSuccessContainer else StatusPendingContainer,
+                    border = BorderStroke(
+                        0.8.dp,
+                        if (held) StatusSuccess.copy(alpha = 0.7f) else StatusPending.copy(alpha = 0.7f)
+                    )
+                ) {
+                    Text(
+                        text = if (held) stringResource(R.string.assistant_role_held_badge)
+                        else stringResource(R.string.assistant_role_not_held_badge),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (held) StatusSuccess else StatusPending,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.assistant_role_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = CyberTextSecondary,
+                softWrap = true
+            )
+
+            Text(
+                text = stringResource(R.string.assistant_role_limit_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = CyberTextSecondary,
+                softWrap = true
+            )
+
+            if (held) {
+                AppleSecondaryButton(
+                    text = stringResource(R.string.assistant_role_open_settings_button),
+                    onClick = onOpenDefaultAppsSettings
+                )
+            } else if (available) {
+                ApplePrimaryButton(
+                    text = stringResource(R.string.assistant_role_set_button),
+                    onClick = onRequestRole,
+                    modifier = Modifier.testTag("request_assistant_role_button")
+                )
+            } else {
+                AppleSecondaryButton(
+                    text = stringResource(R.string.assistant_role_open_settings_button),
+                    onClick = onOpenDefaultAppsSettings
+                )
+            }
+        }
+    }
+}
+
+// ---------- v1.0.29 (161): إدارة المنح ----------
+//
+// Claude Code `/permissions` style: every graduated grant (SESSION +
+// ALWAYS) listed with a per-grant revoke. ONCE approvals never appear
+// here — they are spent by their own step and never stored.
+@Composable
+private fun GrantsManagementCard(
+    grants: List<com.example.policy.GraduatedApprovalStore.Grant>,
+    grantDisplayName: (String) -> String,
+    onRevokeGrant: (String) -> Unit
+) {
+    CyberPanelCard(
+        containerColor = CyberSurfaceNavy,
+        borderColor = CyberElectricCyan.copy(alpha = 0.45f),
+        modifier = Modifier.testTag("grants_management_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.grants_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = CyberTextPrimary,
+                softWrap = true
+            )
+            Text(
+                text = stringResource(R.string.grants_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = CyberTextSecondary,
+                softWrap = true
+            )
+            if (grants.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.grants_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CyberTextSecondary,
+                    softWrap = true
+                )
+            } else {
+                grants.forEach { grant ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                            Text(
+                                text = grantDisplayName(grant.fingerprint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = CyberTextPrimary,
+                                softWrap = true
+                            )
+                            Text(
+                                text = if (grant.scope == com.example.policy.ApprovalScope.ALWAYS)
+                                    stringResource(R.string.grants_always_badge)
+                                else
+                                    stringResource(R.string.grants_session_badge),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CyberTextSecondary,
+                                softWrap = true
+                            )
+                        }
+                        AppleTextAction(
+                            text = stringResource(R.string.grants_revoke_button),
+                            onClick = { onRevokeGrant(grant.fingerprint) },
+                            tint = StatusCancelled
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- v1.0.29 (33): كلمة التنبيه «يا وكيل» ----------
+//
+// المفتاح + الحالة الصريحة. لا يوجد "استماع وهمي": إن لم يوجد نموذج
+// مدرَّب بعد يظهر «النموذج غير موجود» ولا تمسك الخدمة الميكروفون.
+// الكشف على الجهاز فقط — لا يُرسَل أي صوت إلى أي خادم.
+// Text-wrap-guard: Column — العنوان ثم الوصف ثم المفتاح أسفله.
+@Composable
+private fun WakeWordCard(
+    enabled: Boolean,
+    modelPresent: Boolean,
+    statsAr: String,
+    onToggle: (Boolean) -> Unit
+) {
+    CyberPanelCard(
+        containerColor = CyberSurfaceNavy,
+        borderColor = if (enabled && modelPresent) StatusSuccess.copy(alpha = 0.6f)
+        else CyberElectricCyan.copy(alpha = 0.45f),
+        modifier = Modifier.testTag("wake_word_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Mic,
+                    contentDescription = null,
+                    tint = if (enabled && modelPresent) StatusSuccess else CyberElectricCyan,
+                    modifier = Modifier.size(28.dp)
+                )
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Text(
+                        text = stringResource(R.string.wakeword_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = CyberTextPrimary,
+                        softWrap = true
+                    )
+                    Text(
+                        text = stringResource(R.string.wakeword_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CyberTextSecondary,
+                        softWrap = true
+                    )
+                }
+                Surface(
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    color = if (enabled && modelPresent) StatusSuccessContainer else StatusPendingContainer,
+                    border = BorderStroke(
+                        0.8.dp,
+                        if (enabled && modelPresent) StatusSuccess.copy(alpha = 0.7f) else StatusPending.copy(alpha = 0.7f)
+                    )
+                ) {
+                    Text(
+                        text = when {
+                            !enabled -> stringResource(R.string.wakeword_off_badge)
+                            !modelPresent -> stringResource(R.string.wakeword_no_model_badge)
+                            else -> stringResource(R.string.wakeword_on_badge)
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (enabled && modelPresent) StatusSuccess else StatusPending,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.wakeword_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = CyberTextSecondary,
+                softWrap = true
+            )
+
+            if (enabled && !modelPresent) {
+                Text(
+                    text = stringResource(R.string.wakeword_no_model_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StatusPending,
+                    softWrap = true
+                )
+            }
+
+            if (statsAr.isNotBlank()) {
+                Text(
+                    text = statsAr,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CyberTextSecondary,
+                    softWrap = true
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.wakeword_toggle_label),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CyberTextPrimary,
+                    softWrap = true,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onToggle,
+                    modifier = Modifier.testTag("wake_word_switch")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExecutionArrowCard(
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit
+) {
+    // v1.0.29 (arrow): السهم المرئي للتنفيذ — مفتاح الإظهار/الإخفاء.
+    // يظهر السهم أثناء التنفيذ فقط، ويشير إلى العنصر الذي سيعمل
+    // عليه الوكيل قبل كل فعل؛ لا يلمس شيئاً ولا يغطّي الهدف.
+    CyberPanelCard(
+        containerColor = CyberSurfaceNavy,
+        borderColor = if (enabled) StatusSuccess.copy(alpha = 0.6f)
+        else CyberElectricCyan.copy(alpha = 0.45f),
+        modifier = Modifier.testTag("execution_arrow_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Navigation,
+                    contentDescription = null,
+                    tint = if (enabled) StatusSuccess else CyberElectricCyan,
+                    modifier = Modifier.size(28.dp)
+                )
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Text(
+                        text = stringResource(R.string.arrow_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = CyberTextPrimary,
+                        softWrap = true
+                    )
+                    Text(
+                        text = stringResource(R.string.arrow_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CyberTextSecondary,
+                        softWrap = true
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.arrow_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = CyberTextSecondary,
+                softWrap = true
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.arrow_toggle_label),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CyberTextPrimary,
+                    softWrap = true,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onToggle,
+                    modifier = Modifier.testTag("execution_arrow_switch")
+                )
+            }
+        }
+    }
+}
