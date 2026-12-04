@@ -17,9 +17,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         HabitLogEntity::class,
         ConversationSummaryEntity::class,
         QueuedCommandEntity::class,
-        NightSummaryEntity::class
+        NightSummaryEntity::class,
+        AppReportEntity::class,
+        LearnedProcedureEntity::class
     ],
-    version = 7,
+    version = 9,
     exportSchema = false
 )
 abstract class PhoneAgentDatabase : RoomDatabase() {
@@ -32,6 +34,8 @@ abstract class PhoneAgentDatabase : RoomDatabase() {
     abstract fun conversationSummaryDao(): ConversationSummaryDao
     abstract fun queuedCommandDao(): QueuedCommandDao
     abstract fun nightSummaryDao(): NightSummaryDao
+    abstract fun appReportDao(): AppReportDao
+    abstract fun learnedProcedureDao(): LearnedProcedureDao
 
     companion object {
         @Volatile
@@ -218,6 +222,31 @@ abstract class PhoneAgentDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // v1.0.29 (159): جدول جديد واحد `app_reports` لتقارير
+                // التطبيقات — إضافة جدول فقط، بلا أي تغيير في الجداول
+                // التسعة القائمة وبلا مساس ببياناتها. الجملة هي نفسها
+                // التي تولّدها Room من AppReportEntity (انظر
+                // AppReportTable.CREATE_TABLE_SQL).
+                db.execSQL(AppReportTable.CREATE_TABLE_SQL)
+            }
+        }
+
+        internal val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // v1.0.29 (teach): جدول جديد واحد `learned_procedures`
+                // للإجراءات المتعلَّمة — إضافة جدول فقط، بلا أي تغيير
+                // في الجداول العشرة القائمة وبلا مساس ببياناتها. الجملة
+                // هي نفسها التي تولّدها Room من LearnedProcedureEntity
+                // (انظر LearnedProcedureTable.CREATE_TABLE_SQL).
+                // جولة الإصلاح v1.0.29 (REVIEW §A بند 3): الفهرس
+                // الفريد على الاسم أيضاً — يمنع صفين بالاسم نفسه.
+                db.execSQL(LearnedProcedureTable.CREATE_TABLE_SQL)
+                db.execSQL(LearnedProcedureTable.CREATE_NAME_INDEX_SQL)
+            }
+        }
+
         fun getInstance(context: Context): PhoneAgentDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -225,7 +254,7 @@ abstract class PhoneAgentDatabase : RoomDatabase() {
                     PhoneAgentDatabase::class.java,
                     "phone_agent.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .build()
                     .also { INSTANCE = it }
             }
