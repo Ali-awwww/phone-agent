@@ -37,7 +37,10 @@ class PlayStoreDriver(
         /** لم يُعثر على زر «تثبيت» على الصفحة (تسمية مختلفة؟ تطبيق مدفوع؟). */
         NOT_FOUND,
         /** الخدمة رفضت النقر لوجود حقل حساس على الشاشة. */
-        SENSITIVE_BLOCKED
+        SENSITIVE_BLOCKED,
+        /** v1.0.29 (Q4a): الصفحة/التطبيق أمامنا ليس التطبيق الموافَق
+         * عليه — موافقة على X لا تأذن بتثبيت Y. رفض قبل أي نقر. */
+        NOT_APPROVED_FOR_THIS_APP
     }
 
     /** نتيجة انتظار اكتمال التثبيت. */
@@ -124,8 +127,19 @@ class PlayStoreDriver(
      * فوراً دون لمس الشاشة، فينتقل المنسّق إلى انتظار ضغطة علي بيده.
      * عند تفعيل المفتاح بقرار صريح من علي فقط: يُنقر الزر بقوائم التسميات
      * المرشحة، مع رفض النقر إن وُجد حقل حساس على الشاشة.
+     *
+     * v1.0.29 (Q4a — علي 2026-12-04): المفتاح مفعّل، لكن النقر مشروط
+     * ببوابة `isInstallTapAllowedFor`: التطبيق الموافَق عليه (`approved`)
+     * هو وحده ما يُنقر — فإن كانت الصفحة أمامنا لتطبيق آخر (أو كان
+     * التطبيق المطلوب غير الموافَق عليه) عاد NOT_APPROVED_FOR_THIS_APP
+     * دون أي نقر. `installing` هو التطبيق المطلوب في هذه المهمة؛
+     * افتراضياً هو التطبيق الموافَق عليه نفسه.
      */
-    suspend fun clickInstallIfAllowed(service: PhoneAgentAccessibilityService): InstallTapResult {
+    suspend fun clickInstallIfAllowed(
+        service: PhoneAgentAccessibilityService,
+        approved: InstallTarget,
+        installing: InstallTarget = approved
+    ): InstallTapResult {
         if (!GenericTaskConfig.AGENTIC_INSTALL_TAP_ENABLED) {
             return InstallTapResult.DISABLED_BY_FLAG
         }
@@ -134,6 +148,9 @@ class PlayStoreDriver(
             return InstallTapResult.SENSITIVE_BLOCKED
         }
         val texts = snapshot?.visibleTexts.orEmpty()
+        if (!isInstallTapAllowedFor(approved, installing, texts)) {
+            return InstallTapResult.NOT_APPROVED_FOR_THIS_APP
+        }
         // تطبيق مدفوع؟ لا ننقر «شراء» أبداً — حتى مع تفعيل المفتاح.
         if (screenContainsAny(texts, PlayStoreLabels.PAYMENT_TEXTS)) {
             return InstallTapResult.SENSITIVE_BLOCKED
