@@ -75,6 +75,13 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         const val VIEW_CLICKED_THROTTLE_MS = 500L
         const val CONTENT_CHANGED_THROTTLE_MS = 1_200L
 
+        // v1.0.28 (120): the word-scan cap — traverse keeps scanning
+        // for sensitive/purchase words up to this many nodes even
+        // after the 80-element bounds list is full (see traverse).
+        // 500 covers a dense real screen; the bounds list still
+        // stops at 80.
+        const val MAX_SCREEN_SCAN_NODES = 500
+
         val SENSITIVE_KEYWORDS = listOf(
             "كلمة المرور", "كلمة السر", "الرقم السري", "البصمة", "بصمة",
             "الدفع", "بطاقة ائتمان", "رمز التحقق", "pin", "password",
@@ -268,6 +275,8 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
             // v1.0.26 (F1): purchase words tracked separately from the
             // screen-wide sensitive flag — see PURCHASE_KEYWORDS above.
             var hasPurchaseWord = false
+            // v1.0.28 (120): nodes visited by the word scan (traverse).
+            var scannedNodes = 0
             val rect = Rect()
 
             fun traverse(node: AccessibilityNodeInfo?, depth: Int, isRootNode: Boolean) {
@@ -278,7 +287,17 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                 // still clickable. Both depths are 25 now; the traversal
                 // is still bounded by the 80-element cap below, so the
                 // deeper walk costs nothing on wide trees.
-                if (node == null || depth > 25 || elementBounds.size >= 80) return
+                // v1.0.28 (120): the 80-element cap used to stop the
+                // WHOLE scan here — a password field or pay button
+                // below the cap was never word-scanned, so
+                // hasSensitiveSecurityField / hasPurchaseWord stayed
+                // false. The cap now stops adding BOUNDS only (see
+                // the `elementBounds.size < 80` check at the add
+                // site); the word scan runs to the end of the tree,
+                // bounded only by depth 25 and the separate, higher
+                // scan cap below.
+                if (node == null || depth > 25 || scannedNodes >= MAX_SCREEN_SCAN_NODES) return
+                scannedNodes++
                 try {
                     if (node.isPassword) {
                         hasSensitiveField = true
