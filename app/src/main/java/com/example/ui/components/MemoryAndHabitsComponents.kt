@@ -713,7 +713,7 @@ fun MemoryAndHabitsManagementSection(
                                             text = "انسَ هذه الحقيقة",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = StatusCancelled,
-                                            modifier = Modifier.weight(1f, fill = false)
+                                            modifier = Modifier.weight(1f, fill = false),
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
