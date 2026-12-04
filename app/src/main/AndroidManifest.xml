@@ -46,6 +46,12 @@
     <!-- إعادة جدولة التذكيرات عند إقلاع الجهاز (F10) -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- كلمة التنبيه (v1.0.29، البند 33): خدمة أمامية تمسك الميكروفون
+         للكشف على الجهاز عن «يا وكيل». FOREGROUND_SERVICE إذن عادي؛
+         FOREGROUND_SERVICE_MICROPHONE خاص بنوع الخدمة (API 34+). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -93,6 +99,22 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="phoneagent" />
             </intent-filter>
+            <!-- v1.0.29 (146): share-to-agent — أي تطبيق يستطيع مشاركة
+                 نص إلى الوكيل (ACTION_SEND + نص) فيُنفَّذ كأمر. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- v1.0.29 (32): المساعد الافتراضي — ACTION_ASSIST يجعل
+                 التطبيق مؤهلاً لدور ROLE_ASSISTANT (RoleManager).
+                 الدور نفسه لا يمنحه التطبيق لنفسه أبداً — يختاره علي
+                 مرة واحدة من إعدادات النظام (الإعدادات ← التطبيقات ←
+                 التطبيقات الافتراضية ← تطبيق المساعد الرقمي). -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <receiver
@@ -118,6 +140,14 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
+        <!-- كلمة التنبيه (v1.0.29، البند 33): خدمة أمامية تمسك
+             الميكروفون للكشف على الجهاز عن «يا وكيل». لا تبدأ الكشف
+             أبداً قبل وجود نموذج مدرَّب (انظر WakeWordService). -->
+        <service
+            android:name=".wakeword.WakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
         <!-- مستقبل التذكيرات الدقيقة -->
         <receiver
             android:name=".executor.ReminderReceiver"
@@ -131,6 +161,17 @@
         <receiver
             android:name=".night.NightAlarmReceiver"
             android:exported="false" />
+
+        <!-- حديث اليوم (v1.0.29، البند 36): مستقبل منبه الصباح —
+             يُطلق عبر PendingIntent صريح، ويستمع أيضاً لتغيّر حالة
+             إذن المنبه الدقيق ليعيد جدولة المنبه الدقيق عند منحه. -->
+        <receiver
+            android:name=".hadith.HadithAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>
