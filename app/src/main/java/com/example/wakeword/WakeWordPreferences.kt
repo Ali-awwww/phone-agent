@@ -1,0 +1,93 @@
+// Wake-word preferences + measurement stats — v1.0.29 (item 33).
+//
+// Same SharedPreferences pattern as PrivacyPreferences. The stats are
+// what QA needs to MEASURE the battery cost (BUILD-1.0.29.md §device-
+// test): listening uptime, detections, restarts, last start/stop.
+// No estimate is recorded here — the numbers come from Ali's phone.
+package com.example.wakeword
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+class WakeWordPreferences(context: Context) {
+
+    private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(
+        PREFS_NAME,
+        Context.MODE_PRIVATE
+    )
+
+    private val _enabled = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, false))
+    val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == KEY_ENABLED) {
+            _enabled.value = prefs.getBoolean(KEY_ENABLED, false)
+        }
+    }
+
+    init {
+        prefs.registerOnSharedPreferenceChangeListener(prefListener)
+    }
+
+    fun isEnabled(): Boolean = prefs.getBoolean(KEY_ENABLED, false)
+
+    fun setEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ENABLED, enabled).commit()
+        _enabled.value = enabled
+    }
+
+    // --- Battery-measurement stats (QA reads these, §device-test) ---
+
+    /** Total time the service held the microphone, milliseconds. */
+    fun totalListeningMs(): Long = prefs.getLong(KEY_LISTENING_MS, 0L)
+
+    /** Wake detections since install. */
+    fun totalDetections(): Long = prefs.getLong(KEY_DETECTIONS, 0L)
+
+    /** Service (re)starts since install — XOS kills show up here. */
+    fun totalRestarts(): Long = prefs.getLong(KEY_RESTARTS, 0L)
+
+    fun lastStartedMs(): Long = prefs.getLong(KEY_LAST_STARTED_MS, 0L)
+    fun lastStoppedMs(): Long = prefs.getLong(KEY_LAST_STOPPED_MS, 0L)
+    fun lastWakeMs(): Long = prefs.getLong(KEY_LAST_WAKE_MS, 0L)
+
+    /** Call when the service starts listening (also on every restart). */
+    fun recordStarted() {
+        prefs.edit()
+            .putLong(KEY_LAST_STARTED_MS, System.currentTimeMillis())
+            .putLong(KEY_RESTARTS, totalRestarts() + 1)
+            .commit()
+    }
+
+    /** Call when the service stops listening; adds the session uptime. */
+    fun recordStopped() {
+        val now = System.currentTimeMillis()
+        val started = lastStartedMs()
+        val sessionMs = if (started > 0) (now - started).coerceAtLeast(0L) else 0L
+        prefs.edit()
+            .putLong(KEY_LAST_STOPPED_MS, now)
+            .putLong(KEY_LISTENING_MS, totalListeningMs() + sessionMs)
+            .commit()
+    }
+
+    fun recordWakeDetected() {
+        prefs.edit()
+            .putLong(KEY_LAST_WAKE_MS, System.currentTimeMillis())
+            .putLong(KEY_DETECTIONS, totalDetections() + 1)
+            .commit()
+    }
+
+    companion object {
+        const val PREFS_NAME = "wakeel_wakeword_settings"
+        const val KEY_ENABLED = "wakeword_enabled"
+        const val KEY_LISTENING_MS = "wakeword_listening_ms_total"
+        const val KEY_DETECTIONS = "wakeword_detections_total"
+        const val KEY_RESTARTS = "wakeword_restarts_total"
+        const val KEY_LAST_STARTED_MS = "wakeword_last_started_ms"
+        const val KEY_LAST_STOPPED_MS = "wakeword_last_stopped_ms"
+        const val KEY_LAST_WAKE_MS = "wakeword_last_wake_ms"
+    }
+}
