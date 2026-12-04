@@ -4,27 +4,26 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -33,37 +32,55 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.teach.LearnedProcedure
 import com.example.testloop.BugReportStatus
 import com.example.testloop.TestLoopConfig
 import com.example.testloop.TestOutcome
+import com.example.ui.theme.AppleCard
+import com.example.ui.theme.AppleGroupedSection
+import com.example.ui.theme.ApplePrimaryButton
+import com.example.ui.theme.AppleQuietNote
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.CyberBorderGlow
-import com.example.ui.theme.CyberElectricCyan
-import com.example.ui.theme.CyberOnCyan
 import com.example.ui.theme.CyberSurfaceElevated
-import com.example.ui.theme.CyberTextPrimary
-import com.example.ui.theme.CyberTextSecondary
+import com.example.ui.viewmodel.TeachPhase
 import com.example.ui.viewmodel.TestLoopPhase
 import com.example.ui.viewmodel.TestLoopViewModel
 
 /**
- * شاشة «اختبر تطبيقاً» (حلقة اختبار التطبيقات v1.0.16):
- * يختار المستخدم تطبيقاً مثبّتاً (أو يكتب اسم حزمة)، يحدد مدة المراقبة،
- * ويضغط «ابدأ الاختبار» — الوكيل يفتح التطبيق ويراقبه، وإن خرج طلب تأكيد
- * المستخدم قبل أخذ تقرير الأخطاء، ثم يعرض تقريراً واحداً واضحاً مع زر
- * مشاركته إلى معاذ.
+ * شاشة «اختبار تطبيقاً» — إعادة التصميم المعتمدة (v1.0.29):
+ * قسمان واضحان على نمط Apple الداكن:
+ *  (1) «اختبار تطبيق»: اختيار التطبيق + المدة + «ابدأ الاختبار»
+ *      (كما كان، منظّفاً).
+ *  (2) «علّم الوكيل»: «ابدأ التعليم» → ينفّذ علي التدفق مرة
+ *      → يتعلّمه الوكيل → إجراءات مسماة في «أزراري»، ضغطة
+ *      واحدة تشغّل التدفق كاملاً، وكل زر قابل للحذف.
+ * بلا لافتة كهرمانية — التحذير سطر هادئ تحت العنوان.
+ * نص محايد بلا أسماء أشخاص. حارس التفاف النص في كل الصفوف.
  */
 @Composable
 fun TestLoopScreen(viewModel: TestLoopViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isBusy = state.phase == TestLoopPhase.RUNNING ||
         state.phase == TestLoopPhase.AWAITING_BUG_REPORT_CONFIRMATION
+    val isTeaching = state.teachPhase == TeachPhase.RECORDING ||
+        state.teachPhase == TeachPhase.AWAITING_CONFIRMATION
+    val isTeachRunning = state.teachPhase == TeachPhase.RUNNING ||
+        state.teachPhase == TeachPhase.AWAITING_CONFIRMATION
+    var teachName by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -72,256 +89,687 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
     ) {
         Text(
             text = stringResource(R.string.testloop_title),
-            color = CyberTextPrimary,
+            color = AppleTextPrimary,
             fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            softWrap = true
         )
+        Spacer(modifier = Modifier.height(4.dp))
+        // التحذير سطر هادئ تحت العنوان — بلا لافتة كهرمانية.
+        AppleQuietNote(text = stringResource(R.string.testloop_quiet_warning))
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = stringResource(R.string.testloop_subtitle),
-            color = CyberTextSecondary,
-            fontSize = 13.sp
+            color = AppleTextSecondary,
+            fontSize = 13.sp,
+            softWrap = true
         )
         Spacer(modifier = Modifier.height(12.dp))
-
-        OutlinedTextField(
-            value = state.searchQuery,
-            onValueChange = { viewModel.updateSearchQuery(it) },
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text(stringResource(R.string.testloop_search_hint), color = CyberTextSecondary) },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = CyberTextSecondary) },
-            singleLine = true,
-            enabled = !isBusy,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = CyberTextPrimary,
-                unfocusedTextColor = CyberTextPrimary,
-                focusedBorderColor = CyberElectricCyan,
-                unfocusedBorderColor = CyberBorderGlow.copy(alpha = 0.3f)
-            )
-        )
-        Spacer(modifier = Modifier.height(8.dp))
 
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            items(state.filteredApps, key = { it.packageName }) { app ->
-                val selected = state.selectedPackage == app.packageName
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !isBusy) { viewModel.selectApp(app) },
-                    border = BorderStroke(
-                        1.dp,
-                        if (selected) CyberElectricCyan.copy(alpha = 0.65f) else CyberBorderGlow.copy(alpha = 0.3f)
-                    ),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (selected) {
-                            CyberElectricCyan.copy(alpha = 0.12f)
-                        } else {
-                            CyberSurfaceElevated
+            // ---- القسم 1: اختبار تطبيق ----
+            item {
+                AppleGroupedSection(
+                    header = stringResource(R.string.testloop_section_test)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = state.searchQuery,
+                            onValueChange = { viewModel.updateSearchQuery(it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = {
+                                Text(
+                                    stringResource(R.string.testloop_search_hint),
+                                    color = AppleTextSecondary,
+                                    softWrap = true
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = AppleTextSecondary
+                                )
+                            },
+                            singleLine = true,
+                            enabled = !isBusy,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = AppleTextPrimary,
+                                unfocusedTextColor = AppleTextPrimary,
+                                focusedBorderColor = AppleTeal,
+                                unfocusedBorderColor = CyberBorderGlow.copy(alpha = 0.3f)
+                            )
+                        )
+
+                        state.filteredApps.forEach { app ->
+                            val selected = state.selectedPackage == app.packageName
+                            AppleCard(
+                                containerColor = if (selected) {
+                                    AppleTeal.copy(alpha = 0.12f)
+                                } else {
+                                    CyberSurfaceElevated
+                                },
+                                onClick = { if (!isBusy) viewModel.selectApp(app) }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(
+                                        horizontal = 12.dp,
+                                        vertical = 10.dp
+                                    )
+                                ) {
+                                    Text(
+                                        text = app.label,
+                                        color = AppleTextPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        softWrap = true
+                                    )
+                                    Text(
+                                        text = app.packageName,
+                                        color = AppleTextSecondary,
+                                        fontSize = 12.sp,
+                                        softWrap = true
+                                    )
+                                }
+                            }
                         }
+
+                        OutlinedTextField(
+                            value = state.packageInput,
+                            onValueChange = { viewModel.updatePackageInput(it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = {
+                                Text(
+                                    stringResource(R.string.testloop_package_hint),
+                                    color = AppleTextSecondary,
+                                    softWrap = true
+                                )
+                            },
+                            singleLine = true,
+                            enabled = !isBusy,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = AppleTextPrimary,
+                                unfocusedTextColor = AppleTextPrimary,
+                                focusedBorderColor = AppleTeal,
+                                unfocusedBorderColor = CyberBorderGlow.copy(alpha = 0.3f)
+                            )
+                        )
+
+                        Text(
+                            text = stringResource(R.string.testloop_watch_label),
+                            color = AppleTextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            softWrap = true
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TestLoopConfig.WATCH_OPTIONS_MS.forEach { optionMs ->
+                                val selected = state.watchDurationMs == optionMs
+                                val label = when (optionMs) {
+                                    60_000L -> stringResource(R.string.testloop_watch_1min)
+                                    180_000L -> stringResource(R.string.testloop_watch_3min)
+                                    else -> stringResource(R.string.testloop_watch_5min)
+                                }
+                                if (selected) {
+                                    Button(
+                                        onClick = { viewModel.setWatchDuration(optionMs) },
+                                        enabled = !isBusy,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = AppleTeal,
+                                            contentColor = androidx.compose.ui.graphics.Color.White
+                                        )
+                                    ) {
+                                        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { viewModel.setWatchDuration(optionMs) },
+                                        enabled = !isBusy,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            CyberBorderGlow.copy(alpha = 0.3f)
+                                        ),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = AppleTextSecondary
+                                        )
+                                    ) {
+                                        Text(label, fontSize = 13.sp)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (isBusy) {
+                            AppleCard {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.testloop_running),
+                                        color = AppleTeal,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        softWrap = true
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = (state.progressText ?: "") +
+                                            " — مرّ ${state.elapsedSeconds} ث",
+                                        color = AppleTextSecondary,
+                                        fontSize = 13.sp,
+                                        softWrap = true
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedButton(
+                                        onClick = { viewModel.cancelTest() },
+                                        border = BorderStroke(
+                                            1.dp,
+                                            CyberBorderGlow.copy(alpha = 0.3f)
+                                        ),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = AppleTextSecondary
+                                        )
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = null)
+                                        Text(stringResource(R.string.testloop_cancel))
+                                    }
+                                }
+                            }
+                        } else {
+                            ApplePrimaryButton(
+                                text = stringResource(R.string.testloop_start),
+                                onClick = { viewModel.startTest() },
+                                icon = Icons.Rounded.PlayArrow
+                            )
+                        }
+
+                        state.statusMessage?.let { message ->
+                            Text(
+                                text = message,
+                                color = AppleTextSecondary,
+                                fontSize = 13.sp,
+                                softWrap = true
+                            )
+                        }
+
+                        state.latestReport?.let { report ->
+                            AppleCard {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.testloop_report_title),
+                                        color = AppleTextPrimary,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        softWrap = true
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = report.toShareTextAr(),
+                                        color = AppleTextPrimary,
+                                        fontSize = 13.sp,
+                                        softWrap = true
+                                    )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Button(
+                                            onClick = { viewModel.shareReport() },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = AppleTeal,
+                                                contentColor = androidx.compose.ui.graphics.Color.White
+                                            )
+                                        ) {
+                                            Icon(Icons.Rounded.Share, contentDescription = null)
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                stringResource(R.string.testloop_share),
+                                                softWrap = true
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { viewModel.dismissReport() },
+                                            border = BorderStroke(
+                                                1.dp,
+                                                CyberBorderGlow.copy(alpha = 0.3f)
+                                            ),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                contentColor = AppleTextSecondary
+                                            )
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.testloop_dismiss),
+                                                softWrap = true
+                                            )
+                                        }
+                                    }
+                                    if (report.outcome == TestOutcome.CRASHED ||
+                                        report.outcome == TestOutcome.EXITED_UNEXPECTEDLY
+                                    ) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        val hint = when (report.bugReportStatus) {
+                                            BugReportStatus.TAKEN_AND_SHARE_OPENED ->
+                                                stringResource(R.string.testloop_bugreport_share_hint)
+                                            BugReportStatus.DECLINED_BY_USER ->
+                                                stringResource(R.string.testloop_bugreport_declined_hint)
+                                            BugReportStatus.FAILED ->
+                                                stringResource(R.string.testloop_bugreport_failed_hint)
+                                            BugReportStatus.NOT_NEEDED -> ""
+                                        }
+                                        if (hint.isNotBlank()) {
+                                            Text(
+                                                text = hint,
+                                                color = AppleTextSecondary,
+                                                fontSize = 12.sp,
+                                                softWrap = true
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- القسم 2: علّم الوكيل ----
+            item {
+                AppleGroupedSection(
+                    header = stringResource(R.string.testloop_section_teach)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.School,
+                                contentDescription = null,
+                                tint = AppleTeal,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.testloop_teach_desc),
+                                color = AppleTextSecondary,
+                                fontSize = 13.sp,
+                                softWrap = true,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                        }
+
+                        when (state.teachPhase) {
+                            TeachPhase.RECORDING -> {
+                                Text(
+                                    text = state.teachStatusAr
+                                        ?: "أسجّل الآن…",
+                                    color = AppleTeal,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    softWrap = true
+                                )
+                                Text(
+                                    text = "الخطوات المسجَّلة: ${state.teachRecordedSteps}",
+                                    color = AppleTextSecondary,
+                                    fontSize = 13.sp,
+                                    softWrap = true
+                                )
+                                ApplePrimaryButton(
+                                    text = stringResource(R.string.testloop_teach_stop),
+                                    onClick = { viewModel.stopTeaching() }
+                                )
+                                OutlinedButton(
+                                    onClick = { viewModel.cancelTeaching() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        CyberBorderGlow.copy(alpha = 0.3f)
+                                    ),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = AppleTextSecondary
+                                    )
+                                ) {
+                                    Text(
+                                        stringResource(R.string.testloop_teach_cancel),
+                                        softWrap = true
+                                    )
+                                }
+                            }
+                            TeachPhase.RUNNING,
+                            TeachPhase.AWAITING_CONFIRMATION -> {
+                                Text(
+                                    text = state.teachStatusAr ?: "جارٍ التشغيل…",
+                                    color = AppleTeal,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    softWrap = true
+                                )
+                                OutlinedButton(
+                                    onClick = { viewModel.cancelProcedureRun() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        CyberBorderGlow.copy(alpha = 0.3f)
+                                    ),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = AppleTextSecondary
+                                    )
+                                ) {
+                                    Text(
+                                        stringResource(R.string.testloop_teach_cancel_run),
+                                        softWrap = true
+                                    )
+                                }
+                            }
+                            else -> {
+                                ApplePrimaryButton(
+                                    text = stringResource(R.string.testloop_teach_start),
+                                    onClick = { viewModel.startTeaching() },
+                                    enabled = !isBusy,
+                                    icon = Icons.Rounded.School
+                                )
+                            }
+                        }
+
+                        state.teachStatusAr?.let { status ->
+                            if (state.teachPhase != TeachPhase.RECORDING &&
+                                state.teachPhase != TeachPhase.RUNNING
+                            ) {
+                                Text(
+                                    text = status,
+                                    color = AppleTextSecondary,
+                                    fontSize = 13.sp,
+                                    softWrap = true
+                                )
+                            }
+                        }
+
+                        // تنبيه الإجراء القديم: إعادة تعليم أو المسار الثابت.
+                        state.staleProcedureId?.let { staleId ->
+                            AppleCard {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.testloop_teach_stale_title),
+                                        color = AppleTextPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        softWrap = true
+                                    )
+                                    // زرّان بعرض كامل فوق بعضهما — جنباً إلى جنب
+                                    // يتجاوزان 312dp المتاحة بعرض 360dp.
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Button(
+                                            onClick = {
+                                                viewModel.dismissStaleNotice()
+                                                viewModel.startTeaching()
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = AppleTeal,
+                                                contentColor = androidx.compose.ui.graphics.Color.White
+                                            )
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.testloop_teach_reteach),
+                                                softWrap = true
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                viewModel.dismissStaleNotice()
+                                                viewModel.useFixedBugReportPath()
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                CyberBorderGlow.copy(alpha = 0.3f)
+                                            ),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                contentColor = AppleTextSecondary
+                                            )
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.testloop_teach_fixed_path),
+                                                softWrap = true
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = stringResource(R.string.testloop_teach_my_buttons),
+                            color = AppleTextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            softWrap = true
+                        )
+                        if (state.procedures.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.testloop_teach_empty),
+                                color = AppleTextSecondary,
+                                fontSize = 13.sp,
+                                softWrap = true
+                            )
+                        } else {
+                            state.procedures.forEach { procedure ->
+                                val stepCount = remember(procedure.stepsJson) {
+                                    LearnedProcedure.fromJson(procedure.stepsJson)
+                                        ?.steps?.size ?: 0
+                                }
+                                val isStale = procedure.status == "STALE"
+                                AppleCard {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        ) {
+                                            Text(
+                                                text = procedure.name,
+                                                color = AppleTextPrimary,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                softWrap = true
+                                            )
+                                            Text(
+                                                text = "$stepCount خطوة" +
+                                                    if (isStale) {
+                                                        " — " + stringResource(R.string.testloop_teach_stale_badge)
+                                                    } else {
+                                                        ""
+                                                    },
+                                                color = if (isStale) {
+                                                    AppleTeal
+                                                } else {
+                                                    AppleTextSecondary
+                                                },
+                                                fontSize = 12.sp,
+                                                softWrap = true
+                                            )
+                                        }
+                                        Button(
+                                            onClick = { viewModel.runProcedure(procedure.id) },
+                                            enabled = !isTeachRunning && !isBusy,
+                                            contentPadding = PaddingValues(
+                                                horizontal = 12.dp,
+                                                vertical = 6.dp
+                                            ),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = AppleTeal,
+                                                contentColor = androidx.compose.ui.graphics.Color.White
+                                            )
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.testloop_teach_run),
+                                                fontSize = 13.sp,
+                                                softWrap = true
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { viewModel.deleteProcedure(procedure.id) },
+                                            enabled = !isTeachRunning,
+                                            contentPadding = PaddingValues(
+                                                horizontal = 8.dp,
+                                                vertical = 6.dp
+                                            ),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                CyberBorderGlow.copy(alpha = 0.3f)
+                                            ),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                contentColor = AppleTextSecondary
+                                            )
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Delete,
+                                                contentDescription = stringResource(R.string.testloop_teach_delete),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // حوار تسمية الإجراء بعد إيقاف التسجيل.
+    if (state.teachPhase == TeachPhase.NAMING) {
+        AlertDialog(
+            onDismissRequest = { viewModel.cancelTeaching() },
+            containerColor = CyberSurfaceElevated,
+            title = {
+                Text(
+                    stringResource(R.string.testloop_teach_name_title),
+                    color = AppleTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    softWrap = true
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = teachName,
+                    onValueChange = { teachName = it },
+                    placeholder = {
+                        Text(
+                            stringResource(R.string.testloop_teach_name_hint),
+                            color = AppleTextSecondary,
+                            softWrap = true
+                        )
+                    },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = AppleTextPrimary,
+                        unfocusedTextColor = AppleTextPrimary,
+                        focusedBorderColor = AppleTeal,
+                        unfocusedBorderColor = CyberBorderGlow.copy(alpha = 0.3f)
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.saveProcedure(teachName)
+                        teachName = ""
+                    },
+                    enabled = teachName.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AppleTeal,
+                        contentColor = androidx.compose.ui.graphics.Color.White
                     )
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                        Text(
-                            text = app.label,
-                            color = CyberTextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = app.packageName,
-                            color = CyberTextSecondary,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedTextField(
-            value = state.packageInput,
-            onValueChange = { viewModel.updatePackageInput(it) },
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text(stringResource(R.string.testloop_package_hint), color = CyberTextSecondary) },
-            singleLine = true,
-            enabled = !isBusy,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = CyberTextPrimary,
-                unfocusedTextColor = CyberTextPrimary,
-                focusedBorderColor = CyberElectricCyan,
-                unfocusedBorderColor = CyberBorderGlow.copy(alpha = 0.3f)
-            )
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Text(
-            text = stringResource(R.string.testloop_watch_label),
-            color = CyberTextPrimary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TestLoopConfig.WATCH_OPTIONS_MS.forEach { optionMs ->
-                val selected = state.watchDurationMs == optionMs
-                val label = when (optionMs) {
-                    60_000L -> stringResource(R.string.testloop_watch_1min)
-                    180_000L -> stringResource(R.string.testloop_watch_3min)
-                    else -> stringResource(R.string.testloop_watch_5min)
-                }
-                // رقائق المدة (DESIGN-SYSTEM §6): المختارة نيون مملوء + نص داكن،
-                // وغير المختارة مفرّغة بحد سماوي خافت — لا نص سماوي على داكن هنا.
-                if (selected) {
-                    Button(
-                        onClick = { viewModel.setWatchDuration(optionMs) },
-                        enabled = !isBusy,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CyberElectricCyan,
-                            contentColor = CyberOnCyan
-                        )
-                    ) {
-                        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = { viewModel.setWatchDuration(optionMs) },
-                        enabled = !isBusy,
-                        border = BorderStroke(1.dp, CyberBorderGlow.copy(alpha = 0.3f)),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = CyberTextSecondary
-                        )
-                    ) {
-                        Text(label, fontSize = 13.sp)
-                    }
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-
-        if (isBusy) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                border = BorderStroke(1.dp, CyberBorderGlow.copy(alpha = 0.3f)),
-                colors = CardDefaults.cardColors(containerColor = CyberSurfaceElevated)
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
                     Text(
-                        text = stringResource(R.string.testloop_running),
-                        color = CyberElectricCyan,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        stringResource(R.string.testloop_teach_save),
+                        fontWeight = FontWeight.Bold,
+                        softWrap = true
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    teachName = ""
+                    viewModel.cancelTeaching()
+                }) {
                     Text(
-                        text = (state.progressText ?: "") + " — مرّ ${state.elapsedSeconds} ث",
-                        color = CyberTextSecondary,
-                        fontSize = 13.sp
+                        stringResource(R.string.testloop_dismiss),
+                        color = AppleTeal,
+                        softWrap = true
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = { viewModel.cancelTest() },
-                        border = BorderStroke(1.dp, CyberBorderGlow.copy(alpha = 0.3f)),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = CyberTextSecondary
-                        )
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = null)
-                        Text(stringResource(R.string.testloop_cancel))
-                    }
                 }
             }
-        } else {
-            Button(
-                onClick = { viewModel.startTest() },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CyberElectricCyan,
-                    contentColor = CyberOnCyan
+        )
+    }
+
+    // حوار موافقة أثناء تشغيل إجراء متعلَّم.
+    state.pendingTeachConfirmationAr?.let { question ->
+        AlertDialog(
+            onDismissRequest = { /* لا يُغلق إلا بإجابة صريحة — الفعل حساس */ },
+            containerColor = CyberSurfaceElevated,
+            title = {
+                Text(
+                    stringResource(R.string.testloop_teach_confirm_title),
+                    color = AppleTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    softWrap = true
                 )
-            ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                Text(stringResource(R.string.testloop_start), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-
-        state.statusMessage?.let { message ->
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(text = message, color = CyberTextSecondary, fontSize = 13.sp)
-        }
-
-        state.latestReport?.let { report ->
-            Spacer(modifier = Modifier.height(12.dp))
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 320.dp)
-                    .verticalScroll(rememberScrollState()),
-                border = BorderStroke(1.dp, CyberBorderGlow.copy(alpha = 0.3f)),
-                colors = CardDefaults.cardColors(containerColor = CyberSurfaceElevated)
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = stringResource(R.string.testloop_report_title),
-                        color = CyberTextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
+            },
+            text = {
+                Text(text = question, color = AppleTextPrimary, softWrap = true)
+            },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.answerTeachConfirmation(true) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AppleTeal,
+                        contentColor = androidx.compose.ui.graphics.Color.White
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                ) {
                     Text(
-                        text = report.toShareTextAr(),
-                        color = CyberTextPrimary,
-                        fontSize = 13.sp
+                        stringResource(R.string.testloop_teach_confirm_yes),
+                        fontWeight = FontWeight.Bold,
+                        softWrap = true
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { viewModel.shareReport() },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CyberElectricCyan,
-                                contentColor = CyberOnCyan
-                            )
-                        ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null)
-                            Text(stringResource(R.string.testloop_share))
-                        }
-                        OutlinedButton(
-                            onClick = { viewModel.dismissReport() },
-                            border = BorderStroke(1.dp, CyberBorderGlow.copy(alpha = 0.3f)),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = CyberTextSecondary
-                            )
-                        ) {
-                            Text(stringResource(R.string.testloop_dismiss))
-                        }
-                    }
-                    if (report.outcome == TestOutcome.CRASHED ||
-                        report.outcome == TestOutcome.EXITED_UNEXPECTEDLY
-                    ) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        val hint = when (report.bugReportStatus) {
-                            BugReportStatus.TAKEN_AND_SHARE_OPENED ->
-                                stringResource(R.string.testloop_bugreport_share_hint)
-                            BugReportStatus.DECLINED_BY_USER ->
-                                stringResource(R.string.testloop_bugreport_declined_hint)
-                            BugReportStatus.FAILED ->
-                                stringResource(R.string.testloop_bugreport_failed_hint)
-                            BugReportStatus.NOT_NEEDED -> ""
-                        }
-                        if (hint.isNotBlank()) {
-                            Text(text = hint, color = CyberTextSecondary, fontSize = 12.sp)
-                        }
-                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.answerTeachConfirmation(false) }) {
+                    Text(
+                        stringResource(R.string.testloop_teach_confirm_no),
+                        color = AppleTeal,
+                        softWrap = true
+                    )
                 }
             }
-        }
+        )
     }
 
     state.pendingConfirmationReport?.let { pending ->
@@ -331,8 +779,9 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
             title = {
                 Text(
                     stringResource(R.string.testloop_bugreport_confirm_title),
-                    color = CyberTextPrimary,
-                    fontWeight = FontWeight.Bold
+                    color = AppleTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    softWrap = true
                 )
             },
             text = {
@@ -341,20 +790,22 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                         R.string.testloop_bugreport_confirm_body,
                         pending.target.label
                     ),
-                    color = CyberTextPrimary
+                    color = AppleTextPrimary,
+                    softWrap = true
                 )
             },
             confirmButton = {
                 Button(
                     onClick = { viewModel.answerBugReportConfirmation(true) },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = CyberElectricCyan,
-                        contentColor = CyberOnCyan
+                        containerColor = AppleTeal,
+                        contentColor = androidx.compose.ui.graphics.Color.White
                     )
                 ) {
                     Text(
                         stringResource(R.string.testloop_bugreport_confirm_yes),
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        softWrap = true
                     )
                 }
             },
@@ -362,7 +813,8 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                 TextButton(onClick = { viewModel.answerBugReportConfirmation(false) }) {
                     Text(
                         stringResource(R.string.testloop_bugreport_confirm_no),
-                        color = CyberElectricCyan
+                        color = AppleTeal,
+                        softWrap = true
                     )
                 }
             }
