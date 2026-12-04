@@ -4072,6 +4072,9 @@ class CommandsViewModel(
                 }
             }
 
+            // v1.0.29 compile fix: stepsExecuted is read in the finally
+            // below, so it must live outside the try block.
+            var stepsExecuted = 0
             try {
                 var plan = if (currentState.plan.isComplete && !singleStepOnly) {
                     currentState.plan.copy(
@@ -4097,7 +4100,6 @@ class CommandsViewModel(
                 // والتحقق كأي خطوة). السقوف: إعادة تخطيط واحدة لكل خطوة،
                 // 3 لكل مهمة، وحد 10 خطوات منفَّذة هو الأعلى ولا يُتجاوز.
                 var index = 0
-                var stepsExecuted = 0
                 var replanCount = 0
                 var replansForCurrentStep = 0
                 val replannedStepNumbers = mutableSetOf<Int>()
