@@ -93,6 +93,14 @@ class SensitiveActionGate(
             Regex("(?:^|\\s)(?:ال)?(?:تاكيد|اكد)(?:\\s|$)"),
             Regex("(?:^|\\s)(?:ال)?(?:دفع|ادفع|سدد|تسديد)(?:\\s|$)"),
             Regex("(?:^|\\s)(?:ال)?(?:شراء|اشتري|اشتر)(?:\\s|$)"),
+            // v1.0.29 (154): tap layer matches the gate — booking («احجز»),
+            // top-up («اشحن») and subscription («اشتراك») taps need
+            // approval exactly like a buy tap. «اطلب» is food-order only
+            // (bare «اطلب المساعدة» stays allowed, mirroring the gate).
+            Regex("(?:^|\\s)(?:ال)?(?:احجز|حجز)(?:\\s|$)"),
+            Regex("(?:^|\\s)(?:ال)?(?:اشحن|شحن)(?:\\s|$)"),
+            Regex("(?:^|\\s)(?:ال)?(?:اشتراك)(?:\\s|$)"),
+            Regex("اطلب\\s+(?:بيتزا|طعام|اكل|وجبه|سندويش|برجر|شاورما|قهوه|عصير|مشروب|حلويات|خبز|دواء|ادويه|فطور|غداء|عشاء)"),
             Regex("(?:^|\\s)(?:ال)?(?:تحويل|حول)(?:\\s|$)"),
             Regex("(?:^|\\s)(?:ال)?(?:ازالة|ازل|الغاء\\s*تثبيت)(?:\\s|$)"),
             Regex("(?:^|\\s)(?:سماح|موافق|تسليم|نشر|مشاركة)(?:\\s|$)"),
@@ -183,6 +191,13 @@ class SensitiveActionGate(
         persistGraduationStore()
         return true
     }
+
+    /**
+     * v1.0.29 (161): لقطة المنح الممنوحة (SESSION + ALWAYS) — لإدارة
+     * الأذونات على نمط Claude Code `/permissions`. القائمة وحدها؛
+     * الإبطال عبر [revokeGraduatedApproval] أدناه.
+     */
+    fun snapshotGrants(): List<GraduatedApprovalStore.Grant> = graduationStore.snapshot()
 
     /**
      * v1.0.27 (117): revoke a grant (action-log undo). Idempotent: a
