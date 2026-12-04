@@ -61,7 +61,7 @@ class AgentPolicy {
     // a word followed by punctuation. The prefix class also gains «س»
     // (future: «سأشترك في القناة» is still a free subscribe).
     private val subscribeArPattern =
-        Regex("(?:^|\\s)(?:[بلوفس])?(?:اشترك(?:تم|تن|ت|نا|ن|وا)?|(?:ال)?اشتراك(?:اتي|ات|ي)?)(?![\\p{L}\\p{M}])")
+        Regex("(?:^|\\s)(?:[بلوفس]{0,2})?(?:اشترك(?:تم|تن|ت|نا|ن|وا)?|(?:ال)?اشتراك(?:اتي|ات|ي)?)(?![\\p{L}\\p{M}])")
     private val subscribeEnPattern =
         Regex("\\bsubscribe\\b", RegexOption.IGNORE_CASE)
 
@@ -131,7 +131,7 @@ class AgentPolicy {
                 // the channel exemption can skip them alone. («اشتر»
                 // cannot partially match «اشترك»: the trailing
                 // `(?:\s|$)` fails on the «ك», verified by probe.)
-                Regex("(?:^|\\s)(?:[بلوفس])?(?:(?:ال)?شراء|اشتري|اشتر|شراء\\s*من|اطلب\\s*شراء)(?:\\s|$)"),
+                Regex("(?:^|\\s)(?:[بلوفس]{0,2})?(?:(?:ال)?شراء|اشتري|اشتر|شراء\\s*من|اطلب\\s*شراء)(?:\\s|$)"),
                 Regex("(?:اتمام|تاكيد)\\s*(?:ال)?(?:شراء|طلب)"),
                 Regex("عملي[ةه]\\s*شراء"),
                 // v1.0.26 (95): «اطلب» alone is ambiguous («اطلب
@@ -144,7 +144,7 @@ class AgentPolicy {
                 // riding behind the channel exemption refuses. «س» is
                 // the future («سأطلب بيتزا»); it is added to the buy
                 // pattern 1a above as well («سأشتري نتفليكس»).
-                Regex("(?:^|\\s)(?:[بلوفس])?اطلب\\s+(?:بيتزا|طعام|اكل|وجب[ةه]|سندويش|برجر|شاورما|قهو[ةه]|عصير|مشروب|حلويات|خبز|دواء|ادوي[ةه]|فطور|غداء|عشاء|من\\s+(?:ال)?(?:مطعم|متجر|صيدلي[ةه]|مخبز|مقهى|سوبرماركت|بقال[ةه]))"),
+                Regex("(?:^|\\s)(?:[بلوفس]{0,2})?اطلب\\s+(?:بيتزا|طعام|اكل|وجب[ةه]|سندويش|برجر|شاورما|قهو[ةه]|عصير|مشروب|حلويات|خبز|دواء|ادوي[ةه]|فطور|غداء|عشاء|من\\s+(?:ال)?(?:مطعم|متجر|صيدلي[ةه]|مخبز|مقهى|سوبرماركت|بقال[ةه]))"),
                 // v1.0.28 (122): booking verbs — a PAID booking is a
                 // purchase («احجز فندق/طيران/طاولة/تذكرة/غرفة»), while a
                 // free appointment («احجز موعداً», «احجز موعد عند
@@ -160,7 +160,7 @@ class AgentPolicy {
                 // «رقمي» — topping up MY line). «اشحن هاتفك» (charge
                 // YOUR phone's battery) has neither and passes.
                 Regex("(?:^|\\s)(?:[بلوفس])?(?:اشحن|شحن)\\s+(?:(?:ال)?رصيد|باق[ةه]|باقتي|هاتفي|جوالي|رقمي)"),
-                Regex("\\btop\\s*up\\b", RegexOption.IGNORE_CASE),
+                Regex("\\btop\\s+up\\b(?!\\s+(?:the\\s+)?(?:water|bottle|tank|glass|cup))", RegexOption.IGNORE_CASE),
                 Regex("\\bpurchase\\b", RegexOption.IGNORE_CASE),
                 Regex("\\bbuy\\b", RegexOption.IGNORE_CASE),
                 Regex("\\bplace\\s*order\\b", RegexOption.IGNORE_CASE),
@@ -268,10 +268,16 @@ class AgentPolicy {
      * YouTube UI, not «اشترك» — it is not exempted here.)
      */
     internal fun isFreeChannelSubscribe(normalizedText: String): Boolean =
-        ((normalizedText.contains("اشترك") || normalizedText.contains("اشتراك")) &&
+        // v1.0.29 (151): a PAID channel subscription is a purchase, not a
+        // free subscribe — «اشتراك القناة المدفوعة» / «انضم إلى القناة
+        // المدفوعة» must never be exempted. The word «مدفوع» (or «paid»)
+        // anywhere in the command kills the exemption.
+        !normalizedText.contains("مدفوع") &&
+        !normalizedText.contains("paid", ignoreCase = true) &&
+        (((normalizedText.contains("اشترك") || normalizedText.contains("اشتراك")) &&
             normalizedText.contains("قنا")) ||
             (normalizedText.contains("subscribe", ignoreCase = true) &&
-                normalizedText.contains("channel", ignoreCase = true))
+                normalizedText.contains("channel", ignoreCase = true)))
 
     fun isPhoneCommandHint(
         command: String,
