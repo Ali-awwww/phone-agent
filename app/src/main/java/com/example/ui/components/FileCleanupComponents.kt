@@ -382,7 +382,7 @@ fun TrashBinContent(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text("استعادة الكل", fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("استعادة الكل", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (onEmptyTrash != null) {
