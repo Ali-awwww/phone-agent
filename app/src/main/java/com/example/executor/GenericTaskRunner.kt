@@ -42,10 +42,14 @@ class GenericTaskRunner(
      *
      * @param target الهدف (حزمة معروفة أو null لمسار «ثبّت هذا التطبيق»).
      * @param onProgress تقدّم عربي قصير يُعرض حياً في المحادثة.
+     * @param onBeforeInstallTap (v1.0.29 arrow) يُستدعى بحدود زر
+     *   «تثبيت» قبل النقر عليه مباشرة — ليحرّك السهم المرئي إليه؛
+     *   null تعني أن الزر ليس على الشاشة بعد.
      */
     suspend fun runInstall(
         target: InstallTarget,
-        onProgress: ((String) -> Unit)? = null
+        onProgress: ((String) -> Unit)? = null,
+        onBeforeInstallTap: (suspend (android.graphics.Rect?) -> Unit)? = null
     ): InstallReport {
         val machine = GenericTaskStateMachine().apply { onConsentGranted() }
         val startedAtMs = System.currentTimeMillis()
@@ -112,8 +116,13 @@ class GenericTaskRunner(
             target
         }
 
+        // v1.0.29 (arrow): السهم إلى زر «تثبيت» قبل النقر عليه.
+        onBeforeInstallTap?.invoke(service.findTargetBounds("تثبيت"))
         // نقر الزر عبر الوكيل فقط خلف مفتاح Q1؛ افتراضياً انتظار ضغطة علي.
-        when (playStoreDriver.clickInstallIfAllowed(service)) {
+        // v1.0.29 (Q4a): التطبيق الموافَق عليه هو effectiveTarget نفسه
+        // (الخطة التي وافق عليها علي تسمّيه) — والبوابة داخل
+        // clickInstallIfAllowed ترفض النقر إن انحرفت الصفحة إلى تطبيق آخر.
+        when (playStoreDriver.clickInstallIfAllowed(service, approved = effectiveTarget)) {
             PlayStoreDriver.InstallTapResult.TAPPED_BY_AGENT -> {
                 onProgress?.invoke("نقرت زر «تثبيت» بعد موافقتك — جارٍ التنزيل…")
                 machine.onStepCompleted()
@@ -129,6 +138,17 @@ class GenericTaskRunner(
                 // ننتقل للمراقبة، فإن ظهرت شاشة دفع أوقفها المراقب بقاعدتها،
                 // وإن ضغط علي «تثبيت» بيده رُصد الاكتمال.
                 onProgress?.invoke("لم أجد زر «تثبيت» على الصفحة — إن كان ظاهراً اضغطه بنفسك وسأراقب الاكتمال.")
+            }
+            PlayStoreDriver.InstallTapResult.NOT_APPROVED_FOR_THIS_APP -> {
+                // v1.0.29 (Q4a): الصفحة أمامنا ليست التطبيق الموافَق عليه —
+                // توقف صريح بلا نقر وبلا مراقبة (المراقبة قد ترصد تثبيتاً
+                // لتطبيق لم يوافق عليه علي).
+                machine.onStopRule(StopRule.NOT_APPROVED_APP)
+                return finishWithLog(
+                    target = effectiveTarget, success = false, stopRule = StopRule.NOT_APPROVED_APP,
+                    reportAr = StopRule.NOT_APPROVED_APP.messageAr,
+                    startedAtMs = startedAtMs
+                )
             }
             PlayStoreDriver.InstallTapResult.SENSITIVE_BLOCKED -> {
                 machine.onStopRule(StopRule.SENSITIVE_SCREEN)
