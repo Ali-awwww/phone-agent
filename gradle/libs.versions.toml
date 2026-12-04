@@ -44,6 +44,13 @@ googleServices = "4.5.0"
 credentials = "1.5.0"
 googleid = "1.1.1"
 workRuntimeKtx = "2.12.0"
+# v1.0.29 (33): wake word — openWakeWord detection runs on ONNX Runtime
+# (embedding + wakeword models, trained on Ali's «يا وكيل» samples —
+# NOT bundled, see WakeWordDetector); Vosk transcribes AFTER wake only.
+# Vosk 0.3.75 verified on Maven Central 2026-12-04 (latest 0.3.75).
+# onnxruntime-android 1.22.0 AAR verified on Maven Central 2026-12-04.
+voskAndroid = "0.3.75"
+onnxruntimeAndroid = "1.22.0"
 
 
 [libraries]
@@ -98,6 +105,8 @@ firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
 androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
 androidx-credentials-play-services = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workRuntimeKtx" }
+vosk-android = { group = "com.alphacephei", name = "vosk-android", version.ref = "voskAndroid" }
+onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntimeAndroid" }
 googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleid" }
 
 
