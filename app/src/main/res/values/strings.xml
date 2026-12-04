@@ -52,6 +52,46 @@
     <string name="permission_enable_button">تفعيل الآن</string>
     <string name="permission_settings_button">فتح الإعدادات</string>
 
+    <!-- المساعد الافتراضي (v1.0.29، البند 32) -->
+    <string name="assistant_role_title">المساعد الافتراضي</string>
+    <string name="assistant_role_subtitle">الضغط المطوّل على زر الرئيسية يفتح الوكيل</string>
+    <string name="assistant_role_desc">عيّن وكيل الهاتف مساعداً افتراضياً لجهازك ليفتح بالضغط المطوّل على زر الرئيسية، دون الحاجة لفتح التطبيق أولاً.</string>
+    <string name="assistant_role_limit_note">لا يمكن للتطبيق منح نفسه هذا الدور — تختاره أنت مرة واحدة من إعدادات النظام (الإعدادات ← التطبيقات ← التطبيقات الافتراضية ← تطبيق المساعد الرقمي).</string>
+    <string name="assistant_role_set_button">تعيين كمساعد افتراضي</string>
+    <string name="assistant_role_open_settings_button">فتح إعدادات التطبيقات الافتراضية</string>
+    <string name="assistant_role_held_badge">مفعّل</string>
+    <string name="assistant_role_not_held_badge">غير مفعّل</string>
+
+    <!-- إدارة المنح (v1.0.29، البند 161) -->
+    <string name="grants_title">الموافقات الدائمة</string>
+    <string name="grants_subtitle">التطبيقات التي وافقتَ أن يفتحها الوكيل دون سؤال في كل مرة — يمكنك إبطال أي موافقة من هنا.</string>
+    <string name="grants_empty">لا توجد موافقات دائمة — كل موافقة تُطلب عند الحاجة.</string>
+    <string name="grants_revoke_button">إبطال</string>
+    <string name="grants_session_badge">لهذه الجلسة (24 ساعة)</string>
+    <string name="grants_always_badge">دائماً</string>
+
+    <!-- كلمة التنبيه (v1.0.29، البند 33) -->
+    <string name="wakeword_title">كلمة التنبيه</string>
+    <string name="wakeword_subtitle">قل «يا وكيل» في أي وقت ليستمع إليك الوكيل</string>
+    <string name="wakeword_desc">يستمع الوكيل على جهازك فقط لكلمة «يا وكيل»، وعند سماعها يفتح التقاط الصوت لتقول أمرك. لا يُرسَل أي صوت إلى أي خادم للكشف.</string>
+    <string name="wakeword_no_model_note">النموذج المدرَّب على صوتك غير موجود بعد — الكشف متوقف حتى يُدرَّب النموذج على عينات من صوتك ويُختبَر. المفتاح يبقى جاهزاً للتفعيل حينها.</string>
+    <string name="wakeword_toggle_label">الاستماع لكلمة التنبيه</string>
+    <string name="wakeword_off_badge">متوقفة</string>
+    <string name="wakeword_on_badge">تستمع</string>
+    <string name="wakeword_no_model_badge">النموذج غير موجود</string>
+
+    <!-- السهم المرئي للتنفيذ (v1.0.29) -->
+    <string name="arrow_title">السهم المرئي للتنفيذ</string>
+    <string name="arrow_subtitle">شاهد الوكيل وهو يعمل خطوة بخطوة</string>
+    <string name="arrow_desc">أثناء تنفيذ أي مهمة، يتحرك سهم فوق التطبيقات ليشير إلى العنصر الذي سيعمل عليه الوكيل قبل كل فعل، مع سطر قصير يبيّن الخطوة الحالية. السهم لا يلمس شيئاً ولا يغطّي العنصر الذي يشير إليه.</string>
+    <string name="arrow_toggle_label">إظهار السهم أثناء التنفيذ</string>
+
+    <!-- «شرح ذكي» (v1.0.29 — Gemini v1.1) -->
+    <string name="smart_explain_title">شرح ذكي</string>
+    <string name="smart_explain_subtitle">اسأل عن أي شيء وسيشرحه لك الوكيل ببساطة</string>
+    <string name="smart_explain_hint">ما الذي تريد شرحه؟</string>
+    <string name="smart_explain_button">اشرح</string>
+
     <!-- معرض التطبيقات -->
     <string name="our_apps_title">معرض تطبيقاتنا</string>
     <string name="our_apps_subtitle">استعرض جميع تطبيقاتنا وافتحها مباشرة عبر المتصفح الخارجي</string>
@@ -67,7 +107,7 @@
 
     <!-- حلقة اختبار التطبيقات (v1.0.16) -->
     <string name="testloop_title">اختبر تطبيقاً</string>
-    <string name="testloop_subtitle">يشغّل الوكيل التطبيق ويراقبه، وإن خرج أخذ تقرير الأخطاء من واجهة النظام وأرسله إلى معاذ — بموافقتك.</string>
+    <string name="testloop_subtitle">يشغّل الوكيل التطبيق ويراقبه، وإن خرج أخذ تقرير الأخطاء من واجهة النظام وشاركه مع المطوّر — بموافقتك.</string>
     <string name="testloop_search_hint">ابحث عن تطبيق بالاسم أو الحزمة...</string>
     <string name="testloop_package_hint">أو اكتب اسم الحزمة (مثال: com.example.app)</string>
     <string name="testloop_watch_label">مدة المراقبة</string>
@@ -78,17 +118,54 @@
     <string name="testloop_cancel">إلغاء الاختبار</string>
     <string name="testloop_running">جارٍ الاختبار…</string>
     <string name="testloop_report_title">تقرير الاختبار</string>
-    <string name="testloop_share">شارك التقرير مع معاذ</string>
+    <string name="testloop_share">شارك التقرير</string>
     <string name="testloop_dismiss">إغلاق</string>
     <string name="testloop_bugreport_confirm_title">تقرير الأخطاء يحتوي بيانات حساسة</string>
-    <string name="testloop_bugreport_confirm_body">خرج تطبيق «%1$s» أثناء الاختبار. تقرير الأخطاء الذي يولّده النظام يحتوي سجلات الجهاز وقائمة التطبيقات وحالة الشبكة، وقد يحتوي بيانات شخصية. هل تسمح للوكيل بأخذه من الإعدادات وفتح شاشة المشاركة لإرساله إلى المطوّر معاذ؟</string>
+    <string name="testloop_bugreport_confirm_body">خرج تطبيق «%1$s» أثناء الاختبار. تقرير الأخطاء الذي يولّده النظام يحتوي سجلات الجهاز وقائمة التطبيقات وحالة الشبكة، وقد يحتوي بيانات شخصية. هل تسمح للوكيل بأخذه من الإعدادات وفتح شاشة المشاركة لإرساله إلى المطوّر؟</string>
     <string name="testloop_bugreport_confirm_yes">نعم، خذ التقرير وشاركه</string>
     <string name="testloop_bugreport_confirm_no">لا، اكتفِ بتقرير الاختبار</string>
-    <string name="testloop_bugreport_share_hint">فُتحت شاشة مشاركة تقرير الأخطاء — اختر Drive أو واتساب أو البريد لإرساله إلى معاذ.</string>
+    <string name="testloop_bugreport_share_hint">فُتحت شاشة مشاركة تقرير الأخطاء — اختر Drive أو واتساب أو البريد لإرساله إلى المطوّر.</string>
     <string name="testloop_bugreport_declined_hint">رفضت أخذ تقرير الأخطاء — تقرير الاختبار النصي أعلاه ما زال قابلاً للمشاركة.</string>
     <string name="testloop_bugreport_failed_hint">تعذّر أخذ تقرير الأخطاء تلقائياً — انظر خطوة الفشل في التقرير، أو خذه يدوياً من الإعدادات ← خيارات المطوّر ← أخذ تقرير أخطاء.</string>
+
+    <!-- التعلّم بالتقليد (v1.0.29) — قسما شاشة الاختبار -->
+    <string name="testloop_section_test">اختبار تطبيق</string>
+    <string name="testloop_section_teach">علّم الوكيل</string>
+    <string name="testloop_quiet_warning">الوكيل قد يخطئ أحياناً — راجع التقرير قبل مشاركته.</string>
+    <string name="testloop_teach_desc">علّم الوكيل تدفقاً بنفسك مرة واحدة، فيعيده وحده بعدها: اضغط «ابدأ التعليم»، نفّذ الخطوات (مثل طلب تقرير الأخطاء من الإعدادات)، ثم أوقف التسجيل وسمِّ الإجراء — يظهر زراً في «أزراري» يشغّله بضغطة واحدة.</string>
+    <string name="testloop_teach_start">ابدأ التعليم</string>
+    <string name="testloop_teach_stop">إيقاف التسجيل</string>
+    <string name="testloop_teach_cancel">إلغاء التعليم</string>
+    <string name="testloop_teach_name_title">سمِّ الإجراء</string>
+    <string name="testloop_teach_name_hint">اسم الإجراء (مثال: تقرير الأخطاء)</string>
+    <string name="testloop_teach_save">حفظ</string>
+    <string name="testloop_teach_my_buttons">أزراري</string>
+    <string name="testloop_teach_empty">لا إجراءات متعلَّمة بعد — علّم الوكيل أول تدفق وسيظهر هنا.</string>
+    <string name="testloop_teach_run">تشغيل</string>
+    <string name="testloop_teach_delete">حذف</string>
+    <string name="testloop_teach_stale_badge">قديم</string>
+    <string name="testloop_teach_stale_title">هذا الإجراء قديم — تغيّرت الواجهة منذ تعليمه.</string>
+    <string name="testloop_teach_reteach">إعادة التعليم</string>
+    <string name="testloop_teach_fixed_path">استخدام المسار الثابت</string>
+    <string name="testloop_teach_confirm_title">موافقة أثناء التشغيل</string>
+    <string name="testloop_teach_confirm_yes">نعم، تابع</string>
+    <string name="testloop_teach_confirm_no">لا، توقف</string>
+    <string name="testloop_teach_cancel_run">إيقاف التشغيل</string>
 
     <!-- قناة الإشعارات -->
     <string name="notification_channel_reminders_name">تذكيرات وكيل الهاتف</string>
     <string name="notification_channel_reminders_desc">إشعارات التذكيرات والمواعيد التي يضبطها وكيل الهاتف</string>
+    <string name="notification_channel_hadith_name">حديث اليوم</string>
+    <string name="notification_channel_hadith_desc">حديث نبوي واحد كل صباح مع مصدره</string>
+
+    <!-- حديث اليوم (v1.0.29، البند 36) -->
+    <string name="hadith_card_title">حديث اليوم</string>
+    <string name="hadith_card_subtitle">حديث نبوي واحد كل صباح — من الصحيحين، دون إنترنت</string>
+    <string name="hadith_enabled_label">إشعار حديث اليوم</string>
+    <string name="hadith_morning_hour_label">ساعة الإشعار الصباحي</string>
+    <string name="hadith_show_today">عرض حديث اليوم</string>
+    <string name="hadith_dialog_title">حديث اليوم</string>
+    <string name="hadith_close">إغلاق</string>
+    <string name="hadith_no_hadith_yet">لم يُجهَّز حديث اليوم بعد — سيظهر هنا بعد أول إشعار صباحي.</string>
+    <string name="hadith_xos_note">إن لم يصل الإشعار: اسمح بالإشعارات، وفعّل التشغيل التلقائي للتطبيق، وأوقف تحسين البطارية عنه من إعدادات الهاتف.</string>
 </resources>
