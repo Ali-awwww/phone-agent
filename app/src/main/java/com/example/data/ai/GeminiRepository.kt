@@ -583,32 +583,6 @@ class GeminiRepository internal constructor(
         }
     }
 
-    internal suspend fun <T> withModelResilience(
-        timeoutMs: Long,
-        onStatusUpdate: (suspend (String) -> Unit)? = null,
-        primaryModelName: String = PRIMARY_GEMINI_MODEL,
-        fallbackModelName: String = FALLBACK_LITE_GEMINI_MODEL,
-        thirdModelName: String = THIRD_FALLBACK_GEMINI_MODEL,
-        primaryCall: suspend () -> T,
-        fallbackCall: (suspend () -> T)? = null,
-        thirdCall: (suspend () -> T)? = null
-    ): ResilientResult<T> {
-        val candidates = buildList {
-            add(ModelCallCandidate(primaryModelName, primaryCall))
-            if (fallbackCall != null) {
-                add(ModelCallCandidate(fallbackModelName, fallbackCall))
-            }
-            if (thirdCall != null) {
-                add(ModelCallCandidate(thirdModelName, thirdCall))
-            }
-        }
-        return withModelChainResilience(
-            timeoutMs = timeoutMs,
-            candidates = candidates,
-            onStatusUpdate = onStatusUpdate
-        )
-    }
-
     suspend fun generateCommandPlan(
         userCommand: String,
         installedAppNames: List<String>,
