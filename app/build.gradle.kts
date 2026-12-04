@@ -16,8 +16,8 @@ android {
         applicationId = "com.aistudio.phoneagent.wakeel"
         minSdk = 24
         targetSdk = 36
-        versionCode = 29
-        versionName = "1.0.28"
+        versionCode = 30
+        versionName = "1.0.29"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -126,6 +126,13 @@ dependencies {
     implementation(libs.firebase.appcheck.debug)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.core)
+    // v1.0.29 (33): wake word — openWakeWord detection (ONNX Runtime)
+    // + Vosk post-wake transcription. Models are NOT bundled (see
+    // WakeWordDetector / VoskTranscriber): the trained «يا وكيل» model
+    // needs Ali's voice samples; the Vosk Arabic model downloads once
+    // on demand with a size + SHA-256 check.
+    implementation(libs.onnxruntime.android)
+    implementation(libs.vosk.android)
     // implementation(libs.logging.interceptor)
     // implementation(libs.moshi.kotlin)
     // implementation(libs.okhttp)
