@@ -31,6 +31,31 @@ sealed interface ChatRouteIntent {
         val minute: Int? = null
     ) : ChatRouteIntent
 
+    /**
+     * v1.0.27 (116/item 108): N reminders/alarms from one command
+     * («ذكّرني بالدواء 8 وبالاجتماع 10»). `items` are the parsed
+     * (title, time) pairs to create via the existing single-reminder
+     * path; `failed` are the clauses that could not become a reminder
+     * — reported, never silently dropped (see splitBatchReminder).
+     */
+    data class BatchReminderItem(
+        val title: String,
+        val taskType: AgentTaskType,
+        val delayMinutes: Int? = null,
+        val hour: Int? = null,
+        val minute: Int? = null
+    )
+
+    data class BatchReminderFailure(
+        val segmentText: String,
+        val reasonAr: String
+    )
+
+    data class CreateMultipleTasksOrReminders(
+        val items: List<BatchReminderItem>,
+        val failed: List<BatchReminderFailure>
+    ) : ChatRouteIntent
+
     data class StartGameplay(val goalText: String) : ChatRouteIntent
 
     data object ShowActionHistory : ChatRouteIntent
@@ -184,6 +209,145 @@ object ChatIntentRouter {
             .trim()
     }
 
+    /**
+     * v1.0.27 (113/NB-9): the same normalisation as
+     * normalizeDigitsAndArabic, but tracking for every output
+     * character the index of the raw character it came from, so the
+     * verb strip can be applied to the RAW text (see
+     * extractTaskTitleRaw) while the title body keeps its letters and
+     * digits as typed. The stages mirror normalizeDigitsAndArabic
+     * exactly — digit loop (1:1), NFKC, tatweel/ZW/diacritics drop,
+     * alef/yeh unify, whitespace collapse + trim — and a differential
+     * probe asserts the produced string is identical to
+     * normalizeDigitsAndArabic for every test input (Arabic
+     * diacritics/tatweel/ZW/presentation forms, ligatures, digits,
+     * alef variants, decomposed Latin accents).
+     *
+     * Two implementation notes: (1) NFKC runs per combining-sequence
+     * chunk (a base character plus its following combining marks),
+     * not per character and not on the whole string — whole-string
+     * NFKC can compose a base with a following mark (alef + madda →
+     * آ, e + acute → é), and chunking at sequence boundaries keeps
+     * those compositions exact while still tracking indices. A chunk's
+     * output characters all map to the chunk's LAST raw index, so a
+     * verb match ending on a composed character strips through the
+     * whole raw chunk. (2) The whitespace step uses the same ASCII
+     * set as the `\s` in normalizeDigitsAndArabic's `\\s+` regex, not
+     * Char.isWhitespace (which is wider). Hangul jamo composition is
+     * the one known non-goal: jamo are letters, not combining marks,
+     * so a Korean syllable is not chunked as one sequence.
+     */
+    internal fun normalizeWithIndexMap(input: String): Pair<String, IntArray> {
+        // Stage 1: digit conversion, 1:1 (same loop as above).
+        val chars = ArrayList<Char>(input.length)
+        val srcIdx = ArrayList<Int>(input.length)
+        for (i in input.indices) {
+            val ch = input[i]
+            chars.add(
+                when (ch) {
+                    in '٠'..'٩' -> ('0'.code + (ch.code - '٠'.code)).toChar()
+                    in '۰'..'۹' -> ('0'.code + (ch.code - '۰'.code)).toChar()
+                    else -> ch
+                }
+            )
+            srcIdx.add(i)
+        }
+        // Stage 2: NFKC per combining-sequence chunk.
+        val nfkcChars = ArrayList<Char>()
+        val nfkcIdx = ArrayList<Int>()
+        var j = 0
+        while (j < chars.size) {
+            var k = j + 1
+            while (k < chars.size && isCombiningMark(chars[k])) k++
+            val chunk = chars.subList(j, k).joinToString("")
+            val norm = Normalizer.normalize(chunk, Normalizer.Form.NFKC)
+            for (c in norm) {
+                nfkcChars.add(c)
+                nfkcIdx.add(srcIdx[k - 1])
+            }
+            j = k
+        }
+        // Stage 3: drop tatweel, zero-width, diacritics (same sets).
+        val keptChars = ArrayList<Char>()
+        val keptIdx = ArrayList<Int>()
+        for (idx in nfkcChars.indices) {
+            val c = nfkcChars[idx]
+            if (c == '\u0640' || c in '\u200B'..'\u200D' || c == '\uFEFF' ||
+                c in '\u064B'..'\u065F' || c == '\u0670'
+            ) {
+                continue
+            }
+            keptChars.add(c)
+            keptIdx.add(nfkcIdx[idx])
+        }
+        // Stage 4: alef/yeh unify, 1:1.
+        val unified = keptChars.map { c ->
+            when (c) {
+                'أ', 'إ', 'آ' -> 'ا'
+                'ى' -> 'ي'
+                else -> c
+            }
+        }
+        // Stage 5: whitespace collapse + trim. A collapsed run maps to
+        // its FIRST raw index, so a verb match ending on the collapsed
+        // space still strips through the whole raw run.
+        val out = StringBuilder()
+        val outIdx = ArrayList<Int>()
+        var k2 = 0
+        while (k2 < unified.size) {
+            val c = unified[k2]
+            if (isRegexWhitespace(c)) {
+                out.append(' ')
+                outIdx.add(keptIdx[k2])
+                while (k2 < unified.size && isRegexWhitespace(unified[k2])) k2++
+            } else {
+                out.append(c)
+                outIdx.add(keptIdx[k2])
+                k2++
+            }
+        }
+        var start = 0
+        var end = out.length
+        while (start < end && out[start] == ' ') start++
+        while (end > start && out[end - 1] == ' ') end--
+        val text = out.substring(start, end)
+        val idx = IntArray(end - start) { outIdx[start + it] }
+        return text to idx
+    }
+
+    private fun isCombiningMark(c: Char): Boolean {
+        // Character.getType returns Int; the *_MARK constants are
+        // Byte, so compare with .toInt() (a bare == does not compile).
+        val type = Character.getType(c)
+        return type == Character.NON_SPACING_MARK.toInt() ||
+            type == Character.ENCLOSING_MARK.toInt() ||
+            type == Character.COMBINING_SPACING_MARK.toInt()
+    }
+
+    private fun isRegexWhitespace(c: Char): Boolean =
+        c == ' ' || c == '\t' || c == '\n' || c == '\u000B' ||
+            c == '\u000C' || c == '\r'
+
+    /**
+     * v1.0.27 (113): light clean for the title BODY — strips only the
+     * invisible/noise marks (NFKC presentation forms, tatweel,
+     * zero-width, diacritics) and collapses whitespace. It deliberately
+     * does NOT unify alef/yeh and does NOT convert digits, so «صلى» /
+     * «أحمد» / «١٢٣» survive in the saved title exactly as typed
+     * (NB-9 fix). The diacritic strip stays because QA's F8 probe locks
+     * it in (a body full of combining marks reads badly); the
+     * time-phrase strips below still run, so the pre-existing
+     * bare-digit eating (REVIEW-1.0.26.md R5) is unchanged.
+     */
+    private fun lightCleanTitleBody(input: String): String {
+        return Normalizer.normalize(input, Normalizer.Form.NFKC)
+            .replace("\u0640", "")
+            .replace(Regex("[\\u200B-\\u200D\\uFEFF]"), "")
+            .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
     fun classifyIntent(
         rawInput: String,
         knownAppNames: List<String> = emptyList()
@@ -299,6 +463,7 @@ object ChatIntentRouter {
             is ChatRouteIntent.StartGameplay,
             is ChatRouteIntent.ExecuteCommandPlan,
             is ChatRouteIntent.CreateTaskOrReminder,
+            is ChatRouteIntent.CreateMultipleTasksOrReminders,
             is ChatRouteIntent.ListTasksAndReminders,
             is ChatRouteIntent.CancelTaskOrReminder,
             is ChatRouteIntent.ShowApps,
@@ -567,13 +732,80 @@ object ChatIntentRouter {
         return null
     }
 
+    // v1.0.27 (114 + 119 — single source for detection and title
+    // strip): the three detection regexes in detectTaskIntentOrPrompt
+    // and the verb strip in extractTaskTitleRaw used to carry SEPARATE
+    // hand-written alternative lists, and they drifted — detection
+    // knew «انشئ تذكير» / «سجل مهمة» / «remind me» (114), bare
+    // «تذكير» / «منبه», «set alarm», «add task» (119), while the
+    // strip knew none of them, so those commands routed and fired
+    // with the verb phrase still in the saved title. The lists below
+    // are the single source: detection builds its three regexes from
+    // them, and the strip list is their union plus the two prefix
+    // forms detection only catches by substring («ضبط تذكير» /
+    // «سجل تذكير» — «تذكير» alone cannot match at `^` when «ضبط»
+    // precedes it) plus tanwin variants. All spellings are the
+    // NORMALISED ones (diacritics/tatweel stripped, alef/yeh unified)
+    // because both consumers match on normalised text.
+    private val reminderVerbAlternatives = listOf(
+        "ذكرني", "نبهني", "تذكير", "اضبط تذكير", "انشئ تذكير", "remind me"
+    )
+    private val alarmVerbAlternatives = listOf(
+        "منبه", "اضبط منبه", "ضبط منبه", "set alarm"
+    )
+    private val taskVerbAlternatives = listOf(
+        "اضف مهمة", "انشئ مهمة", "مهمة جديدة", "سجل مهمة", "مهمة:", "add task"
+    )
+    // Prefix forms the detection regexes catch only via the bare
+    // «تذكير» substring — they must be explicit in the strip list
+    // because the strip regex is anchored at `^`.
+    private val reminderPrefixAlternatives = listOf(
+        "ضبط تذكير", "سجل تذكير"
+    )
+
+    /**
+     * v1.0.27 (114 + 119): the title-strip alternatives — the union of
+     * the three detection lists plus the prefix forms, plus a tanwin
+     * variant (`…ا`) for every alternative ending in «تذكير»/«منبه»
+     * («اضبط تذكيراً» normalises to «اضبط تذكيرا», and the plain form
+     * alone would leave a trailing «ا» in the title). Sorted longest
+     * first so a tanwin form always wins over its plain form and a
+     * longer verb wins over a shorter one that is its prefix
+     * («اضبط تذكير» before «تذكير»).
+     */
+    internal fun taskTitleStripAlternatives(): List<String> {
+        val base = reminderVerbAlternatives + alarmVerbAlternatives +
+            taskVerbAlternatives + reminderPrefixAlternatives
+        val tanwin = base
+            .filter { it.endsWith("تذكير") || it.endsWith("منبه") }
+            // NOTE: "${it}ا" with a bare $it would parse as the single
+            // identifier `itا` (Arabic letters are valid identifier
+            // characters) — the braces are required, and the alef is
+            // written as an escape so no transport can mangle it.
+            .map { "${it}\u0627" }
+        return (base + tanwin).distinct().sortedByDescending { it.length }
+    }
+
+    private val taskTitleStripRegex: Regex by lazy {
+        Regex(
+            "^(?:من فضلك\\s+)?(?:${taskTitleStripAlternatives().joinToString("|")})\\s*",
+            RegexOption.IGNORE_CASE
+        )
+    }
+
     private fun detectTaskIntentOrPrompt(raw: String, norm: String): ChatRouteIntent? {
         if (Regex("^(?:افتح|شغل|تشغيل|فتح)\\s+(?:تطبيق\\s+|برنامج\\s+)?(?:ال)?(?:منبه|ساعة|الساعة)(?:\\s|$)").containsMatchIn(norm)) {
             return null
         }
-        val isReminder = Regex("(?:ذكرني|نبهني|تذكير|اضبط تذكير|انشئ تذكير|remind me)").containsMatchIn(norm)
-        val isAlarm = Regex("(?:منبه|اضبط منبه|ضبط منبه|set alarm)").containsMatchIn(norm)
-        val isTask = Regex("(?:اضف مهمة|انشئ مهمة|مهمة جديدة|سجل مهمة|مهمة:|add task)").containsMatchIn(norm)
+        // v1.0.27 (116): a batch command («… 8 و… 10») splits into N
+        // reminders before the single-reminder path below.
+        splitBatchReminder(raw)?.let { return it }
+        // v1.0.27 (114 + 119): detection regexes built from the single
+        // source lists above — the pattern strings are identical to
+        // the old literals.
+        val isReminder = Regex("(?:${reminderVerbAlternatives.joinToString("|")})").containsMatchIn(norm)
+        val isAlarm = Regex("(?:${alarmVerbAlternatives.joinToString("|")})").containsMatchIn(norm)
+        val isTask = Regex("(?:${taskVerbAlternatives.joinToString("|")})").containsMatchIn(norm)
 
         if (!isReminder && !isAlarm && !isTask) return null
 
@@ -583,6 +815,36 @@ object ChatIntentRouter {
             else -> AgentTaskType.REMINDER
         }
 
+        val (delayMinutes, parsedHour, parsedMinute) = parseReminderTiming(norm)
+
+        val extracted = extractTaskTitleRaw(raw)
+        if (extracted.isBlank() && delayMinutes == null && parsedHour == null) {
+            return ChatRouteIntent.PromptReminderDetails
+        }
+
+        val cleanTitle = extracted.ifBlank { raw.trim() }
+        return ChatRouteIntent.CreateTaskOrReminder(
+            title = cleanTitle,
+            taskType = taskType,
+            delayMinutes = delayMinutes,
+            hour = parsedHour,
+            minute = parsedMinute
+        )
+    }
+
+    /**
+     * v1.0.27 (116): the relative-delay / clock-time parse shared by
+     * the single-reminder path above and the batch-clause parse —
+     * extracted verbatim (same regexes, same order, same clamps), so
+     * the single path behaves exactly as before. `allowBareTrailingHour`
+     * is batch-only: a trailing bare number in a batch clause is the
+     * hour («بالدواء 8» = at 8); the single path deliberately has no
+     * such rule (there a bare number is usually a quantity).
+     */
+    private fun parseReminderTiming(
+        norm: String,
+        allowBareTrailingHour: Boolean = false
+    ): Triple<Int?, Int?, Int?> {
         // استخراج تأخير نسبي: «بعد 10 دقائق» أو «بعد ساعة» أو «بعد ساعتين»
         var delayMinutes: Int? = null
         val minsMatch = Regex("بعد\\s+(\\d+)\\s*(?:دقيقة|دقائق|دقيق[ةه]|min)").find(norm)
@@ -609,6 +871,14 @@ object ChatIntentRouter {
             } else if (hourOnlyMatch != null) {
                 parsedHour = hourOnlyMatch.groupValues[1].toIntOrNull()
                 parsedMinute = 0
+            } else if (allowBareTrailingHour) {
+                // v1.0.27 (116): a trailing bare number in a batch
+                // clause is the hour («بالدواء 8» = at 8).
+                val bareHour = Regex("(\\d{1,2})\\s*$").find(norm)
+                if (bareHour != null) {
+                    parsedHour = bareHour.groupValues[1].toIntOrNull()
+                    parsedMinute = 0
+                }
             }
 
             if (parsedHour != null) {
@@ -620,40 +890,128 @@ object ChatIntentRouter {
                 parsedMinute = (parsedMinute ?: 0).takeIf { it in 0..59 }
             }
         }
+        return Triple(delayMinutes, parsedHour, parsedMinute)
+    }
 
-        val extracted = extractTaskTitleRaw(raw)
-        if (extracted.isBlank() && delayMinutes == null && parsedHour == null) {
-            return ChatRouteIntent.PromptReminderDetails
+    // v1.0.27 (116): at most 5 reminders from one batch command — a
+    // safety bound, not a silent drop (clauses past the cap are
+    // reported as failed; see splitBatchReminder).
+    private const val MAX_BATCH_REMINDERS = 5
+
+    /**
+     * v1.0.27 (116/item 108): split a batch-reminder command
+     * («ذكّرني بالدواء 8 وبالاجتماع 10») into N (title, time) pairs.
+     * Returns null when this is NOT a batch — the single-reminder path
+     * below handles it exactly as before. A batch needs a reminder
+     * verb at the START — including the bare verbs «تذكير»/«منبه»
+ * (fix round NB-8: «تذكير الدواء 8 وبالاجتماع 10» is a batch too;
+ * a single bare-verb reminder is unchanged — the batch still needs
+ * two usable clauses) — (so a non-reminder command that merely mentions
+     * times is never hijacked) and at least TWO usable clauses; a
+     * clause is usable only when it has both a real title and a time
+     * (delay, clock time, or trailing bare hour). Clauses that fail
+     * either check are reported in `failed`, never silently dropped —
+     * and neither are clauses past the cap of 5: they are reported
+     * with the cap as the reason. More than 5 usable clauses still
+     * creates the first 5; the cap is a safety bound, not a silent
+     * drop. A command whose clauses are mostly time-less («ذكّرني
+     * بالدواء والماء بعد 10 دقائق») is not a batch at all: only one
+     * clause has a time, so the single path keeps the whole title.
+     */
+    internal fun splitBatchReminder(raw: String): ChatRouteIntent.CreateMultipleTasksOrReminders? {
+        val norm = normalizeDigitsAndArabic(raw).lowercase()
+        if (!Regex("^(?:من فضلك\\s+)?(?:ذكرني|نبهني|تذكير|منبه|اضبط تذكير|انشئ تذكير|remind me)").containsMatchIn(norm)) {
+            return null
         }
+        val segments = raw.split(Regex("\\s+و\\s*")).map { it.trim() }.filter { it.isNotBlank() }
+        if (segments.size < 2) return null
+        val parsed = segments.map { parseBatchClause(it) }
+        val usable = parsed.filterIsInstance<BatchClauseParsed.Usable>()
+        if (usable.size < 2) return null
+        val created = usable.take(MAX_BATCH_REMINDERS).map {
+            ChatRouteIntent.BatchReminderItem(
+                title = it.title,
+                taskType = it.taskType,
+                delayMinutes = it.delayMinutes,
+                hour = it.hour,
+                minute = it.minute
+            )
+        }
+        val failed = parsed.filterIsInstance<BatchClauseParsed.Unusable>().map {
+            ChatRouteIntent.BatchReminderFailure(
+                segmentText = it.segmentText,
+                reasonAr = it.reasonAr
+            )
+        } + usable.drop(MAX_BATCH_REMINDERS).map {
+            ChatRouteIntent.BatchReminderFailure(
+                segmentText = it.segmentText,
+                reasonAr = "أكثر من $MAX_BATCH_REMINDERS تذكيرات في أمر واحد"
+            )
+        }
+        return ChatRouteIntent.CreateMultipleTasksOrReminders(items = created, failed = failed)
+    }
 
-        val cleanTitle = extracted.ifBlank { raw.trim() }
-        return ChatRouteIntent.CreateTaskOrReminder(
-            title = cleanTitle,
-            taskType = taskType,
-            delayMinutes = delayMinutes,
-            hour = parsedHour,
-            minute = parsedMinute
-        )
+    private sealed interface BatchClauseParsed {
+        data class Usable(
+            val segmentText: String,
+            val title: String,
+            val taskType: AgentTaskType,
+            val delayMinutes: Int?,
+            val hour: Int?,
+            val minute: Int?
+        ) : BatchClauseParsed
+
+        data class Unusable(
+            val segmentText: String,
+            val reasonAr: String
+        ) : BatchClauseParsed
+    }
+
+    private fun parseBatchClause(segment: String): BatchClauseParsed {
+        val segNorm = normalizeDigitsAndArabic(segment).lowercase()
+        val title = extractTaskTitleRaw(segment)
+        if (title.isBlank()) {
+            return BatchClauseParsed.Unusable(segment, "بلا عنوان واضح")
+        }
+        val (delayMinutes, hour, minute) = parseReminderTiming(segNorm, allowBareTrailingHour = true)
+        if (delayMinutes == null && hour == null) {
+            return BatchClauseParsed.Unusable(segment, "بلا وقت واضح")
+        }
+        val taskType = when {
+            Regex("(?:${alarmVerbAlternatives.joinToString("|")})").containsMatchIn(segNorm) -> AgentTaskType.ALARM
+            Regex("(?:${taskVerbAlternatives.joinToString("|")})").containsMatchIn(segNorm) &&
+                !Regex("(?:${reminderVerbAlternatives.joinToString("|")})").containsMatchIn(segNorm) -> AgentTaskType.TASK
+            else -> AgentTaskType.REMINDER
+        }
+        return BatchClauseParsed.Usable(segment, title, taskType, delayMinutes, hour, minute)
     }
 
     private fun extractTaskTitleRaw(raw: String): String {
-        // v1.0.26 (101, F-QA1 fix): normalise with the SAME rule as
-        // normalizeDigitsAndArabic (NFKC → tatweel/ZW → diacritics →
-        // alef/yeh unify) BEFORE the verb-prefix regex — a verb carrying
-        // any diacritic («ذَكّرني») or a presentation-form letter
-        // («ذكّرﺭني») otherwise survives the strip and pollutes the
-        // saved title. The verb regex below therefore lists only the
-        // NORMALISED spellings: diacritic variants («ذكّرني») collapse
-        // to «ذكرني», «أضف»/«أنشئ» to «اضف»/«انشئ», and the tanwin
-        // forms «اضبط تذكيراً»/«اضبط منبهاً» to «اضبط تذكيرا»/
-        // «اضبط منبها» (the plain «تذكير»/«منبه» alternative alone
-        // would leave the trailing «ا» in the title). The title was
-        // already mutated by the tatweel/ZW strip, so this matches the
-        // existing approach; plain/shadda inputs normalise to the same
-        // spellings they matched before.
-        val cleaned = normalizeDigitsAndArabic(raw)
-        return cleaned
-            .replace(Regex("^(?:من فضلك\\s+)?(?:ذكرني|نبهني|اضف مهمة|انشئ مهمة|مهمة جديدة|مهمة:|اضبط تذكيرا|اضبط تذكير|اضبط منبها|اضبط منبه|ضبط منبه)\\s*"), "")
+        // v1.0.27 (113/NB-9): normalise a COPY for the verb-prefix
+        // match only, and strip the verb from the RAW text — the old
+        // code normalised the whole string first, so the saved title
+        // itself was rewritten («صلى»→«صلي», «أحمد»→«احمد»,
+        // Eastern digits→Latin). The index map says, for every
+        // character of the normalised copy, which raw character it
+        // came from; the verb match ends at normalised index m, so the
+        // raw prefix to strip ends one past the raw index of
+        // normalised[m-1] (dropped marks inside the span — a tanwin
+        // after «منبها», a tatweel inside «ذكّرني» — are inside the
+        // stripped prefix by construction). The remainder is then
+        // light-cleaned (noise marks only, letters/digits as typed)
+        // before the time-phrase strips, which keep their old
+        // behaviour (including the pre-existing bare-digit eating).
+        // The verb list itself is the single-source strip list (114 +
+        // 119): every detection verb plus the prefix forms, tanwin
+        // variants longest-first.
+        val (cleaned, indexMap) = normalizeWithIndexMap(raw)
+        val verbMatch = taskTitleStripRegex.find(cleaned)
+        var remainder = raw
+        if (verbMatch != null && verbMatch.range.last >= 0) {
+            val rawEnd = indexMap[verbMatch.range.last] + 1
+            remainder = if (rawEnd < raw.length) raw.substring(rawEnd) else ""
+        }
+        return lightCleanTitleBody(remainder)
             .replace(Regex("(?:بعد\\s+[\\d٠-٩]+\\s*(?:دقيقة|دقائق|ساعة|ساعات)|بعد\\s+(?:نصف ساعة|ربع ساعة|ساعة|ساعتين|دقيقة))"), "")
             .replace(Regex("(?:على\\s+|في\\s+)?(?:الساعة\\s*)?[\\d٠-٩]{1,2}(?::[\\d٠-٩]{2})?\\s*(?:صباحاً|صباحا|مساءً|مساء|فجراً|فجرا|عصراً|عصرا|ليلاً|ليلا)?"), "")
             .trim()
