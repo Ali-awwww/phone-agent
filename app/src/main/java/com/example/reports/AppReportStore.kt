@@ -9,7 +9,7 @@ import com.example.data.local.AppReportEntity
 import com.example.organizer.AppNameMatcher
 import com.example.organizer.InstalledAppInfo
 import com.example.service.PhoneAgentAccessibilityService
-import com.example.verifier.ScreenStateBridge
+import com.example.service.ScreenStateBridge
 
 /**
  * مخزن تقارير التطبيقات — البند 159، v1.0.29 (Q4b).
