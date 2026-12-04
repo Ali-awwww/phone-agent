@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.GeminiRepository
+import com.example.data.ai.ModelUsageCounter
 import com.example.data.ai.ModelResponseMetadata
 import com.example.data.local.ActionLogRepository
 import com.example.data.local.ActionStatus
@@ -75,6 +76,8 @@ import com.example.overlay.AgentFloatingControlManager
 import com.example.overlay.FloatingControlCallbacks
 import com.example.policy.AgentPolicy
 import com.example.policy.AgentPromptRules
+import com.example.policy.ApprovalScope
+import com.example.policy.GraduationPersistence
 import com.example.policy.SensitiveActionGate
 import com.example.policy.SensitiveActionRequest
 import com.example.policy.SensitiveActionSource
@@ -190,6 +193,10 @@ data class CommandsScreenState(
     val pendingApprovalPlan: AgentPlan? = null,
     val pendingApprovalNextStep: AgentPlanStep? = null,
     val pendingApprovalLogId: Long? = null,
+    // v1.0.27 (117): the gate offered graduated consent for the pending
+    // step (low-risk class only) — the dialog then shows the session /
+    // always buttons next to the once-only confirm.
+    val pendingApprovalGraduatedOptions: Boolean = false,
     val pendingTaskCancelConfirmation: AgentTaskEntity? = null,
     val isExecuting: Boolean = false,
     val isBusyWorking: Boolean = false,
@@ -207,6 +214,10 @@ data class CommandsScreenState(
     val activeError: CompactErrorState? = null,
     val isErrorDetailsExpanded: Boolean = false,
     val lastModelTraceAr: String = "",
+    // v1.0.27 (115/item 69, finding 125): one-line session usage
+    // summary («N طلبات هذه الجلسة • آخرها نموذج X • تحويل احتياطي M»),
+    // shown next to lastModelTraceAr; blank until the first model call.
+    val modelUsageSummaryAr: String = "",
     val showFilePermissionDialog: Boolean = false,
     val pendingFileQuery: String? = null,
     val latestFileReport: FileScanReport? = null,
@@ -353,6 +364,16 @@ class CommandsViewModel(
     private var gameLoopJob: Job? = null
     private var geminiTimerJob: Job? = null
     private var approvalDeferred: CompletableDeferred<Boolean>? = null
+    // v1.0.27 (117): the scope chosen on the approval dialog (ONCE by
+    // default). Stashed here because the gate's handler contract is
+    // Boolean-only — requestUserApprovalViaUi reads it right after
+    // await() returns, then resets it.
+    private var lastApprovalScope: ApprovalScope = ApprovalScope.ONCE
+    // v1.0.27 (115/item 69, finding 125): display-only counter of
+    // logical model requests in this session; incremented in
+    // recordModelRouteUsage (once per logical call). Session-only by
+    // construction — a new ViewModel starts at zero.
+    private val modelUsageCounter = ModelUsageCounter()
     private var cachedInstalledApps: List<InstalledAppInfo> = emptyList()
     private var lastSubmittedCommand: String? = null
     private var lastRecordedAudio: Pair<ByteArray, String>? = null
@@ -626,6 +647,22 @@ class CommandsViewModel(
         sensitiveActionGate.setApprovalHandler { request ->
             requestUserApprovalViaUi(request)
         }
+        // v1.0.27 (117): «دائماً» grants persist in SharedPreferences;
+        // session grants stay in memory only. The gate rehydrates the
+        // stored ALWAYS grants when the delegate is set.
+        sensitiveActionGate.setGraduationPersistence(object : GraduationPersistence {
+            private val prefs = appContext.getSharedPreferences(
+                "graduated_approvals",
+                Context.MODE_PRIVATE
+            )
+
+            override fun loadAlwaysFingerprints(): Set<String> =
+                prefs.getStringSet("always_fingerprints", emptySet()) ?: emptySet()
+
+            override fun saveAlwaysFingerprints(fingerprints: Set<String>) {
+                prefs.edit().putStringSet("always_fingerprints", fingerprints).apply()
+            }
+        })
         if (BuildConfig.DEBUG && initialTier != NetworkTier.OFFLINE) {
             checkModelConnection(isInitialSelfCheck = true)
         }
@@ -1529,6 +1566,7 @@ class CommandsViewModel(
             ChatRouteIntent.SummarizeMyDay -> handleSummarizeMyDay(installedApps, cmdText)
             ChatRouteIntent.PromptReminderDetails -> handlePromptReminderDetails(cmdText)
             is ChatRouteIntent.CreateTaskOrReminder -> handleCreateTaskOrReminder(route, cmdText)
+            is ChatRouteIntent.CreateMultipleTasksOrReminders -> handleCreateMultipleTasksOrReminders(route, cmdText)
             ChatRouteIntent.ListTasksAndReminders -> handleListTasks(cmdText)
             is ChatRouteIntent.CancelTaskOrReminder -> handleCancelTaskByQuery(route.queryText, cmdText)
             is ChatRouteIntent.StartGameplay -> startGameplayGoal(route.goalText)
@@ -2956,19 +2994,70 @@ class CommandsViewModel(
         intent: ChatRouteIntent.CreateTaskOrReminder,
         userCommand: String
     ) {
-        val shouldScheduleAlarm = intent.taskType == AgentTaskType.REMINDER ||
-            intent.taskType == AgentTaskType.ALARM ||
-            intent.delayMinutes != null ||
-            (intent.hour != null && intent.minute != null)
+        val creation = createSingleTaskOrReminder(
+            title = intent.title,
+            taskType = intent.taskType,
+            delayMinutes = intent.delayMinutes,
+            hour = intent.hour,
+            minute = intent.minute
+        )
+        val reply = "تم حفظ ${intent.taskType.titleAr} «${intent.title}»${creation.scheduleNoteAr}."
+        recordConversationTurn(userCommand, reply)
+        actionLogRepository.logAction(
+            title = "إنشاء ${intent.taskType.titleAr}: ${intent.title}",
+            details = reply,
+            status = ActionStatus.SUCCESS,
+            actionType = "CHAT_${intent.taskType.name}"
+        )
+
+        val active = chatHistoryRepository.getActiveTasks()
+        chatHistoryRepository.addAgentMessage(
+            text = reply,
+            type = ChatMessageType.TASKS_LIST,
+            payloadJson = encodeTasksJson(active)
+        )
+        _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
+        speakIfEnabled(reply)
+    }
+
+    /**
+     * v1.0.27 (116): the single-reminder creation core shared by the
+     * single path above and the batch path below — insert first (75b),
+     * schedule, store the code. The caller owns the reply, the log and
+     * the message. Moved verbatim out of handleCreateTaskOrReminder:
+     * the single path's behaviour (including its reply when the insert
+     * fails — it still says «تم حفظ», pre-existing) is unchanged.
+     */
+    private data class SingleReminderCreation(
+        val created: Boolean,
+        val rowId: Long,
+        val scheduleNoteAr: String,
+        val alarmNeeded: Boolean,
+        val alarmScheduled: Boolean
+    )
+
+    private suspend fun createSingleTaskOrReminder(
+        title: String,
+        taskType: AgentTaskType,
+        delayMinutes: Int?,
+        hour: Int?,
+        minute: Int?
+    ): SingleReminderCreation {
+        val shouldScheduleAlarm = taskType == AgentTaskType.REMINDER ||
+            taskType == AgentTaskType.ALARM ||
+            delayMinutes != null ||
+            (hour != null && minute != null)
 
         var dueMillis: Long? = null
         var scheduleNoteAr = ""
+        var alarmNeeded = false
+        var alarmScheduled = false
 
         if (shouldScheduleAlarm) {
             dueMillis = ChatIntentRouter.computeDueMillis(
-                delayMinutes = intent.delayMinutes,
-                hour = intent.hour,
-                minute = intent.minute
+                delayMinutes = delayMinutes,
+                hour = hour,
+                minute = minute
             )
         }
 
@@ -2980,11 +3069,11 @@ class CommandsViewModel(
         // created in the same bucket silently replaced each other via
         // FLAG_UPDATE_CURRENT. Row ids are unique, so the new codes are.
         val entity = AgentTaskEntity(
-            title = intent.title,
-            taskType = intent.taskType.name,
+            title = title,
+            taskType = taskType.name,
             dueAtMillis = dueMillis,
-            hour = intent.hour,
-            minute = intent.minute,
+            hour = hour,
+            minute = minute,
             alarmRequestCode = null
         )
         val rowId = chatHistoryRepository.createTask(entity)
@@ -2992,14 +3081,25 @@ class CommandsViewModel(
         if (shouldScheduleAlarm) {
             val due = dueMillis
             if (due != null && rowId > 0) {
+                alarmNeeded = true
                 val generatedCode = alarmRequestCodeForRowId(rowId)
-                val (scheduledOk, wasExact) = scheduleExactAlarmInternal(
-                    requestCode = generatedCode,
-                    dueAtMillis = due,
-                    title = "${intent.taskType.titleAr}: ${intent.title}",
-                    message = intent.title
-                )
+                // v1.0.27 fix round (NB-4/116): the Room insert above
+                // already succeeded, so a throw while scheduling must
+                // NOT propagate as «تعذّر الحفظ» — treat it like a
+                // failed schedule instead (saved, alarm unscheduled,
+                // «محفوظ بلا منبه»). A throw at/before the insert
+                // still propagates, and the batch handler still
+                // reports it as «تعذّر الحفظ».
+                val (scheduledOk, wasExact) = runCatching {
+                    scheduleExactAlarmInternal(
+                        requestCode = generatedCode,
+                        dueAtMillis = due,
+                        title = "${taskType.titleAr}: $title",
+                        message = title
+                    )
+                }.getOrDefault(false to false)
                 if (scheduledOk) {
+                    alarmScheduled = true
                     // Store the code; if the DB closed between insert and
                     // this update, keep null semantics (no throw) — the
                     // boot fallback derives the same value from the row
@@ -3029,16 +3129,89 @@ class CommandsViewModel(
                 scheduleNoteAr = " (محفوظ في قائمتك مع تعذر جدولة منبه النظام)"
             }
         }
+        return SingleReminderCreation(
+            created = rowId > 0,
+            rowId = rowId,
+            scheduleNoteAr = scheduleNoteAr,
+            alarmNeeded = alarmNeeded,
+            alarmScheduled = alarmScheduled
+        )
+    }
 
-        val reply = "تم حفظ ${intent.taskType.titleAr} «${intent.title}»$scheduleNoteAr."
+    /**
+     * v1.0.27 (116/item 108): create each batch item via the same
+     * single-reminder core above, one after another (sequential — the
+     * screen and the alarm state are single, so parallel creation
+     * would race; this is the same serial model Gemini's own
+     * multi-action path uses), and report per item in ONE reply:
+     * «ضبطت 2 من 2» or «ضبطت 1 من 2؛ تعذّر: … — السبب», plus the
+     * clauses the router could not parse. One log entry, one tasks
+     * message, one spoken reply. A per-item failure (insert or
+     * schedule throwing, e.g. a closed DB mid-batch) is isolated with
+     * runCatching so the remaining items still run.
+     */
+    private suspend fun handleCreateMultipleTasksOrReminders(
+        intent: ChatRouteIntent.CreateMultipleTasksOrReminders,
+        userCommand: String
+    ) {
+        val createdTitles = mutableListOf<String>()
+        val unscheduledTitles = mutableListOf<String>()
+        val failedParts = mutableListOf<String>()
+        for (item in intent.items) {
+            val creation = runCatching {
+                createSingleTaskOrReminder(
+                    title = item.title,
+                    taskType = item.taskType,
+                    delayMinutes = item.delayMinutes,
+                    hour = item.hour,
+                    minute = item.minute
+                )
+            }.getOrNull()
+            when {
+                creation == null || !creation.created ->
+                    failedParts.add("«${item.title}» — تعذّر الحفظ")
+                creation.alarmNeeded && !creation.alarmScheduled -> {
+                    createdTitles.add(item.title)
+                    unscheduledTitles.add(item.title)
+                }
+                else -> createdTitles.add(item.title)
+            }
+        }
+        val total = intent.items.size
+        val reply = buildString {
+            append("ضبطت ${createdTitles.size} من $total")
+            if (createdTitles.isNotEmpty()) {
+                append(": ${createdTitles.joinToString("، ") { "«$it»" }}")
+            }
+            if (unscheduledTitles.isNotEmpty()) {
+                append(" (محفوظ بلا منبه: ${unscheduledTitles.joinToString("، ") { "«$it»" }})")
+            }
+            if (failedParts.isNotEmpty()) {
+                append("؛ تعذّر: ${failedParts.joinToString("، ")}")
+            }
+            // v1.0.27 fix round (NB-3/116): cap-overflow items were
+            // UNDERSTOOD — only the cap of 5 stopped them — so they
+            // get their own «تجاوز الحد:» section instead of being
+            // mislabeled under «لم أفهم:». The cap reason is the
+            // router's «أكثر من 5 تذكيرات في أمر واحد» (see
+            // splitBatchReminder); unparsable clauses keep «لم أفهم:».
+            val capFailures = intent.failed.filter { it.reasonAr.startsWith("أكثر من") }
+            val unparsedFailures = intent.failed.filterNot { it.reasonAr.startsWith("أكثر من") }
+            if (capFailures.isNotEmpty()) {
+                append("؛ تجاوز الحد: ${capFailures.joinToString("، ") { "«${it.segmentText}» — ${it.reasonAr}" }}")
+            }
+            if (unparsedFailures.isNotEmpty()) {
+                append("؛ لم أفهم: ${unparsedFailures.joinToString("، ") { "«${it.segmentText}» — ${it.reasonAr}" }}")
+            }
+            append(".")
+        }
         recordConversationTurn(userCommand, reply)
         actionLogRepository.logAction(
-            title = "إنشاء ${intent.taskType.titleAr}: ${intent.title}",
+            title = "إنشاء ${intent.items.size} تذكيرات دفعة واحدة",
             details = reply,
-            status = ActionStatus.SUCCESS,
-            actionType = "CHAT_${intent.taskType.name}"
+            status = if (failedParts.isEmpty() && intent.failed.isEmpty()) ActionStatus.SUCCESS else ActionStatus.UNVERIFIED,
+            actionType = "CHAT_BATCH_REMINDERS"
         )
-
         val active = chatHistoryRepository.getActiveTasks()
         chatHistoryRepository.addAgentMessage(
             text = reply,
@@ -3121,7 +3294,16 @@ class CommandsViewModel(
         val task = _state.value.pendingTaskCancelConfirmation ?: return
         _state.update { it.copy(pendingTaskCancelConfirmation = null) }
         viewModelScope.launch {
-            val alarmStopped = task.alarmRequestCode?.let { code ->
+            // v1.0.27 fix round (F-QA3/112): the same row-id fallback
+            // as cancelTaskById — when the stored alarmRequestCode is
+            // null, cancel with the code derived from the row id
+            // instead of attempting nothing (the live orphan alarm
+            // survived while the user was told it was cancelled).
+            // Null semantics unchanged: no task → no attempt (the
+            // early return above); the alarmNote mapping below
+            // (true/false/null) is unchanged.
+            val alarmStopped: Boolean? = task.let {
+                val code = it.alarmRequestCode ?: alarmRequestCodeForRowId(task.id)
                 commandExecutor.cancelScheduledReminder(code)
             }
             chatHistoryRepository.cancelTask(task.id)
@@ -3280,13 +3462,25 @@ class CommandsViewModel(
         meta: ModelResponseMetadata<*>,
         requestPreview: String
     ) {
+        // v1.0.27 (115/item 69, RESEARCH-1.0.27.md finding 125): count
+        // HERE — once per logical call — not at the
+        // withModelChainResilience choke point, which
+        // analyzeMiniChatDirective calls twice for one logical request
+        // (first attempt + strict-JSON retry, GeminiRepository.kt:1347
+        // + :1361), so a choke-point counter would double-count it.
+        modelUsageCounter.recordCall(meta.modelUsed, meta.tier.labelAr, meta.usedFallback)
         val fallbackNote = if (meta.usedFallback) " (تحويل احتياطي من ${meta.intendedModel})" else ""
         val traceText = "آخر استجابة: ${meta.modelUsed} • ${meta.tier.labelAr}$fallbackNote"
         Log.i(
             TAG,
             "ModelTrace: tier=${meta.tier.name}, intended=${meta.intendedModel}, actual=${meta.modelUsed}, fallback=${meta.usedFallback}"
         )
-        _state.update { it.copy(lastModelTraceAr = traceText) }
+        _state.update {
+            it.copy(
+                lastModelTraceAr = traceText,
+                modelUsageSummaryAr = modelUsageCounter.summaryAr()
+            )
+        }
     }
 
     fun openPlayFeatureDialog() {
@@ -3535,7 +3729,17 @@ class CommandsViewModel(
     fun cancelTaskById(taskId: Long) {
         viewModelScope.launch {
             val task = chatHistoryRepository.getTaskById(taskId)
-            val alarmStopped = task?.alarmRequestCode?.let { commandExecutor.cancelScheduledReminder(it) }
+            // v1.0.27 (112/NB-5): when the stored alarmRequestCode is
+            // null — the 75(b) store failed after a successful schedule
+            // — the live alarm's real code is rowId.toInt()
+            // (alarmRequestCodeForRowId, the same value the boot
+            // fallback derives), so cancel with the derived code
+            // instead of leaving a live orphan alarm. The null
+            // semantics are unchanged: no task → no cancel attempt.
+            val alarmStopped = task?.let {
+                val code = it.alarmRequestCode ?: alarmRequestCodeForRowId(taskId)
+                commandExecutor.cancelScheduledReminder(code)
+            }
             chatHistoryRepository.cancelTask(taskId)
             if (task != null) {
                 val detail = when (alarmStopped) {
@@ -3557,6 +3761,13 @@ class CommandsViewModel(
         viewModelScope.launch {
             conversationTurns.clear()
             chatHistoryRepository.clearChatHistory()
+            // v1.0.27 fix round (F-QA4/117): «لهذه المحادثة» grants
+            // end with the conversation — clearing the chat clears
+            // them, so a fresh conversation asks again. «دائماً»
+            // grants (persisted) survive; ONCE grants are never
+            // stored. This is the app's only "new conversation"
+            // action (single call site: CommandsScreen.kt:950).
+            sensitiveActionGate.clearSessionGrants()
             _state.update { it.copy(lastSpokenReply = "", executionTruthReportAr = null) }
         }
     }
@@ -4332,6 +4543,9 @@ class CommandsViewModel(
                 pendingApprovalPlan = request.plan,
                 pendingApprovalNextStep = request.nextStep,
                 pendingApprovalLogId = pendingLogId,
+                // v1.0.27 (117): the gate offered graduated consent for
+                // this step (low-risk class only).
+                pendingApprovalGraduatedOptions = request.graduatedOptionsAllowed,
                 statusNoticeAr = "بانتظار موافقتك: ${request.titleAr}"
             )
         }
@@ -4353,7 +4567,33 @@ class CommandsViewModel(
         return try {
             approved = deferred.await()
             completed = true
+            // v1.0.27 (117): the dialog's chosen scope — read and reset
+            // here, before any branch, so a stale scope can never leak
+            // into a later approval.
+            val scope = lastApprovalScope
+            lastApprovalScope = ApprovalScope.ONCE
             if (approved) {
+                if (scope != ApprovalScope.ONCE && request.graduatedOptionsAllowed) {
+                    // A SESSION/ALWAYS decision records a standing grant
+                    // for this exact action fingerprint — only when the
+                    // gate offered graduated options for this step
+                    // (low-risk class only; sensitive actions never
+                    // reach the graduated buttons).
+                    val fingerprint = sensitiveActionGate.graduationFingerprint(displayStep)
+                    if (fingerprint != null &&
+                        sensitiveActionGate.recordGraduatedApproval(fingerprint, scope)
+                    ) {
+                        val scopeAr = if (scope == ApprovalScope.SESSION) "لهذه المحادثة" else "دائماً"
+                        actionLogRepository.logAction(
+                            title = "منح موافقة $scopeAr على: ${request.titleAr}",
+                            details = "منح متدرج (117): لن يُسأل عن هذا الإجراء مجدداً $scopeAr. يمكن إلغاؤه من زر التراجع في سجل الأفعال.",
+                            status = ActionStatus.SUCCESS,
+                            actionType = "GRADUATED_APPROVAL_GRANTED",
+                            canUndo = true,
+                            undoPayload = """{"type":"REVOKE_GRANT","fingerprint":"${escapeJsonString(fingerprint)}"}"""
+                        )
+                    }
+                }
                 actionLogRepository.updateStatus(pendingLogId, ActionStatus.SUCCESS)
                 actionLogRepository.logAction(
                     title = "موافقة صريحة من المستخدم على: ${request.titleAr}",
@@ -4388,7 +4628,8 @@ class CommandsViewModel(
                         pendingApprovalStep = null,
                         pendingApprovalPlan = null,
                         pendingApprovalNextStep = null,
-                        pendingApprovalLogId = null
+                        pendingApprovalLogId = null,
+                        pendingApprovalGraduatedOptions = false
                     )
                 }
                 floatingControlManager.hideApprovalPrompt()
@@ -4429,7 +4670,38 @@ class CommandsViewModel(
     }
 
     fun resolveApproval(approved: Boolean) {
+        resolveApproval(approved, ApprovalScope.ONCE)
+    }
+
+    // v1.0.27 (117): the dialog's three approve buttons call this with
+    // the chosen scope; the scope is stashed before completing the
+    // deferred because the gate's handler contract is Boolean-only —
+    // requestUserApprovalViaUi reads it right after await() returns.
+    // The floating-control and voice paths call the one-argument
+    // overload above, which is always ONCE.
+    fun resolveApproval(approved: Boolean, scope: ApprovalScope) {
+        lastApprovalScope = scope
         approvalDeferred?.complete(approved)
+    }
+
+    /**
+     * v1.0.27 fix round (NB-7/117): minimal JSON string escape for the
+     * REVOKE_GRANT undo payload — a fingerprint comes from an app name,
+     * which may contain `"` or `\`; interpolating it raw would produce
+     * malformed JSON and the undo parse would fail. Escapes `"`, `\`
+     * and the control characters; anything else passes through as-is.
+     */
+    private fun escapeJsonString(value: String): String = buildString(value.length) {
+        for (ch in value) {
+            when (ch) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\n")
+                '\r' -> append("\r")
+                '\t' -> append("\t")
+                else -> if (ch < ' ') append("\\u%04x".format(ch.code)) else append(ch)
+            }
+        }
     }
 
     fun cancelActivePlan() {
