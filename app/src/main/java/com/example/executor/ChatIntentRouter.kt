@@ -28,7 +28,9 @@ sealed interface ChatRouteIntent {
         val taskType: AgentTaskType,
         val delayMinutes: Int? = null,
         val hour: Int? = null,
-        val minute: Int? = null
+        val minute: Int? = null,
+        /** v1.0.29 (153): إزاحة الأيام — 0 اليوم، 1 غداً. */
+        val dayOffset: Int = 0
     ) : ChatRouteIntent
 
     /**
@@ -43,7 +45,9 @@ sealed interface ChatRouteIntent {
         val taskType: AgentTaskType,
         val delayMinutes: Int? = null,
         val hour: Int? = null,
-        val minute: Int? = null
+        val minute: Int? = null,
+        /** v1.0.29 (153): إزاحة الأيام — 0 اليوم، 1 غداً. */
+        val dayOffset: Int = 0
     )
 
     data class BatchReminderFailure(
@@ -361,7 +365,10 @@ object ChatIntentRouter {
 
     fun classifyIntentInternal(
         rawInput: String,
-        knownAppNames: List<String> = emptyList()
+        knownAppNames: List<String> = emptyList(),
+        // v1.0.29 (fuzzy layer): false on the correct-and-retry pass so a
+        // second typo cannot recurse the fuzzy fallback forever.
+        allowFuzzy: Boolean = true
     ): ChatRouteIntent {
         val raw = rawInput.trim()
         val norm = normalizeDigitsAndArabic(raw).lowercase()
@@ -439,6 +446,17 @@ object ChatIntentRouter {
         bareGameTaskClarification(raw, norm)?.let { return ChatRouteIntent.ConversationalChat(it) }
 
         // 5. أوامر الهاتف التنفيذية داخل التطبيقات والإعدادات (Flash)
+        // v1.0.29 (fuzzy layer): the correct-and-retry MUST run before
+        // this step — a one-letter verb error («افتخ واتساب») does not
+        // match the open-app regex, so isPhoneUsageCommand below would
+        // swallow it as a generic ExecuteCommandPlan before the fuzzy
+        // fallback (ex-step 6) ever saw it. A near-miss that is a real
+        // word with no evidence («افضح فلان») still falls through to
+        // small-talk — never a wrong action.
+        if (allowFuzzy) {
+            fuzzyCorrectedIntent(raw, norm, knownAppNames)?.let { return it }
+        }
+
         if (isPhoneUsageCommand(norm, knownAppNames)) {
             return ChatRouteIntent.ExecuteCommandPlan(raw)
         }
@@ -452,6 +470,86 @@ object ChatIntentRouter {
      * - نقاش / سؤال عام / استشارة / معرفة عامة / تلخيص يومي → ModelRouteTier.LITE
      * - استخدام الهاتف (فتح تطبيق، تنفيذ أمر، اللعب، قراءة الشاشة، تنفيذ مهمة) → ModelRouteTier.FLASH
      */
+    // v1.0.29 (fuzzy layer): canonical command verbs by family. The
+    // table holds CANONICAL forms only — a token one Levenshtein edit
+    // away from one of these is a typo candidate, never a match by
+    // itself: the corrected command must re-route to a real intent.
+    private val FUZZY_VERB_FAMILIES: List<Pair<String, String>> = listOf(
+        "افتح" to "open", "شغل" to "open", "تشغيل" to "open",
+        "فتح" to "open", "افتحي" to "open", "شغلي" to "open",
+        "open" to "open", "launch" to "open",
+        "العب" to "play", "العبها" to "play",
+        "ذكرني" to "remind", "اذكرني" to "remind", "ذكر" to "remind",
+        "فكرني" to "remind",
+        "احجز" to "book", "اتصل" to "call", "ارسل" to "send",
+        "ابعت" to "send", "ابحث" to "search", "دور" to "search",
+        "ثبت" to "install", "نزل" to "install", "الغي" to "cancel",
+        "اوقف" to "stop", "وقف" to "stop",
+        "اطفئ" to "off", "اطفي" to "off", "طفي" to "off"
+    )
+
+    // Local two-row Levenshtein (same algorithm as
+    // AppNameMatcher.levenshteinDistance; kept local so this file stays
+    // free of the organizer's imports, per the shared-rule discipline).
+    private fun levenshteinDistanceLocal(a: String, b: String): Int {
+        if (a == b) return 0
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        var prev = IntArray(b.length + 1) { it }
+        var curr = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            curr[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                curr[j] = minOf(minOf(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
+            }
+            val tmp = prev
+            prev = curr
+            curr = tmp
+        }
+        return prev[b.length]
+    }
+
+    private fun fuzzyCorrectedIntent(
+        raw: String,
+        norm: String,
+        knownAppNames: List<String>
+    ): ChatRouteIntent? {
+        val tokens = norm.split(' ').filter { it.length >= 3 }
+        for (token in tokens) {
+            for ((canonical, family) in FUZZY_VERB_FAMILIES) {
+                if (token == canonical) continue
+                if (levenshteinDistanceLocal(token, canonical) != 1) continue
+                val corrected = norm.replaceFirst(
+                    Regex("(?<=^|\\s)" + Regex.escape(token) + "(?=\\s|$)"),
+                    canonical
+                )
+                if (corrected == norm) continue
+                when (family) {
+                    "open", "play" -> {
+                        // An app/game must actually be named, or the
+                        // correction is just a guess («افضح فلان»).
+                        if (!com.example.organizer.AppNameMatcher.mentionsKnownApp(
+                                corrected, knownAppNames
+                            )
+                        ) continue
+                    }
+                    "remind" -> {
+                        val hasTime = corrected.contains("بعد") ||
+                            corrected.contains("ساعه") ||
+                            corrected.contains("دقيقه") ||
+                            corrected.contains("غدا") ||
+                            corrected.any { it.isDigit() }
+                        if (!hasTime) continue
+                    }
+                }
+                val retry = classifyIntentInternal(corrected, knownAppNames, allowFuzzy = false)
+                if (retry !is ChatRouteIntent.ConversationalChat) return retry
+            }
+        }
+        return null
+    }
+
     fun classifyModelTier(
         rawInput: String,
         knownAppNames: List<String> = emptyList()
@@ -816,6 +914,9 @@ object ChatIntentRouter {
         }
 
         val (delayMinutes, parsedHour, parsedMinute) = parseReminderTiming(norm)
+        // v1.0.29 (153): «بكرا / غداً / tomorrow» — يوم الغد لا اليوم.
+        // (قبلها كان «tomorrow at H» يُقبل كـ «at H» بلا تاريخ —
+        // انظر قيد BUILD §3 في 1.0.28.)
 
         val extracted = extractTaskTitleRaw(raw)
         if (extracted.isBlank() && delayMinutes == null && parsedHour == null) {
@@ -839,8 +940,27 @@ object ChatIntentRouter {
             taskType = taskType,
             delayMinutes = delayMinutes,
             hour = parsedHour,
-            minute = parsedMinute
+            minute = parsedMinute,
+            dayOffset = detectTomorrowOffset(norm)
         )
+    }
+
+    /**
+     * v1.0.29 (153): كشف يوم الغد في النص المطبَّع — 1 إن ورد
+     * «بكرا/بكره/بكرة/غدا/غداً/tomorrow»، وإلا 0. التطبيع يزيل
+     * التنوين («غداً»→«غدا») ويوحّد الألف، لذا تُفحص الصيغتان.
+     * يعمل على المسار المفرد وعلى كل بند في الدفعات.
+     */
+    internal fun detectTomorrowOffset(norm: String): Int {
+        // Whole-word only (start/space before, space/end after) —
+        // «الغداء» (lunch) must never count as «غدا» (tomorrow).
+        return if (
+            Regex("(?:^|\\s)(?:بكرا|بكره|بكرة|غدا|غداً|tomorrow)(?=\\s|$)").containsMatchIn(norm)
+        ) {
+            1
+        } else {
+            0
+        }
     }
 
     /**
@@ -955,8 +1075,14 @@ object ChatIntentRouter {
             }
 
             if (parsedHour != null) {
-                val isPm = hourAmPm == "pm" || norm.contains("مساء") || norm.contains("عصرا") || norm.contains("ليلا") || norm.contains("pm")
-                val isAm = hourAmPm == "am" || norm.contains("صباحا") || norm.contains("فجرا") || norm.contains("am")
+                // v1.0.29 (156): the am/pm fallback used to be a bare
+                // contains("am"/"pm") — it fired inside unrelated words
+                // («I am…», «sample», «camp»). Word boundaries now:
+                // only a standalone «am» / «pm» counts.
+                val hasPmWord = Regex("\\bpm\\b").containsMatchIn(norm)
+                val hasAmWord = Regex("\\bam\\b").containsMatchIn(norm)
+                val isPm = hourAmPm == "pm" || norm.contains("مساء") || norm.contains("عصرا") || norm.contains("ليلا") || hasPmWord
+                val isAm = hourAmPm == "am" || norm.contains("صباحا") || norm.contains("فجرا") || hasAmWord
                 if (isPm && parsedHour in 1..11) parsedHour += 12
                 if (isAm && parsedHour == 12) parsedHour = 0
                 // v1.0.28 (128e): an invalid clock time is not a time
@@ -1014,7 +1140,8 @@ object ChatIntentRouter {
                 taskType = it.taskType,
                 delayMinutes = it.delayMinutes,
                 hour = it.hour,
-                minute = it.minute
+                minute = it.minute,
+                dayOffset = it.dayOffset
             )
         }
         val failed = parsed.filterIsInstance<BatchClauseParsed.Unusable>().map {
@@ -1038,7 +1165,9 @@ object ChatIntentRouter {
             val taskType: AgentTaskType,
             val delayMinutes: Int?,
             val hour: Int?,
-            val minute: Int?
+            val minute: Int?,
+            /** v1.0.29 (153): إزاحة الأيام — 0 اليوم، 1 غداً. */
+            val dayOffset: Int = 0
         ) : BatchClauseParsed
 
         data class Unusable(
@@ -1063,7 +1192,10 @@ object ChatIntentRouter {
                 !Regex("(?:${reminderVerbAlternatives.joinToString("|")})").containsMatchIn(segNorm) -> AgentTaskType.TASK
             else -> AgentTaskType.REMINDER
         }
-        return BatchClauseParsed.Usable(segment, title, taskType, delayMinutes, hour, minute)
+        return BatchClauseParsed.Usable(
+            segment, title, taskType, delayMinutes, hour, minute,
+            dayOffset = detectTomorrowOffset(segNorm)
+        )
     }
 
     private fun extractTaskTitleRaw(raw: String): String {
@@ -1098,6 +1230,13 @@ object ChatIntentRouter {
             // the «5» and the leading-«ب» strip eats the «ب» of «بعد»,
             // leaving the mangled «عد -دقائق …».
             .replace(Regex("بعد\\s+-\\s*[\\d٠-٩]+\\s*(?:دقيقة|دقائق|ساعة|ساعات)"), "")
+            // v1.0.29 (153): strip the tomorrow marker («بكرا/بكره/
+            // بكرة/غدا/غداً/tomorrow») — BEFORE the leading-«ب» strip
+            // below, which would otherwise eat the «ب» of «بكرا» and
+            // leave the mangled «كرا …» in the title. Whole-word only
+            // (start/space before, space/end after) so «الغداء» is
+            // never touched.
+            .replace(Regex("(?:^|\\s)(?:بكرا|بكره|بكرة|غدا|غداً|tomorrow)(?=\\s|$)", RegexOption.IGNORE_CASE), "")
             // v1.0.28 (129): strip bounded English time phrases — the
             // delay ("in N minutes/hours", "in an hour", "in a
             // minute"), the clock ("[tomorrow] at H[:MM] [am|pm]") and
@@ -1129,7 +1268,7 @@ object ChatIntentRouter {
         knownAppNames: List<String>
     ): Boolean {
         val phoneActionVerbs = listOf(
-            Regex("(?:^|\\s)(?:افتح|شغل|ابحث|اضغط|انقر|مرر|اسحب|تصفح|اضبط|فعل|عطل|اوقف|ثبت|انقل|اخف|اخفاء|صنف|تصنيف|ارفع|اخفض|خفض|زد|نقص|كتم|اكتم|اقفل|اغلق|سكر|اتصل\\s+ب|(?:و)?ارسل(?:ها|ه)?\\s+(?:رسالة|واتساب|في|علي|عبر|بـ?)|اكتب\\s+رسالة|جرب\\s+(?:تطبيق|التطبيق|برنامج)|افحص\\s+(?:تطبيق|التطبيق|الشاشة)|لخص\\s+(?:تطبيق|التطبيق|الشاشة)|اقرا\\s+(?:تطبيق|التطبيق|الشاشة|شاشتي))"),
+            Regex("(?:^|\\s)(?:افتح|شغل|ابحث|دور\\s+علي|دورلي|اضغط|انقر|مرر|اسحب|تصفح|اضبط|فعل|عطل|اوقف|ثبت|انقل|اخف|اخفاء|صنف|تصنيف|ارفع|اخفض|خفض|زد|نقص|كتم|اكتم|اقفل|اغلق|سكر|اتصل\\s+ب|(?:(?:و)?ارسل(?:ها|ه)?|ابعت(?:ها|ه)?)\\s+(?:رسالة|واتساب|في|علي|عبر|بـ?)|اكتب\\s+رسالة|جرب\\s+(?:تطبيق|التطبيق|برنامج)|افحص\\s+(?:تطبيق|التطبيق|الشاشة)|لخص\\s+(?:تطبيق|التطبيق|الشاشة)|اقرا\\s+(?:تطبيق|التطبيق|الشاشة|شاشتي))"),
             Regex("(?:رتب|نظم|تنظيم)\\s+(?:تطبيقات|التطبيقات|تطبيقاتي|العابي|الالعاب|مجلد|المجلدات|الشاشة)"),
             Regex("(?:اكتب|ادخل)\\s+(?:في|داخل)\\s+(?:حقل|مربع|التطبيق|الشاشة)"),
             Regex("\\b(?:open|launch|search\\s+(?:in|on|for)|turn\\s+(?:on|off)|enable|disable|toggle|tap|click|swipe|scroll|arrange|organize\\s+apps|send\\s+message|set\\s+alarm)\\b", RegexOption.IGNORE_CASE)
@@ -1284,7 +1423,7 @@ object ChatIntentRouter {
         if (compoundMarkers.any { norm.contains(it) }) return null
 
         val match = Regex(
-            "^(?:من\\s+فضلك\\s+)?(?:افتح|شغل|تشغيل|فتح|افتحي|شغلي|\\bopen\\b|\\blaunch\\b)\\s+(.+)$",
+            "^(?:(?:من\\s+فضلك|بدي|هلأ|هلا)\\s+)?(?:افتح|شغل|تشغيل|فتح|افتحي|شغلي|\\bopen\\b|\\blaunch\\b)\\s+(.+)$",
             RegexOption.IGNORE_CASE
         ).find(norm) ?: return null
 
@@ -1539,13 +1678,15 @@ object ChatIntentRouter {
         delayMinutes: Int?,
         hour: Int?,
         minute: Int?,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        dayOffset: Int = 0
     ): Long {
         return com.example.night.BootRescheduleDecider.computeDueMillis(
             hour = hour,
             minute = minute,
             nowMillis = nowMillis,
-            delayMinutes = delayMinutes
+            delayMinutes = delayMinutes,
+            dayOffset = dayOffset
         )
     }
 
