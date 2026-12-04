@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.model.ScreenSnapshot
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.text.Normalizer
 import kotlin.coroutines.resume
@@ -18,7 +19,17 @@ data class GameElementBound(
     val label: String,
     val centerXRatio: Float,
     val centerYRatio: Float,
-    val isClickable: Boolean
+    val isClickable: Boolean,
+    // v1.0.29 (159): هوية البنية لتقرير كل تطبيق — اسم الصنف ومعرّف
+    // المورد. افتراضيان فتبقى كل الإنشاءات القائمة صالحة؛ يُملآن في
+    // traverse أدناه. التسمية ليست جزءاً من الهوية (المحتوى يتغير،
+    // البنية تثبت — نمط DroidBot structure_str).
+    val className: String = "",
+    val resourceId: String = "",
+    // v1.0.29 (teach): وصف المحتوى — لتمييز الأزرار بلا نص (أيقونات)
+    // عند إعادة حلّ خطوة متعلَّمة حياً. افتراضي فتبقى كل الإنشاءات
+    // القائمة صالحة؛ يُملأ في traverse أدناه (مُنقّى مثل التسمية).
+    val contentDescription: String = ""
 )
 
 data class GameScreenObservation(
@@ -70,6 +81,38 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
     private var lastContentEventCaptureMs: Long = 0L
     private var lastCapturedPackageName: String = ""
 
+    // v1.0.29 (teach): مُسجِّل التعلّم بالتقليد — يُبنى عند اتصال
+    // الخدمة (يحتاج حزمة التطبيق + التقاط الشاشة).
+    private lateinit var demonstrationRecorder: com.example.teach.DemonstrationRecorder
+
+    /** يبدأ تسجيل إجراء متعلَّم (false إن كان تسجيل جارياً). */
+    fun startDemonstrationRecording(): Boolean {
+        if (!::demonstrationRecorder.isInitialized) return false
+        return demonstrationRecorder.start()
+    }
+
+    /** يوقف التسجيل ويعيد الخطوات المسجَّلة. */
+    fun stopDemonstrationRecording(): List<com.example.teach.LearnedStep> {
+        if (!::demonstrationRecorder.isInitialized) return emptyList()
+        return demonstrationRecorder.stop()
+    }
+
+    fun isDemonstrationRecording(): Boolean {
+        if (!::demonstrationRecorder.isInitialized) return false
+        return demonstrationRecorder.isRecording
+    }
+
+    fun demonstrationRecordedStepCount(): Int {
+        if (!::demonstrationRecorder.isInitialized) return 0
+        return demonstrationRecorder.recordedStepCount()
+    }
+
+    /** سبب توقف مبكر للتسجيل (شاشة حساسة / سقف / مهلة) أو null. */
+    fun demonstrationStoppedEarlyReason(): String? {
+        if (!::demonstrationRecorder.isInitialized) return null
+        return demonstrationRecorder.stoppedEarlyReasonAr
+    }
+
     companion object {
         const val WINDOW_STATE_THROTTLE_MS = 450L
         const val VIEW_CLICKED_THROTTLE_MS = 500L
@@ -81,6 +124,16 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         // 500 covers a dense real screen; the bounds list still
         // stops at 80.
         const val MAX_SCREEN_SCAN_NODES = 500
+
+        // v1.0.29 (155): the WORD SCAN (sensitive/purchase flags) runs
+        // to the end of the tree, bounded only by depth 25 and this
+        // higher cap — a purchase word at node 550 of a 600-node tree
+        // must be found. The 500 cap above now bounds only the
+        // EXPENSIVE collections (visible texts / clickable labels /
+        // editable hints / bounds); the word scan itself is cheap
+        // (normalise + contains on short strings) and must never be
+        // the thing that stops early.
+        const val MAX_WORD_SCAN_NODES = 5000
 
         val SENSITIVE_KEYWORDS = listOf(
             "كلمة المرور", "كلمة السر", "الرقم السري", "البصمة", "بصمة",
@@ -119,10 +172,32 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         // «subscription» does NOT contain «subscribe» (subscri-p-tion
         // vs subscri-b-e) and is correctly NOT blocked; see the
         // boundary probes in BUILD-1.0.26.md §7.3 (v1.0.27, NB-1).
+        // v1.0.29 (154): the tap layer now matches the gate — booking
+        // («احجز»), top-up («اشحن») and subscription («اشتراك») verbs
+        // block a tap exactly like a buy verb does. «اطلب» is NOT in
+        // this substring list on purpose: bare «اطلب» is ambiguous
+        // («اطلب المساعدة» is allowed by the gate), so it is handled
+        // by containsFoodOrderWord below — «اطلب» + a food/store noun
+        // only, mirroring the gate's food-order pattern.
         val PURCHASE_KEYWORDS = listOf(
-            "شراء", "اشترِ", "اشتر", "ادفع", "اشترك",
+            "شراء", "اشترِ", "اشتر", "ادفع", "اشترك", "اشتراك",
+            "احجز", "اشحن",
             "buy", "pay", "purchase", "subscribe"
         )
+
+        /** «اطلب» + a food/drink/store noun — the gate's food-order reading. */
+        private val FOOD_ORDER_NOUNS = listOf(
+            "بيتزا", "طعام", "اكل", "وجبه", "سندويش", "برجر", "شاورما",
+            "قهوه", "عصير", "مشروب", "حلويات", "خبز", "دواء", "ادويه",
+            "فطور", "غداء", "عشاء", "مطعم", "متجر", "صيدليه", "مخبز",
+            "مقهي", "سوبرماركت", "بقاله"
+        )
+
+        internal fun containsFoodOrderWord(normalizedText: String): Boolean {
+            if (!normalizedText.contains("اطلب")) return false
+            val folded = normalizedText.replace('ة', 'ه')
+            return FOOD_ORDER_NOUNS.any { folded.contains(it) }
+        }
 
         /** Does this already-normalised text contain a sensitive keyword? */
         internal fun containsSensitiveWord(normalizedText: String): Boolean =
@@ -147,8 +222,13 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
          * channel is exempt too — correct, it is not a purchase.)
          */
         internal fun isChannelSubscribeLabel(normalizedLabel: String): Boolean =
-            (normalizedLabel.contains("اشترك") && normalizedLabel.contains("قنا")) ||
-                (normalizedLabel.contains("subscribe") && normalizedLabel.contains("channel"))
+            // v1.0.29 (151): keep in sync with AgentPolicy
+            // .isFreeChannelSubscribe — a PAID channel («مدفوع» / «paid»)
+            // is a purchase, never a free subscribe.
+            !normalizedLabel.contains("مدفوع") &&
+                !normalizedLabel.contains("paid") &&
+                ((normalizedLabel.contains("اشترك") && normalizedLabel.contains("قنا")) ||
+                    (normalizedLabel.contains("subscribe") && normalizedLabel.contains("channel")))
 
         /**
          * v1.0.26 (F1): should an action on this (already-normalised)
@@ -157,7 +237,8 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
          * channel-subscribe label above.
          */
         internal fun isPurchaseBlockedTarget(normalizedTargetLabel: String): Boolean =
-            containsPurchaseWord(normalizedTargetLabel) &&
+            (containsPurchaseWord(normalizedTargetLabel) ||
+                containsFoodOrderWord(normalizedTargetLabel)) &&
                 !isChannelSubscribeLabel(normalizedTargetLabel)
 
         internal fun normalizeArabicForMatch(input: String): String {
@@ -296,7 +377,7 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                 // site); the word scan runs to the end of the tree,
                 // bounded only by depth 25 and the separate, higher
                 // scan cap below.
-                if (node == null || depth > 25 || scannedNodes >= MAX_SCREEN_SCAN_NODES) return
+                if (node == null || depth > 25 || scannedNodes >= MAX_WORD_SCAN_NODES) return
                 scannedNodes++
                 try {
                     if (node.isPassword) {
@@ -331,7 +412,9 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                         hasPurchaseWord = true
                     }
 
-                    val isInteractableVisible = node.isVisibleToUser && node.isEnabled
+                    // v1.0.29 (155): collections stop at 500 nodes;
+                    // the word scan above already ran for this node.
+                    val isInteractableVisible = node.isVisibleToUser && node.isEnabled && scannedNodes <= MAX_SCREEN_SCAN_NODES
                     if (isInteractableVisible) {
                         if (!node.isPassword) {
                             if (text.isNotEmpty()) {
@@ -369,7 +452,10 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                                         label = displayLabel,
                                         centerXRatio = cx,
                                         centerYRatio = cy,
-                                        isClickable = node.isClickable
+                                        isClickable = node.isClickable,
+                                        className = node.className?.toString().orEmpty(),
+                                        resourceId = node.viewIdResourceName.orEmpty(),
+                                        contentDescription = com.example.security.SensitiveDataScrubber.scrub(desc)
                                     )
                                 )
                             }
@@ -415,6 +501,11 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         ScreenStateBridge.attachService(this)
+        // v1.0.29 (teach): مُسجِّل التعلّم — يلتقط من الشاشة الحية.
+        demonstrationRecorder = com.example.teach.DemonstrationRecorder(
+            appPackageName = applicationContext.packageName,
+            captureScreen = { captureDetailedScreenForGame() }
+        )
         if (ScreenStateBridge.isOperationActive()) {
             captureCurrentScreen()?.let { ScreenStateBridge.updateSnapshot(it) }
         }
@@ -453,6 +544,11 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // v1.0.29 (teach): التسجيل — قبل بوابة العملية النشطة،
+        // فالتعليم عملية بحد ذاته (والمُسجِّل يتجاهل أحداث تطبيقنا).
+        if (::demonstrationRecorder.isInitialized) {
+            demonstrationRecorder.onAccessibilityEvent(event)
+        }
         val eventType = event?.eventType ?: return
         val pkgName = event.packageName?.toString()
         val nowMs = SystemClock.elapsedRealtime()
@@ -550,10 +646,12 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
 
             for (match in matches) {
                 var target: AccessibilityNodeInfo? = match
+                val ancestors = mutableListOf<AccessibilityNodeInfo>()
                 while (target != null && !target.isClickable) {
                     val parent = target.parent
                     if (parent != null && parent !== root) {
                         acquiredNodes.add(parent)
+                        ancestors.add(parent)
                     }
                     target = parent
                 }
@@ -565,7 +663,9 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                     // blocked match is skipped, not fatal: another match
                     // for the same query may be a legitimate target.
                     // The free «اشترك في القناة» label is exempt.
-                    val targetLabel = targetLabelNormalized(match, target)
+                    // v1.0.29 (132): every intermediate ancestor's label
+                    // is in the check too (see targetLabelNormalized).
+                    val targetLabel = targetLabelNormalized(match, target, ancestors)
                     if (isPurchaseBlockedTarget(targetLabel)) {
                         continue
                     }
@@ -575,6 +675,48 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                 }
             }
             return false
+        } finally {
+            acquiredNodes.distinct().forEach { safeRecycle(it) }
+            safeRecycle(root)
+        }
+    }
+
+    /**
+     * v1.0.29 (arrow): حدود أفضل عقدة مطابقة للاستعلام على الشاشة
+     * الحية — يحرّك السهم المرئي إليها قبل التنفيذ. نفس جمع
+     * المرشحين وترتيبهم في findAndClickByText، لكن بلا نقر.
+     * null تعني أن الهدف ليس على الشاشة بعد (فيُبقي السهم مكانه
+     * ويُحدَّث نص الخطوة فقط) — ولا يوقف التنفيذ أبداً.
+     */
+    fun findTargetBounds(query: String): Rect? {
+        val root = rootInActiveWindow ?: windows?.firstOrNull { it.isActive }?.root ?: return null
+        val acquiredNodes = mutableListOf<AccessibilityNodeInfo>()
+        try {
+            val normalizedQuery = normalizeArabicForMatch(query)
+            if (normalizedQuery.isEmpty()) return null
+
+            val candidates = collectNodes(root, 0, acquiredNodes) { node ->
+                node.isVisibleToUser && node.isEnabled && matchPriorityScore(
+                    normalizedQuery = normalizedQuery,
+                    text = node.text?.toString().orEmpty(),
+                    contentDesc = node.contentDescription?.toString().orEmpty()
+                ) > 0
+            }
+            val match = rankMatchingNodes(normalizedQuery, candidates).firstOrNull() ?: return null
+            var target: AccessibilityNodeInfo? = match
+            while (target != null && !target.isClickable) {
+                val parent = target.parent
+                if (parent != null && parent !== root) {
+                    acquiredNodes.add(parent)
+                }
+                target = parent
+            }
+            if (target == null || !target.isVisibleToUser || !target.isClickable || !target.isEnabled) {
+                return null
+            }
+            val bounds = Rect()
+            target.getBoundsInScreen(bounds)
+            return if (bounds.isEmpty) null else bounds
         } finally {
             acquiredNodes.distinct().forEach { safeRecycle(it) }
             safeRecycle(root)
@@ -627,15 +769,17 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                 // with no clickable ancestor falls back to its own
                 // label instead of being skipped.
                 var target: AccessibilityNodeInfo? = match
+                val ancestors = mutableListOf<AccessibilityNodeInfo>()
                 while (target != null && !target.isClickable) {
                     val parent = target.parent
                     if (parent != null && parent !== root) {
                         acquiredNodes.add(parent)
+                        ancestors.add(parent)
                     }
                     target = parent
                 }
                 val matchLabel = if (target != null) {
-                    targetLabelNormalized(match, target)
+                    targetLabelNormalized(match, target, ancestors)
                 } else {
                     normalizeArabicForMatch(
                         "${match.text?.toString().orEmpty()} " +
@@ -746,17 +890,23 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
      * the matched node's own text/description plus the clickable
      * ancestor's (the ancestor often carries no text while the child
      * does). Used by findAndClickByText for the per-target purchase check.
+     * v1.0.29 (132): ALL ancestor labels on the walk to the clickable
+     * ancestor are collected (text/description/hint of every node on the
+     * chain) — a purchase word living on an INTERMEDIATE container
+     * (clickable card ← «اشترِ الآن» container ← «تأكيد» button) used to
+     * be invisible because only the match and the final ancestor were
+     * checked; that tap must now be BLOCKED.
      */
     private fun targetLabelNormalized(
         match: AccessibilityNodeInfo,
-        target: AccessibilityNodeInfo
+        target: AccessibilityNodeInfo,
+        ancestors: List<AccessibilityNodeInfo> = emptyList()
     ): String {
-        return normalizeArabicForMatch(
-            "${match.text?.toString().orEmpty()} " +
-                "${match.contentDescription?.toString().orEmpty()} " +
-                "${target.text?.toString().orEmpty()} " +
-                target.contentDescription?.toString().orEmpty()
-        )
+        val nodes = listOf(match) + ancestors + listOf(target)
+        return nodes.distinct()
+            .map { nodeLabelNormalized(it) }
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
     }
 
     /**
@@ -769,7 +919,10 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
      * element", so the tap is not blocked on this ground.
      */
     private fun isPurchaseBlockedAtPoint(xPx: Float, yPx: Float): Boolean {
-        val root = rootInActiveWindow ?: windows?.firstOrNull { it.isActive }?.root ?: return false
+        // v1.0.29 (137): fail CLOSED — when no root is available the tap
+        // cannot be proven safe, so it is BLOCKED (was: return false,
+        // fail-open — a tap at an unchecked point slipped through).
+        val root = rootInActiveWindow ?: windows?.firstOrNull { it.isActive }?.root ?: return true
         return try {
             val label = deepestLabelAtPoint(root, xPx, yPx)
             label.isNotBlank() && isPurchaseBlockedTarget(label)
@@ -796,7 +949,10 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         yPx: Float,
         depth: Int = 0
     ): String {
-        if (depth > 20) return ""
+        // v1.0.29 (138): depth cap 20 -> 25, matching traverse /
+        // collectNodes — a purchase word deeper than 20 used to be
+        // invisible to the tap-point check.
+        if (depth > 25) return ""
         val rect = Rect()
         node.getBoundsInScreen(rect)
         if (xPx < rect.left || xPx >= rect.right || yPx < rect.top || yPx >= rect.bottom) {
@@ -830,8 +986,19 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
     }
 
     suspend fun performTapAt(xRatio: Float, yRatio: Float): Boolean {
-        val snapshot = captureCurrentScreen()
-        if (snapshot?.hasSensitiveSecurityField == true) {
+        // v1.0.29 (137): fail CLOSED — when no snapshot is available the
+        // tap cannot be checked, so retry ONCE after a short settle delay
+        // and then REFUSE (was: a null snapshot skipped every guard and
+        // the tap went through unchecked).
+        var snapshot = captureCurrentScreen()
+        if (snapshot == null) {
+            delay(150)
+            snapshot = captureCurrentScreen()
+        }
+        if (snapshot == null) {
+            return false
+        }
+        if (snapshot.hasSensitiveSecurityField) {
             return false
         }
         val dm = resources.displayMetrics
@@ -842,7 +1009,7 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         // is known at tap time, so check its label, not the whole screen.
         // A screen merely mentioning a purchase word no longer blocks a
         // tap on an unrelated element.
-        if (snapshot?.hasPurchaseWord == true && isPurchaseBlockedAtPoint(x, y)) {
+        if (snapshot.hasPurchaseWord && isPurchaseBlockedAtPoint(x, y)) {
             return false
         }
         val path = Path().apply {
