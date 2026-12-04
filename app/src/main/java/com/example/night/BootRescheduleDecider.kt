@@ -194,11 +194,20 @@ object BootRescheduleDecider {
      * - بلا ساعة/دقيقة إطلاقاً يُعاد بعد 10 دقائق (احتياط الإنشاء القديم؛
      *   مسار الإقلاع يضيّقه بـ O5 قبل الوصول هنا).
      */
+    /**
+     * يحسب وقت الاستحقاق (millis) لتذكير/منبه.
+     *
+     * @param dayOffset v1.0.29 (153): إزاحة الأيام — 0 اليوم، 1
+     *   غداً («بكرا الساعة 8» / «tomorrow at 8»). تُضاف قبل فحص
+     *   «فات الوقت» (فذاك الفحص لمن قال ساعة اليوم فقط)؛ فغداً
+     *   الساعة 8 تُحسب غداً 8:00 لا بعد غد.
+     */
     fun computeDueMillis(
         hour: Int?,
         minute: Int?,
         nowMillis: Long,
-        delayMinutes: Int? = null
+        delayMinutes: Int? = null,
+        dayOffset: Int = 0
     ): Long {
         // v1.0.28 (134): sign check before scheduling — a negative
         // delay must never produce a past due time (a past alarm
@@ -216,7 +225,9 @@ object BootRescheduleDecider {
             cal.set(java.util.Calendar.MINUTE, minute)
             cal.set(java.util.Calendar.SECOND, 0)
             cal.set(java.util.Calendar.MILLISECOND, 0)
-            if (cal.timeInMillis < nowMillis) {
+            if (dayOffset > 0) {
+                cal.add(java.util.Calendar.DAY_OF_YEAR, dayOffset)
+            } else if (cal.timeInMillis < nowMillis) {
                 cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
             }
             return cal.timeInMillis
