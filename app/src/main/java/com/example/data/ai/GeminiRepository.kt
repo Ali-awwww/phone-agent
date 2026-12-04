@@ -601,7 +601,13 @@ class GeminiRepository internal constructor(
         userCommand: String,
         installedAppNames: List<String>,
         currentScreenSummary: String,
-        onStatusUpdate: (suspend (String) -> Unit)? = null
+        onStatusUpdate: (suspend (String) -> Unit)? = null,
+        // v1.0.29 (159): تقرير التطبيق المستهدف (مخزَّن من دخول سابق) —
+        // يُدمج في الموجّه بجانب حالة الشاشة الحالية حتى يخطط Gemini من
+        // معرفة بالشاشات والأزرار لا من تخمين. null = لا تقرير مخزَّن
+        // (الدخول الأول — يُبنى التقرير بعد فتح التطبيق ويُستخدم في
+        // إعادة التخطيط). نص بنيوي فقط، يُفرك كغيره.
+        appReportText: String? = null
     ): ModelResponseMetadata<AgentPlan> {
         try {
             val isPrivacyOn = privacyPreferences?.isPrivacyModeEnabled() == true
@@ -614,6 +620,10 @@ class GeminiRepository internal constructor(
             }
 
             val weak = isWeakNetwork()
+            // v1.0.29 (159): تقرير التطبيق المستهدف بجانب الشاشة الحالية.
+            val scrubbedReport = appReportText?.let {
+                com.example.security.SensitiveDataScrubber.scrub(it).take(4000)
+            }.orEmpty()
             val prompt = if (weak) {
                 buildString {
                     appendLine("موجّه سريع (اتصال ضعيف E/2G):")
@@ -621,6 +631,8 @@ class GeminiRepository internal constructor(
                     appendLine("الطلب: $scrubbedCmd")
                     appendLine("تطبيقات: ${scrubbedApps.take(15).joinToString("، ")}")
                     appendLine("الشاشة: ${effectiveScreenSummary.take(350)}")
+                    if (scrubbedReport.isNotBlank()) appendLine("تقرير التطبيق المستهدف: $scrubbedReport")
+                    appendLine("قاعدة صريحة: لا تدّعِ إرسال رسالة أبداً — الوكيل يفتح واجهة الرسالة فقط والمستخدم هو من يرسل.")
                     appendLine("أنشئ خطة JSON موجزة جداً.")
                 }
             } else {
@@ -629,6 +641,8 @@ class GeminiRepository internal constructor(
                     appendLine("طلب المستخدم: $scrubbedCmd")
                     appendLine("أمثلة التطبيقات المثبتة على الجهاز: ${scrubbedApps.take(50).joinToString("، ")}")
                     appendLine("حالة الشاشة الحالية: $effectiveScreenSummary")
+                    if (scrubbedReport.isNotBlank()) appendLine("تقرير التطبيق المستهدف (شاشاته وأزراره وانتقالاته — بُني تلقائياً من الشاشات الحية): $scrubbedReport")
+                    appendLine("قاعدة صريحة لخطوات الإرسال: لا تقل أبداً في الرد المنطوق إن رسالة أُرسلت — الوكيل يفتح واجهة الرسالة فقط والمستخدم هو من يرسل؛ قل «فتحت واجهة الرسالة لتُراجع وتُرسل». فالتحقق من التسليم يكون بقراءة الشاشة بعد الإرسال، لا بادعاء.")
                     appendLine("أنشئ خطة تنفيذ دقيقة خطوة بخطوة بصيغة JSON حسب المخطط المطلوب.")
                 }
             }
@@ -670,6 +684,86 @@ class GeminiRepository internal constructor(
             throw e
         } catch (e: Exception) {
             safeLogE(TAG, "Failed to generate command plan", e)
+            throw e
+        }
+    }
+
+    // v1.0.29 (160 — RESEARCH-1.0.29.md §1.3): the observe-decide-act
+    // loop's replan call. When a step fails or cannot be verified, the
+    // executor re-captures the LIVE screen and asks Gemini for the NEXT
+    // SINGLE STEP from what is actually on screen — never a blind
+    // retry of the failed tap, never a whole new plan. Returns null
+    // when Gemini's plan has no steps (goal already achieved, or no
+    // next step exists) — the caller then stops honestly and hands
+    // over. The caller counts this call via recordModelRouteUsage and
+    // enforces the caps (1 replan per step, 3 per task, 10 steps total).
+    suspend fun replanNextStepWithMeta(
+        goal: String,
+        completedStepsAr: List<String>,
+        failedStepAr: String,
+        failureReasonAr: String,
+        liveScreenSummary: String,
+        appReportText: String,
+        onStatusUpdate: (suspend (String) -> Unit)? = null
+    ): ModelResponseMetadata<AgentPlanStep?> {
+        try {
+            val isPrivacyOn = privacyPreferences?.isPrivacyModeEnabled() == true
+            val effectiveScreen = if (isPrivacyOn) {
+                com.example.security.SensitiveDataScrubber.minimizeScreenContextForPrivacyMode(liveScreenSummary)
+            } else {
+                com.example.security.SensitiveDataScrubber.scrub(liveScreenSummary)
+            }
+            val prompt = buildString {
+                appendLine(com.example.executor.ToolRegistry.getRegistryPromptDescription())
+                appendLine("الهدف الأصلي: ${com.example.security.SensitiveDataScrubber.scrub(goal)}")
+                if (completedStepsAr.isNotEmpty()) {
+                    appendLine("خطوات أُنجزت فعلاً: ${completedStepsAr.joinToString("؛ ")}")
+                }
+                appendLine("الخطوة التي فشلت: ${com.example.security.SensitiveDataScrubber.scrub(failedStepAr)}")
+                appendLine("سبب الفشل: ${com.example.security.SensitiveDataScrubber.scrub(failureReasonAr)}")
+                appendLine("الشاشة الحية الآن: $effectiveScreen")
+                if (appReportText.isNotBlank()) {
+                    appendLine("تقرير التطبيق المعروف: ${com.example.security.SensitiveDataScrubber.scrub(appReportText)}")
+                }
+                appendLine("أعطِ خطوة واحدة تالية فقط بصيغة JSON — الخطوة التي تنقل الهدف إلى الأمام من الشاشة الحية كما هي الآن، لا إعادة للخطوة الفاشلة نفسها، ولا خطوة شراء/اشتراك/دفع أبداً. إن كان الهدف قد تحقق فعلاً أو لا توجد خطوة تالية ممكنة، أعد خطة بلا خطوات.")
+            }
+            val (effectiveTier, chain) = resolveEffectiveTierAndChain(ModelRouteTier.FLASH)
+            val candidates = if (effectiveTier == ModelRouteTier.LITE) {
+                listOf(
+                    ModelCallCandidate(chain[0]) { modelClient.generatePlanJsonFallback(prompt) },
+                    ModelCallCandidate(chain[1]) { modelClient.generatePlanJson(prompt) },
+                    ModelCallCandidate(chain[2]) { modelClient.generatePlanJsonThird(prompt) }
+                )
+            } else {
+                listOf(
+                    ModelCallCandidate(chain[0]) { modelClient.generatePlanJson(prompt) },
+                    ModelCallCandidate(chain[1]) { modelClient.generatePlanJsonFallback(prompt) },
+                    ModelCallCandidate(chain[2]) { modelClient.generatePlanJsonThird(prompt) }
+                )
+            }
+            val result = withModelChainResilience(
+                timeoutMs = totalChainTimeoutMs,
+                onStatusUpdate = onStatusUpdate,
+                candidates = candidates
+            )
+            val plan = parsePlanJson(goal, JSONObject(result.value))
+            safeLogI(
+                TAG,
+                "ModelRoute tier=${effectiveTier.name} intended=${chain[0]} actual=${result.modelUsed} fallback=${result.usedFallback} (replanNextStep)"
+            )
+            return ModelResponseMetadata(
+                value = plan.steps.firstOrNull(),
+                tier = effectiveTier,
+                intendedModel = chain[0],
+                modelUsed = result.modelUsed,
+                usedFallback = result.usedFallback
+            )
+        } catch (e: CancellationException) {
+            if (e !is TimeoutCancellationException) throw e
+            safeLogE(TAG, "Timed out replanning next step", e)
+            throw e
+        } catch (e: Exception) {
+            safeLogE(TAG, "Failed to replan next step", e)
             throw e
         }
     }
@@ -1407,9 +1501,15 @@ class GeminiRepository internal constructor(
         )
     }
 
-    suspend fun pingModelTest(
+    // v1.0.29 (133): the metadata-returning variant — pingModelTest
+    // used to discard the chain result's metadata (modelUsed, tier,
+    // usedFallback), so the self-check call was never counted. The old
+    // Pair signature is kept (delegating here) so existing callers and
+    // tests do not change; CommandsViewModel calls this variant and
+    // counts it via recordModelRouteUsage.
+    suspend fun pingModelTestWithMeta(
         onStatusUpdate: (suspend (String) -> Unit)? = null
-    ): Pair<Boolean, String> {
+    ): Pair<ModelResponseMetadata<String>, String> {
         val startTime = System.currentTimeMillis()
         val (effectiveTier, chain) = resolveEffectiveTierAndChain(ModelRouteTier.FLASH)
         val candidates = if (effectiveTier == ModelRouteTier.LITE) {
@@ -1442,6 +1542,13 @@ class GeminiRepository internal constructor(
         } else {
             "متصل بنجاح خلال ${elapsed}ms$modelTag"
         }
+        return result to detail
+    }
+
+    suspend fun pingModelTest(
+        onStatusUpdate: (suspend (String) -> Unit)? = null
+    ): Pair<Boolean, String> {
+        val (_, detail) = pingModelTestWithMeta(onStatusUpdate)
         return true to detail
     }
 
