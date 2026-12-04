@@ -21,7 +21,11 @@ data class SensitiveActionRequest(
     val safetyReasonAr: String = "",
     val step: AgentPlanStep? = null,
     val plan: AgentPlan? = null,
-    val nextStep: AgentPlanStep? = null
+    val nextStep: AgentPlanStep? = null,
+    // v1.0.27 (117): true only when the gate's isGraduatableLowRisk
+    // allows graduated consent for this step — the dialog then offers
+    // «لهذه المحادثة» / «دائماً» next to the plain once-only approval.
+    val graduatedOptionsAllowed: Boolean = false
 )
 
 /**
@@ -100,8 +104,117 @@ class SensitiveActionGate(
     @Volatile
     private var approvalHandler: SensitiveApprovalHandler? = initialApprovalHandler
 
+    // v1.0.27 (117): graduated consent. The store is owned here (one
+    // gate instance is shared by AppContainer between the ViewModel
+    // and the CommandExecutor, so both see the same grants). Session
+    // grants live in memory only; ALWAYS grants persist through the
+    // delegate the ViewModel injects in init — without it, ALWAYS
+    // degrades to session-only (the store still works).
+    private val graduationStore = GraduatedApprovalStore()
+
+    @Volatile
+    private var graduationPersistence: GraduationPersistence? = null
+
     fun setApprovalHandler(handler: SensitiveApprovalHandler?) {
         approvalHandler = handler
+    }
+
+    fun setGraduationPersistence(persistence: GraduationPersistence?) {
+        graduationPersistence = persistence
+        if (persistence != null) {
+            val stored = runCatching { persistence.loadAlwaysFingerprints() }.getOrDefault(emptySet())
+            graduationStore.loadPersisted(stored)
+        }
+    }
+
+    /**
+     * v1.0.27 (117): is this step eligible for graduated consent?
+     * Exactly ONE low-risk class for this cycle: OPEN_APP (opening an
+     * app changes nothing by itself; the user still sees the app open
+     * and can close it). Everything else — SEND_MESSAGE, CHANGE_SETTING,
+     * TAP_ELEMENT, INPUT_TEXT, SCROLL_SCREEN, SET_ALARM, SET_REMINDER,
+     * and any step whose target trips the sensitive-tap patterns — is
+     * never graduated, however often it repeats.
+     */
+    fun isGraduatableLowRisk(step: AgentPlanStep): Boolean {
+        if (step.actionType != StepActionType.OPEN_APP) return false
+        if (graduationFingerprint(step) == null) return false
+        return !isSensitiveTapTarget(
+            step.targetQueryOrText,
+            step.titleAr,
+            step.descriptionAr
+        )
+    }
+
+    /**
+     * v1.0.27 (117): the grant fingerprint for a step — action type +
+     * normalised target app. Null for anything but OPEN_APP or a blank
+     * target. The target is normalised with the policy normaliser and
+     * its digits converted to ASCII: the fingerprint travels in an
+     * action-log undo payload, and the log scrubber normalises
+     * Arabic-Indic digits — a fingerprint with «٥» would not match its
+     * scrubbed form on revoke.
+     */
+    fun graduationFingerprint(step: AgentPlanStep): String? {
+        if (step.actionType != StepActionType.OPEN_APP) return null
+        val target = step.targetAppName.ifBlank { step.targetQueryOrText }.trim()
+        if (target.isBlank()) return null
+        val normalized = agentPolicy.normalizeArabic(target)
+        val digitsAscii = buildString(normalized.length) {
+            for (ch in normalized) {
+                when (ch) {
+                    in '٠'..'٩' -> append(('0'.code + (ch.code - '٠'.code)).toChar())
+                    in '۰'..'۹' -> append(('0'.code + (ch.code - '۰'.code)).toChar())
+                    else -> append(ch)
+                }
+            }
+        }
+        if (digitsAscii.isBlank()) return null
+        return "${GraduatedApprovalStore.GRADUATABLE_ACTION_PREFIX}$digitsAscii"
+    }
+
+    /**
+     * v1.0.27 (117): record a SESSION/ALWAYS grant. Returns false for
+     * ONCE (never stored) and for fingerprints outside the graduatable
+     * class — the store enforces the hard rule a second time here.
+     */
+    fun recordGraduatedApproval(fingerprint: String, scope: ApprovalScope): Boolean {
+        if (!graduationStore.grant(fingerprint, scope)) return false
+        persistGraduationStore()
+        return true
+    }
+
+    /**
+     * v1.0.27 (117): revoke a grant (action-log undo). Idempotent: a
+     * grant that is not (or no longer) covered — e.g. a SESSION grant
+     * lost to a restart — is already revoked in effect, so undoing its
+     * log row succeeds instead of confusingly failing; a stale entry
+     * is pruned at the same time.
+     */
+    fun revokeGraduatedApproval(fingerprint: String): Boolean {
+        if (!graduationStore.isCovered(fingerprint)) {
+            graduationStore.revoke(fingerprint)
+            return true
+        }
+        val removed = graduationStore.revoke(fingerprint)
+        if (removed) persistGraduationStore()
+        return removed
+    }
+
+    /**
+     * v1.0.27 fix round (F-QA4/117): end the conversation — drop
+     * SESSION grants. ALWAYS grants are persisted, never in this
+     * store's session set, so no persistence write is needed here.
+     * Called from CommandsViewModel.clearChatHistory (the app's only
+     * "new conversation" action).
+     */
+    fun clearSessionGrants() {
+        graduationStore.clearSessionGrants()
+    }
+
+    private fun persistGraduationStore() {
+        val persistence = graduationPersistence ?: return
+        runCatching { persistence.saveAlwaysFingerprints(graduationStore.persistedFingerprints()) }
     }
 
     fun isSensitiveTapTarget(vararg texts: String): Boolean {
@@ -163,6 +276,24 @@ class SensitiveActionGate(
             )
         }
 
+        // v1.0.27 (117): a standing grant covers this step — proceed
+        // without asking. The policy check above already ran, so a
+        // grant never overrides a policy refusal; and only the
+        // low-risk class can hold a grant at all (see
+        // recordGraduatedApproval + the store's prefix allow-list).
+        // Fix round (NB-1): re-verify low-risk-ness for THIS step —
+        // the fingerprint binds only the target app name, not the
+        // step's title/description, so a sensitive-titled step on an
+        // already-granted app (e.g. «احذف سجل المشاهدة» on يوتيوب)
+        // must ask again instead of auto-approving.
+        val fingerprint = graduationFingerprint(step)
+        if (fingerprint != null && graduationStore.isCovered(fingerprint) && isGraduatableLowRisk(step)) {
+            return GateAuthorizationResult(
+                approved = true,
+                requiresApproval = false
+            )
+        }
+
         if (existingToken != null && existingToken.consumeIfValidFor(step)) {
             return GateAuthorizationResult(
                 approved = true,
@@ -184,7 +315,10 @@ class SensitiveActionGate(
             },
             step = step,
             plan = plan,
-            nextStep = resolvedNextStep
+            nextStep = resolvedNextStep,
+            // v1.0.27 (117): offer the graduated buttons only for the
+            // low-risk class.
+            graduatedOptionsAllowed = isGraduatableLowRisk(step)
         )
         return requestApprovalWithTimeout(request) {
             GateApprovalToken(
