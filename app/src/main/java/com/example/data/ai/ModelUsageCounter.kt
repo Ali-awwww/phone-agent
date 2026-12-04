@@ -46,6 +46,22 @@ class ModelUsageCounter {
         lastModelUsed = null
     }
 
+    // v1.0.29 (142): per-model / per-tier breakdown for display, from
+    // the data this counter already keeps — no new counting. One line
+    // per model («نموذج X: N») then one per tier («المستوى Y: N»),
+    // most-used first; empty while nothing is counted yet.
+    fun breakdownAr(): String {
+        if (totalCalls == 0) return ""
+        val lines = mutableListOf<String>()
+        perModelCalls.entries.sortedByDescending { it.value }.forEach { (model, count) ->
+            lines.add("نموذج $model: $count")
+        }
+        perTierCalls.entries.sortedByDescending { it.value }.forEach { (tier, count) ->
+            lines.add("المستوى $tier: $count")
+        }
+        return lines.joinToString("\n")
+    }
+
     fun summaryAr(): String {
         val total = totalCalls
         if (total == 0) return ""
