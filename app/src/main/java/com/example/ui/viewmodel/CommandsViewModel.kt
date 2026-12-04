@@ -40,6 +40,7 @@ import com.example.executor.ChatIntentRouter
 import com.example.executor.ChatRouteIntent
 import com.example.executor.CommandExecutor
 import com.example.executor.GameTaskDriver
+import com.example.executor.GenericTaskConfig
 import com.example.executor.GenericTaskRunner
 import com.example.executor.InstallConsentRequest
 import com.example.executor.InstallTarget
@@ -218,6 +219,9 @@ data class CommandsScreenState(
     // summary («N طلبات هذه الجلسة • آخرها نموذج X • تحويل احتياطي M»),
     // shown next to lastModelTraceAr; blank until the first model call.
     val modelUsageSummaryAr: String = "",
+    // v1.0.29 (142): per-model / per-tier breakdown lines, from the
+    // counter's existing data (breakdownAr) — no new counting.
+    val modelUsageBreakdownAr: String = "",
     val showFilePermissionDialog: Boolean = false,
     val pendingFileQuery: String? = null,
     val latestFileReport: FileScanReport? = null,
@@ -296,6 +300,10 @@ class CommandsViewModel(
     // داخلياً بالنمط نفسه؛ Factory يستدعي بالأسماء فلا ينكسر.
     private val nightPreferences: NightPreferences = NightPreferences(appContext),
     private val nightSummaryDao: NightSummaryDao = PhoneAgentDatabase.getInstance(appContext).nightSummaryDao(),
+    // v1.0.29 (arrow): مفتاح السهم المرئي — يُبنى داخلياً بالنمط
+    // نفسه (NightPreferences)، بلا تغيير في منشئ ViewModel.
+    private val executionArrowPreferences: com.example.overlay.ExecutionArrowPreferences =
+        com.example.overlay.ExecutionArrowPreferences(appContext),
     private val habitLearningEngine: HabitLearningEngine = HabitLearningEngine(
         appContext = appContext,
         userMemoryRepository = userMemoryRepository,
@@ -306,7 +314,16 @@ class CommandsViewModel(
     ),
     private val networkConnectivityMonitor: NetworkConnectivityMonitor = NetworkConnectivityMonitor(appContext),
     private val queuedCommandDao: QueuedCommandDao = PhoneAgentDatabase.getInstance(appContext).queuedCommandDao(),
-    val appUpdateManager: com.example.update.AppUpdateManager = com.example.update.AppUpdateManager(appContext)
+    val appUpdateManager: com.example.update.AppUpdateManager = com.example.update.AppUpdateManager(appContext),
+    // v1.0.29 (133): the session usage counter — AppContainer owns ONE
+    // instance and passes it here (via Factory) so executor/organizer
+    // calls land in the same total the chat screen displays. Default
+    // keeps every existing construction compiling.
+    private val modelUsageCounter: ModelUsageCounter = ModelUsageCounter(),
+    // v1.0.29 (159): app-report store (Room `app_reports` + crawler).
+    // Nullable + default null so every existing construction keeps
+    // compiling; AppContainer owns the one instance (via Factory).
+    private val appReportStore: com.example.reports.AppReportStore? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CommandsScreenState())
@@ -349,6 +366,27 @@ class CommandsViewModel(
     // v1.0.22 (N2/N3): مفتاح الوكيل الليلي (متوقف افتراضياً حتى يفعّله علي).
     val nightAgentEnabled: StateFlow<Boolean> = nightPreferences.nightAgentEnabled
 
+    // v1.0.29 (36): حوار حديث اليوم — يُفتح من إشعار الصباح (عبر
+    // AppContainer.pendingShowHadith) أو من بطاقة حديث اليوم في
+    // تبويب الأذونات (عبر PermissionsViewModel). null = مغلق.
+    private val _hadithDialog = MutableStateFlow<com.example.hadith.HadithOfDay?>(null)
+    val hadithDialog: StateFlow<com.example.hadith.HadithOfDay?> = _hadithDialog.asStateFlow()
+
+    /** يعرض حوار حديث اليوم (يجهّزه إن لم يكن مجهَّزاً بعد). */
+    fun showTodayHadith() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val todayStart = NightDates.startOfDayMillis(System.currentTimeMillis())
+            val prefs = com.example.hadith.HadithPreferences(appContext)
+            val prepared = prefs.preparedFor(todayStart)
+                ?: com.example.hadith.HadithScheduler.prepareForDate(appContext, todayStart)
+            _hadithDialog.value = prepared
+        }
+    }
+
+    fun dismissHadithDialog() {
+        _hadithDialog.value = null
+    }
+
     /** يفعّل الوكيل الليلي أو يوقفه (يجدول العمل والمنبه أو يلغيهما). */
     fun setNightAgentEnabled(enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -361,6 +399,9 @@ class CommandsViewModel(
 
     private var activeTaskJob: Job? = null
     private var executionJob: Job? = null
+    // v1.0.29 (146): عدد خطوات آخر خطة نُفذت — يُقرأ عند إرسال نتيجة
+    // طلب وارد إلى متصله (0 إن لم تُنفَّذ خطة).
+    private var lastPlanStepsExecuted: Int = 0
     private var gameLoopJob: Job? = null
     private var geminiTimerJob: Job? = null
     private var approvalDeferred: CompletableDeferred<Boolean>? = null
@@ -372,8 +413,9 @@ class CommandsViewModel(
     // v1.0.27 (115/item 69, finding 125): display-only counter of
     // logical model requests in this session; incremented in
     // recordModelRouteUsage (once per logical call). Session-only by
-    // construction — a new ViewModel starts at zero.
-    private val modelUsageCounter = ModelUsageCounter()
+    // construction — a new ViewModel starts at zero. The instance itself
+    // is a constructor parameter (v1.0.29, 133) — AppContainer owns the
+    // one shared instance.
     private var cachedInstalledApps: List<InstalledAppInfo> = emptyList()
     private var lastSubmittedCommand: String? = null
     private var lastRecordedAudio: Pair<ByteArray, String>? = null
@@ -463,12 +505,16 @@ class CommandsViewModel(
                     maxTurns = evicted.size,
                     maxTotalChars = 3000
                 )
-                val summary = runCatching {
+                // v1.0.29 (133): the metadata was discarded here (.value
+                // only) — count the call like every other model route.
+                val truncationMeta = runCatching {
                     geminiRepository.summarizeConversationWithLite(
                         turnsText = evictedText,
                         isPeriodicMilestone = false
-                    ).value
-                }.getOrNull()?.takeIf { it.isNotBlank() }
+                    )
+                }.getOrNull()
+                truncationMeta?.let { recordModelRouteUsage(it, "تلخيص محادثة (اقتطاع)") }
+                val summary = truncationMeta?.value?.takeIf { it.isNotBlank() }
                     ?: ConversationMemory.buildDeterministicTurnSummary(evicted)
 
                 userMemoryRepository.saveConversationSummary(
@@ -490,12 +536,15 @@ class CommandsViewModel(
                     maxTurns = 20,
                     maxTotalChars = 3800
                 )
-                val periodicSummary = runCatching {
+                // v1.0.29 (133): count the periodic summary call too.
+                val periodicMeta = runCatching {
                     geminiRepository.summarizeConversationWithLite(
                         turnsText = turnsText,
                         isPeriodicMilestone = true
-                    ).value
-                }.getOrNull()?.takeIf { it.isNotBlank() }
+                    )
+                }.getOrNull()
+                periodicMeta?.let { recordModelRouteUsage(it, "تلخيص محادثة (دوري)") }
+                val periodicSummary = periodicMeta?.value?.takeIf { it.isNotBlank() }
                     ?: ConversationMemory.buildDeterministicTurnSummary(snapshotTurns)
 
                 userMemoryRepository.saveConversationSummary(
@@ -517,6 +566,14 @@ class CommandsViewModel(
                 action == Intent.ACTION_PACKAGE_REPLACED
             ) {
                 refreshInstalledAppsCache(forceRefresh = true)
+                // v1.0.29 (159): استُبدلت حزمة — تقريرها قديم (يُحتفظ به
+                // احتياطاً) ويُعاد بناؤه كسولاً عند الدخول التالي.
+                if (action == Intent.ACTION_PACKAGE_REPLACED) {
+                    val pkg = intent.data?.schemeSpecificPart.orEmpty()
+                    if (pkg.isNotBlank()) {
+                        viewModelScope.launch { appReportStore?.markStale(pkg) }
+                    }
+                }
             }
         }
     }
@@ -685,6 +742,17 @@ class CommandsViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { NightScheduler.ensureScheduled(appContext) }
         }
+        // v1.0.29 (36): إعادة تأكيد جدولة حديث اليوم عند بدء التطبيق
+        // إن كان مفعّلاً + تجهيز حديث اليوم (اختياره وحفظ نصه) حتى
+        // لا يقرأ المستقبِل ملف 8MB عند الإطلاق. عديم الأثر إن كان
+        // مجدولاً ومجهَّزاً أصلاً.
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                com.example.hadith.HadithScheduler.ensureScheduled(appContext)
+                val todayStart = NightDates.startOfDayMillis(System.currentTimeMillis())
+                com.example.hadith.HadithScheduler.prepareForDate(appContext, todayStart)
+            }
+        }
     }
 
     private suspend fun hydrateConversationWindowFromRoom() {
@@ -823,11 +891,14 @@ class CommandsViewModel(
             }
             val startTime = System.currentTimeMillis()
             try {
-                val (_, details) = geminiRepository.pingModelTest(
+                // v1.0.29 (133): count the self-check via the WithMeta
+                // variant (the old Pair return carried no metadata).
+                val (pingMeta, details) = geminiRepository.pingModelTestWithMeta(
                     onStatusUpdate = { statusMsg ->
                         _state.update { it.copy(statusNoticeAr = statusMsg) }
                     }
                 )
+                recordModelRouteUsage(pingMeta, "فحص اتصال النموذج")
                 val latency = System.currentTimeMillis() - startTime
                 Log.i("ModelConnection", "Self-check SUCCEEDED in ${latency}ms: $details (initial=$isInitialSelfCheck)")
                 _state.update {
@@ -986,6 +1057,82 @@ class CommandsViewModel(
         _state.update { it.copy(inputText = text) }
     }
 
+    // v1.0.29 (146): طلب وكيل وارد (رابط عميق / مشاركة نص / إجراء
+    // صريح) — يُنفَّذ كأمر عادي تماماً (نفس البوابات والموافقات)، ثم
+    // تُرسَل النتيجة إلى PendingIntent المتصل إن أُرفق (best-effort:
+    // لا نتيجة إن قُتل التطبيق قبل الانتهاء).
+    private var pendingInboundResultTarget: PendingIntent? = null
+
+    fun handleInboundRequest(
+        request: com.example.intents.InboundAgentRequest,
+        resultTarget: PendingIntent?
+    ) {
+        pendingInboundResultTarget = resultTarget
+        when (request) {
+            is com.example.intents.InboundAgentRequest.Command ->
+                analyzeAndPlanCommand(commandOverride = request.text)
+            is com.example.intents.InboundAgentRequest.OpenApp ->
+                analyzeAndPlanCommand(commandOverride = "افتح ${request.query}")
+            is com.example.intents.InboundAgentRequest.None -> return
+        }
+        if (resultTarget == null) return
+        viewModelScope.launch {
+            val finished = waitForInboundExecution()
+            sendInboundResult(resultTarget, finished)
+        }
+    }
+
+    /**
+     * انتظار انتهاء تنفيذ الطلب الوارد: بدء التنفيذ أولاً (الخطة تُبنى
+     * بشكل غير متزامن — حتى 30 ثانية)، ثم انتهاؤه (حتى 10 دقائق، أفق
+     * سقف الخطوات نفسه). false تعني لم يبدأ أو لم ينتهِ في المهلة.
+     */
+    private suspend fun waitForInboundExecution(): Boolean {
+        val started = withTimeoutOrNull(30_000L) {
+            while (!_state.value.isExecuting) delay(200L)
+            true
+        } ?: return false
+        return withTimeoutOrNull(10 * 60_000L) {
+            while (_state.value.isExecuting) delay(500L)
+            true
+        } ?: false
+    }
+
+    /**
+     * إرسال النتيجة إلى المتصل. التصنيف: لم يبدأ التنفيذ وظهر خطأ =
+     * «refused» (رُفض الطلب قبل أي تنفيذ — غالباً سياسة)؛ بدأ وانتهى
+     * بخطأ = «failed»؛ غير ذلك = «ok». الخطوات من آخر خطة نُفذت.
+     */
+    private fun sendInboundResult(target: PendingIntent, finished: Boolean) {
+        val state = _state.value
+        val error = state.activeError
+        val status = when {
+            !finished && error != null -> com.example.intents.AgentIntents.RESULT_REFUSED
+            !finished || error != null -> com.example.intents.AgentIntents.RESULT_FAILED
+            else -> com.example.intents.AgentIntents.RESULT_OK
+        }
+        val summary = state.executionTruthReportAr?.takeIf { it.isNotBlank() }
+            ?: state.lastSpokenReply.takeIf { it.isNotBlank() }
+            ?: error?.summaryAr?.takeIf { it.isNotBlank() }
+            ?: if (finished) "تم التنفيذ." else "تعذّر التنفيذ — انتهت المهلة."
+        val resultIntent = Intent().apply {
+            com.example.intents.AgentIntents.buildResultExtras(status, summary, lastPlanStepsExecuted)
+                .forEach { (key, value) ->
+                    when (value) {
+                        is String -> putExtra(key, value)
+                        is Int -> putExtra(key, value)
+                    }
+                }
+        }
+        try {
+            target.send(appContext, 0, resultIntent)
+        } catch (e: Exception) {
+            Log.w("CommandsViewModel", "Inbound result send failed", e)
+        } finally {
+            pendingInboundResultTarget = null
+        }
+    }
+
     fun toggleVoiceConversationMode() {
         val next = !_state.value.voiceConversationMode
         _state.update { it.copy(voiceConversationMode = next) }
@@ -1086,6 +1233,22 @@ class CommandsViewModel(
             }
             try {
                 if (networkConnectivityMonitor.refreshNow() == NetworkTier.OFFLINE) {
+                    // v1.0.29 (144): دون شبكة، جرّب التفريغ المحلي أولاً
+                    // (Vosk — بعد تنزيل نموذجه في البند 33) قبل إعلان
+                    // تعذّر التفريغ. بلا محرك مسجَّل يبقى السلوك القديم.
+                    val localText = voiceManager.transcribeAudioLocally(bytes, mimeType)
+                    if (!localText.isNullOrBlank()) {
+                        clearCachedRecordedAudio()
+                        _state.update {
+                            it.copy(
+                                isListening = false,
+                                partialTranscript = "",
+                                inputText = localText
+                            )
+                        }
+                        analyzeAndPlanCommand(localText)
+                        return@launch
+                    }
                     clearCachedRecordedAudio()
                     val offlineAudioMsg = "أنت غير متصل بالإنترنت حالياً، لذلك تعذّر تفريغ التسجيل الصوتي عبر Gemini. استخدم أوامر مثل «افتح واتساب» أو «شغل الواي فاي» أو «اضبط السطوع» أو «امسح كاش تطبيق» عبر الكتابة أو بعد عودة الشبكة."
                     chatHistoryRepository.addAgentMessage(offlineAudioMsg, ChatMessageType.TEXT)
@@ -1247,6 +1410,16 @@ class CommandsViewModel(
                 handleGeminiFailure("Audio planning", e, retryType = ErrorRetryType.VOICE)
             }
         }
+    }
+
+    /**
+     * v1.0.29 («شرح ذكي» — Gemini v1.1): يرسل الموضوع إلى Gemini
+     * كطلب شرح عبر مسار المحادثة نفسه (تُلحَق به تعليمة الشرح في
+     * handleConversationalChat). موضوع فارغ = لا شيء.
+     */
+    fun explainSmart(topic: String) {
+        if (topic.isBlank()) return
+        analyzeAndPlanCommand(com.example.explain.AiExplainer.buildRequest(topic))
     }
 
     fun analyzeAndPlanCommand(
@@ -1487,13 +1660,29 @@ class CommandsViewModel(
                         }
                     }.trim()
 
+                    // v1.0.29 (159): تقرير مخزَّن للتطبيق المستهدف (من دخول
+                    // سابق) — يُدمج في الموجّه حتى يخطط Gemini من معرفة
+                    // بالشاشات لا من تخمين. بلا تقرير مخزَّن (الدخول الأول)
+                    // يعمل المسار الحي بلا تقرير، ويُبنى التقرير بعد فتح
+                    // التطبيق ليُستخدم في إعادة التخطيط.
+                    val targetReportText: String? = runCatching {
+                        val match = AppNameMatcher.match(command, installed)
+                        val target = (match as? AppMatchResult.SingleMatch)?.app
+                        val targetPkg = target?.packageName
+                        if (targetPkg.isNullOrBlank() || targetPkg == appContext.packageName) null
+                        else appReportStore?.getStoredReport(targetPkg)?.let { report ->
+                            appReportStore.reportPromptText(report, target.label)
+                        }
+                    }.getOrNull()
+
                     val planMeta = geminiRepository.generateCommandPlanWithMeta(
                         userCommand = command,
                         installedAppNames = appLabels,
                         currentScreenSummary = enrichedScreenSummary,
                         onStatusUpdate = { statusMsg ->
                             _state.update { it.copy(statusNoticeAr = statusMsg, liveDoingNowAr = statusMsg) }
-                        }
+                        },
+                        appReportText = targetReportText
                     )
                     stopGeminiProgressTimer()
                     recordModelRouteUsage(planMeta, command)
@@ -2219,6 +2408,16 @@ class CommandsViewModel(
                             liveDoingNowAr = progressAr
                         )
                     }
+                },
+                // v1.0.29 (arrow): السهم إلى زر «تثبيت» قبل النقر عليه.
+                onBeforeInstallTap = { installButtonRect ->
+                    if (executionArrowPreferences.isEnabled()) {
+                        floatingControlManager.pointExecutionArrowAt(
+                            target = installButtonRect,
+                            stepAr = "يضغط «تثبيت»…"
+                        )
+                        delay(400L)
+                    }
                 }
             )
             val packageName = report.target.packageName
@@ -2258,6 +2457,8 @@ class CommandsViewModel(
                 )
             }
             speakIfEnabled(report.reportAr)
+            // v1.0.29 (arrow): إخفاء السهم بانتهاء التثبيت.
+            floatingControlManager.hideExecutionArrow()
         }
     }
 
@@ -2994,13 +3195,33 @@ class CommandsViewModel(
         intent: ChatRouteIntent.CreateTaskOrReminder,
         userCommand: String
     ) {
-        val creation = createSingleTaskOrReminder(
-            title = intent.title,
-            taskType = intent.taskType,
-            delayMinutes = intent.delayMinutes,
-            hour = intent.hour,
-            minute = intent.minute
-        )
+        // v1.0.29 (135): mirror the batch path — the insert is wrapped
+        // in runCatching and the `created` flag is checked, so a failed
+        // insert (or a throw, e.g. closed DB) is NEVER reported as
+        // «تم حفظ». The old code said «تم حفظ» + SUCCESS unconditionally.
+        val creation = runCatching {
+            createSingleTaskOrReminder(
+                title = intent.title,
+                taskType = intent.taskType,
+                delayMinutes = intent.delayMinutes,
+                hour = intent.hour,
+                minute = intent.minute,
+                dayOffset = intent.dayOffset
+            )
+        }.getOrNull()
+        if (creation == null || !creation.created) {
+            val failReply = "تعذّر الحفظ — لم يُحفظ التذكير «${intent.title}»."
+            recordConversationTurn(userCommand, failReply)
+            actionLogRepository.logAction(
+                title = "تعذّر إنشاء ${intent.taskType.titleAr}: ${intent.title}",
+                details = failReply,
+                status = ActionStatus.FAILED,
+                actionType = "CHAT_${intent.taskType.name}"
+            )
+            _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = failReply) }
+            speakIfEnabled(failReply)
+            return
+        }
         val reply = "تم حفظ ${intent.taskType.titleAr} «${intent.title}»${creation.scheduleNoteAr}."
         recordConversationTurn(userCommand, reply)
         actionLogRepository.logAction(
@@ -3041,7 +3262,9 @@ class CommandsViewModel(
         taskType: AgentTaskType,
         delayMinutes: Int?,
         hour: Int?,
-        minute: Int?
+        minute: Int?,
+        // v1.0.29 (153): إزاحة الأيام — 0 اليوم، 1 غداً.
+        dayOffset: Int = 0
     ): SingleReminderCreation {
         val shouldScheduleAlarm = taskType == AgentTaskType.REMINDER ||
             taskType == AgentTaskType.ALARM ||
@@ -3057,7 +3280,8 @@ class CommandsViewModel(
             dueMillis = ChatIntentRouter.computeDueMillis(
                 delayMinutes = delayMinutes,
                 hour = hour,
-                minute = minute
+                minute = minute,
+                dayOffset = dayOffset
             )
         }
 
@@ -3164,7 +3388,8 @@ class CommandsViewModel(
                     taskType = item.taskType,
                     delayMinutes = item.delayMinutes,
                     hour = item.hour,
-                    minute = item.minute
+                    minute = item.minute,
+                    dayOffset = item.dayOffset
                 )
             }.getOrNull()
             when {
@@ -3420,8 +3645,30 @@ class CommandsViewModel(
                 waitingAr = "انتظار استجابة النموذج (يمكنك الإيقاف في أي لحظة)"
             )
             val modelTier = ChatIntentRouter.classifyModelTier(userMessage, appLabels)
+            // v1.0.29 (§9.1د/§9.2): Gemini used to receive the RAW text —
+            // a diacriticised or one-letter-off question («بِالنِّيَّاتِ»)
+            // failed while the normalised form matches. Send the
+            // NORMALISED question; the chat still shows and records the
+            // user's original wording (recordConversationTurn below uses
+            // userMessage). For a religious-text lookup, ask explicitly
+            // for the exact wording with its source — never a paraphrase.
+            val normalizedQuestion = com.example.search.DhikrQueryNormalizer.normalize(userMessage)
+            val modelQuestion = when {
+                // v1.0.29 («شرح ذكي»): طلب شرح — يُلحَق به تعليم
+                // الشرح الثابت (خلاصة + خطوات + مثال + خاتمة).
+                com.example.explain.AiExplainer.isExplainRequest(normalizedQuestion) -> {
+                    val topic = com.example.explain.AiExplainer.stripMarker(normalizedQuestion)
+                    "$topic — ${com.example.explain.AiExplainer.EXPLAIN_INSTRUCTION_AR}"
+                }
+                com.example.search.DhikrQueryNormalizer.looksLikeReligiousTextQuery(normalizedQuestion) -> {
+                    "$normalizedQuestion — أجب بالنص الدقيق حرفياً مع ذكر مصدره (الكتاب ورقم الحديث) ولا تعيد صياغة النص الشرعي."
+                }
+                else -> {
+                    normalizedQuestion
+                }
+            }
             val meta = geminiRepository.conversationalReplyWithMeta(
-                userMessage = userMessage,
+                userMessage = modelQuestion,
                 contextSummary = AgentPromptRules.enrichChatContextSummary(baseContext),
                 history = historyText,
                 onStatusUpdate = { statusMsg ->
@@ -3478,7 +3725,8 @@ class CommandsViewModel(
         _state.update {
             it.copy(
                 lastModelTraceAr = traceText,
-                modelUsageSummaryAr = modelUsageCounter.summaryAr()
+                modelUsageSummaryAr = modelUsageCounter.summaryAr(),
+                modelUsageBreakdownAr = modelUsageCounter.breakdownAr()
             )
         }
     }
@@ -3843,13 +4091,33 @@ class CommandsViewModel(
                 val steps = plan.steps.toMutableList()
                 val installed = ensureInstalledAppsLoaded()
 
-                for (index in steps.indices) {
+                // v1.0.29 (160): observe-decide-act — حلقة while على قائمة
+                // خطوات قابلة للتمديد: الخطوة التالية المُعاد تخطيطها
+                // تُدرج بعد الفاشلة وتُنفَّذ في دورها (بنفس البوابة
+                // والتحقق كأي خطوة). السقوف: إعادة تخطيط واحدة لكل خطوة،
+                // 3 لكل مهمة، وحد 10 خطوات منفَّذة هو الأعلى ولا يُتجاوز.
+                var index = 0
+                var stepsExecuted = 0
+                var replanCount = 0
+                var replansForCurrentStep = 0
+                val replannedStepNumbers = mutableSetOf<Int>()
+                var currentAppReportText: String? = null
+                var currentAppReportPackage: String? = null
+                while (index < steps.size) {
+                    // حد الخطوات الأعلى (10): توقف بتقرير صادق بدل الاستمرار.
+                    if (stepsExecuted >= GenericTaskConfig.MAX_STEPS) {
+                        failedList.add(
+                            "بلغت المهمة حد الخطوات (${GenericTaskConfig.MAX_STEPS}) دون اكتمال — توقفت. قل لي كيف أكمل أو أعد الأمر بخطوات أصغر."
+                        )
+                        break
+                    }
                     executionController.awaitIfPaused()
                     val step = steps[index]
                     if (step.status == StepStatus.COMPLETED || step.status == StepStatus.CANCELLED) {
                         if (step.status == StepStatus.COMPLETED) {
                             succeededList.add("الخطوة ${step.stepNumber}: ${step.titleAr}")
                         }
+                        index++
                         continue
                     }
 
@@ -3974,11 +4242,26 @@ class CommandsViewModel(
                         )
                     }
 
+                    // v1.0.29 (arrow): السهم المرئي — يشير إلى هدف
+                    // الخطوة قبل التنفيذ حتى يرى علي ما سيفعله
+                    // الوكيل (400ms ليراه قبل أن يتحرك). غياب الهدف
+                    // أو غياب إذن التراكب لا يوقف التنفيذ أبداً.
+                    if (executionArrowPreferences.isEnabled()) {
+                        val targetRect = ScreenStateBridge.getService()
+                            ?.findTargetBounds(step.targetQueryOrText)
+                        floatingControlManager.pointExecutionArrowAt(
+                            target = targetRect,
+                            stepAr = "الخطوة ${step.stepNumber}: ${step.titleAr}"
+                        )
+                        delay(400L)
+                    }
+
                     val outcome = commandExecutor.executeStep(
                         step = steps[index],
                         installedApps = installed,
                         approvalToken = stepApprovalToken
                     )
+                    stepsExecuted++
 
                     val resolvedStepStatus = when {
                         outcome.success -> StepStatus.COMPLETED
@@ -4016,9 +4299,108 @@ class CommandsViewModel(
                         rolledBackList.add("الخطوة ${step.stepNumber} (${step.titleAr}): تم التراجع التلقائي الآمن")
                     }
 
-                    if (!outcome.success || !outcome.verification.verified || singleStepOnly) {
+                    // v1.0.29 (160): observe-decide-act — لا كسر عند أول
+                    // خطوة فاشلة/غير موثقة؛ بل إعادة التقاط حي + سؤال
+                    // Gemini عن الخطوة التالية الواحدة من الشاشة الحية.
+                    if (singleStepOnly) break
+                    if (outcome.success && outcome.verification.verified) {
+                        // نجاح فتح تطبيق: التطبيق المستهدف في المقدمة
+                        // الآن — ابنِ/اجلب تقريره (مخزَّن = فوري، مفقود =
+                        // زحف محدود) ليُستخدم في إعادة التخطيط.
+                        if (step.actionType == StepActionType.OPEN_APP) {
+                            val fgPkg = ScreenStateBridge.getService()?.let {
+                                runCatching { it.getActivePackageName() }.getOrNull()
+                            }.orEmpty()
+                            if (fgPkg.isNotBlank() && fgPkg != appContext.packageName) {
+                                currentAppReportPackage = fgPkg
+                                _state.update {
+                                    it.copy(statusNoticeAr = "أستكشف «${step.targetAppName.ifBlank { fgPkg }}» لأفهم شاشاته قبل المتابعة…")
+                                }
+                                currentAppReportText = runCatching {
+                                    appReportStore?.getReport(
+                                        fgPkg,
+                                        step.targetAppName.ifBlank { fgPkg }
+                                    )?.let { report ->
+                                        appReportStore?.reportPromptText(
+                                            report,
+                                            step.targetAppName.ifBlank { fgPkg }
+                                        )
+                                    }
+                                }.getOrNull()
+                            }
+                        }
+                        replansForCurrentStep = 0
+                        index++
+                        continue
+                    }
+                    // فشل أو عدم توثيق: محاولة إعادة تخطيط واحدة لهذه
+                    // الخطوة (وبحد 3 لكل مهمة) — وإلا توقف بتقرير صادق.
+                    if (replansForCurrentStep >= 1 || replanCount >= MAX_REPLANS_PER_TASK) {
+                        // تناقض بنيوي: خطوة مُعاد تخطيطها فشلت أيضاً —
+                        // تقرير التطبيق لا يطابق الواقع؛ علّمه قديماً
+                        // ليُعاد بناؤه عند الدخول التالي (§1.3).
+                        if (step.stepNumber in replannedStepNumbers) {
+                            currentAppReportPackage?.let { pkg ->
+                                appReportStore?.markStale(pkg)
+                                failedList.add(
+                                    "رُصد تناقض بنيوي في «$pkg» (الشاشة الحية لا تطابق التقرير) — علّمت تقريره قديماً وسيُعاد بناؤه عند الدخول التالي."
+                                )
+                            }
+                        }
                         break
                     }
+                    val liveSnapshot = ScreenStateBridge.getService()?.captureCurrentScreen()
+                    val liveSummary = liveSnapshot?.toCompactPromptText()
+                        ?: "تعذّر قراءة الشاشة الحالية."
+                    val replanMeta = runCatching {
+                        geminiRepository.replanNextStepWithMeta(
+                            goal = plan.originalCommand,
+                            completedStepsAr = succeededList,
+                            failedStepAr = "الخطوة ${step.stepNumber} (${step.titleAr})",
+                            failureReasonAr = outcome.verification.explanationAr,
+                            liveScreenSummary = liveSummary,
+                            appReportText = currentAppReportText.orEmpty(),
+                            onStatusUpdate = { statusMsg ->
+                                _state.update { it.copy(statusNoticeAr = statusMsg, liveDoingNowAr = statusMsg) }
+                            }
+                        )
+                    }.getOrNull()
+                    if (replanMeta == null) {
+                        failedList.add(
+                            "الخطوة ${step.stepNumber} (${step.titleAr}): تعذّرت إعادة التخطيط (${outcome.verification.explanationAr}) — توقفت بتقرير صادق."
+                        )
+                        break
+                    }
+                    recordModelRouteUsage(replanMeta, "إعادة تخطيط بعد فشل خطوة")
+                    replanCount++
+                    replansForCurrentStep++
+                    val nextStep = replanMeta.value
+                    if (nextStep == null) {
+                        failedList.add(
+                            "الخطوة ${step.stepNumber} (${step.titleAr}): لم يقترح Gemini خطوة تالية من الشاشة الحية — توقفت بتقرير صادق."
+                        )
+                        break
+                    }
+                    // لا إعادة لنقرة فاشلة نفسها أبداً: نفس الإجراء ونفس
+                    // الهدف = تكرار أعمى — توقف بدل النقر مرتين (160).
+                    if (com.example.executor.isSameFailedTap(nextStep, step)) {
+                        failedList.add(
+                            "الخطوة ${step.stepNumber} (${step.titleAr}): أعاد Gemini الخطوة الفاشلة نفسها — توقفت بدل تكرار نقرة فاشلة."
+                        )
+                        break
+                    }
+                    val newStepNumber = (steps.maxOfOrNull { it.stepNumber } ?: 0) + 1
+                    val appended = nextStep.copy(
+                        stepNumber = newStepNumber,
+                        status = StepStatus.PENDING,
+                        verificationStatus = StepVerificationStatus.AWAITING_VERIFICATION,
+                        verificationResultAr = null
+                    )
+                    replannedStepNumbers += newStepNumber
+                    steps.add(index + 1, appended)
+                    plan = plan.copy(steps = steps.toList())
+                    _state.update { it.copy(uiState = CommandsUiState.PlanActive(plan)) }
+                    index++
                 }
 
                 val report = buildTruthReport(succeededList, unverifiedList, failedList, rolledBackList)
@@ -4039,6 +4421,10 @@ class CommandsViewModel(
             } finally {
                 overlayWatcherJob.cancel()
                 executionController.reset()
+                // v1.0.29 (146): خزّن عدد الخطوات لنتيجة الطلب الوارد.
+                lastPlanStepsExecuted = stepsExecuted
+                // v1.0.29 (arrow): إخفاء السهم بانتهاء التنفيذ.
+                floatingControlManager.hideExecutionArrow()
                 if (!floatingControlManager.isMiniChatOpen()) {
                     floatingControlManager.dismiss()
                 }
@@ -4623,6 +5009,11 @@ class CommandsViewModel(
                     )
                 }
                 approvalDeferred = null
+                // v1.0.29 (136): the scope was reset only on the normal
+                // path after await — on timeout/cancellation the finally
+                // ran WITHOUT resetting it, so a stale SESSION/ALWAYS
+                // scope leaked into the NEXT approval. Reset here too.
+                lastApprovalScope = ApprovalScope.ONCE
                 _state.update {
                     it.copy(
                         pendingApprovalStep = null,
@@ -4936,12 +5327,15 @@ class CommandsViewModel(
         val finalSuggestion = if (memoryAndHabitPreferences.isAnonymizedHabitGeminiConsent()) {
             val anonymized = habitLearningEngine.getAnonymizedSummaryIfConsented(nowMillis)
             if (anonymized != null) {
-                val refinedReason = runCatching {
+                // v1.0.29 (133): count the habit-refinement call.
+                val habitMeta = runCatching {
                     geminiRepository.suggestNextHabitStepFromAnonymizedSummary(
                         anonymizedSummary = anonymized.first,
                         timeBucketAr = anonymized.second
-                    ).value
-                }.getOrNull()?.takeIf { it.isNotBlank() }
+                    )
+                }.getOrNull()
+                habitMeta?.let { recordModelRouteUsage(it, "اقتراح عادة (Gemini)") }
+                val refinedReason = habitMeta?.value?.takeIf { it.isNotBlank() }
                 if (refinedReason != null) {
                     localSuggestion.copy(
                         reasonAr = "$refinedReason\n(${localSuggestion.suggestedCommand})",
@@ -5345,6 +5739,8 @@ class CommandsViewModel(
     companion object {
         internal const val MAX_ACTIVE_CONVERSATION_TURNS = 30
         internal const val KEEP_AFTER_TRUNCATION_TURNS = 20
+        /** v1.0.29 (160): أقصى إعادة تخطيط حي لكل مهمة (واحدة لكل خطوة). */
+        internal const val MAX_REPLANS_PER_TASK = 3
 
         internal fun resolveTimeoutSeconds(tier: NetworkTier): Int = when (tier) {
             NetworkTier.WEAK_E_2G -> (com.example.data.ai.WEAK_NETWORK_COMMAND_TIMEOUT_MS / 1000L).toInt()
@@ -5413,7 +5809,11 @@ class CommandsViewModel(
         private val habitLearningEngine: HabitLearningEngine? = null,
         private val networkConnectivityMonitor: NetworkConnectivityMonitor? = null,
         private val queuedCommandDao: QueuedCommandDao? = null,
-        private val appUpdateManager: com.example.update.AppUpdateManager? = null
+        private val appUpdateManager: com.example.update.AppUpdateManager? = null,
+        // v1.0.29 (133): the shared session counter (AppContainer owns it).
+        private val modelUsageCounter: ModelUsageCounter = ModelUsageCounter(),
+        // v1.0.29 (159): the app-report store (AppContainer owns it).
+        private val appReportStore: com.example.reports.AppReportStore? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -5456,7 +5856,9 @@ class CommandsViewModel(
                 habitLearningEngine = resolvedHabitEngine,
                 networkConnectivityMonitor = resolvedNetworkMonitor,
                 queuedCommandDao = resolvedQueuedDao,
-                appUpdateManager = resolvedAppUpdateManager
+                appUpdateManager = resolvedAppUpdateManager,
+                modelUsageCounter = modelUsageCounter,
+                appReportStore = appReportStore
             ) as T
         }
     }
