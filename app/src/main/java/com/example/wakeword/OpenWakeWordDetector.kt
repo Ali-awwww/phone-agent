@@ -21,6 +21,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import java.io.File
+import java.nio.FloatBuffer
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.ln
@@ -171,7 +172,7 @@ class OpenWakeWordDetector(
         val env = OrtEnvironment.getEnvironment()
         val tensor = OnnxTensor.createTensor(
             env,
-            flat,
+            FloatBuffer.wrap(flat),
             longArrayOf(1, MEL_BINS.toLong(), EMBEDDING_FRAMES.toLong())
         )
         return try {
@@ -203,7 +204,7 @@ class OpenWakeWordDetector(
         val env = OrtEnvironment.getEnvironment()
         val tensor = OnnxTensor.createTensor(
             env,
-            flat,
+            FloatBuffer.wrap(flat),
             longArrayOf(1, embeddings.size.toLong(), dim.toLong())
         )
         return try {
