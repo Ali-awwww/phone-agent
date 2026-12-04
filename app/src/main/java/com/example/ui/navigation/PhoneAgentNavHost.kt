@@ -175,7 +175,9 @@ fun PhoneAgentApp(
             habitLearningEngine = appContainer.habitLearningEngine,
             networkConnectivityMonitor = appContainer.networkConnectivityMonitor,
             queuedCommandDao = appContainer.queuedCommandDao,
-            appUpdateManager = appContainer.appUpdateManager
+            appUpdateManager = appContainer.appUpdateManager,
+            modelUsageCounter = appContainer.modelUsageCounter,
+            appReportStore = appContainer.appReportStore
         )
     )
     val appsViewModel: AppsViewModel = viewModel(
@@ -202,7 +204,8 @@ fun PhoneAgentApp(
             privacyPreferences = appContainer.privacyPreferences,
             userMemoryRepository = appContainer.userMemoryRepository,
             memoryAndHabitPreferences = appContainer.memoryAndHabitPreferences,
-            appUpdateManager = appContainer.appUpdateManager
+            appUpdateManager = appContainer.appUpdateManager,
+            sensitiveActionGate = appContainer.sensitiveActionGate
         )
     )
 
@@ -309,7 +312,8 @@ fun PhoneAgentApp(
                             composable(AgentDestination.Commands.route) {
                                 CommandsScreen(
                                     viewModel = commandsViewModel,
-                                    onOpenPermissionsTab = { navigateTo(AgentDestination.Permissions.route) }
+                                    onOpenPermissionsTab = { navigateTo(AgentDestination.Permissions.route) },
+                                    appContainer = appContainer
                                 )
                             }
                             composable(AgentDestination.Apps.route) {
