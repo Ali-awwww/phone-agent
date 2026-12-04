@@ -119,6 +119,7 @@ import com.example.ui.components.FileCleanupBatchApprovalDialog
 import com.example.ui.components.FilePermissionExplanationDialog
 import com.example.ui.components.FileTrashDialog
 import com.example.ui.components.GameAccessibilityGateDialog
+import com.example.ui.components.HadithOfDayDialog
 import com.example.ui.components.MemoryAndHabitsDialog
 import com.example.ui.components.MorningRoutineApprovalDialog
 import com.example.ui.components.PlayFeatureInfoDialog
@@ -126,6 +127,7 @@ import com.example.ui.components.PlayWithAgentPromoCard
 import com.example.ui.components.PredictiveSuggestionCard
 import com.example.ui.components.SensitiveStepApprovalDialog
 import com.example.organizer.InstalledAppInfo
+import com.example.ui.theme.AppleCard
 import com.example.ui.theme.CyberBgDeep
 import com.example.ui.theme.CyberBorderGlow
 import com.example.ui.theme.CyberElectricBlue
@@ -158,8 +160,33 @@ import java.util.Locale
 fun CommandsScreen(
     viewModel: CommandsViewModel,
     onOpenPermissionsTab: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // v1.0.29 (146): طلب وكيل وارد يستهلكه تبويب المحادثة مرة واحدة.
+    appContainer: com.example.di.AppContainer? = null
 ) {
+    // v1.0.29 (146): طلب وارد (رابط عميق / مشاركة نص) — يُستهلك مرة
+    // واحدة عند أول تركيب، ثم تُمسح الخانة فلا يُعاد تنفيذه.
+    LaunchedEffect(Unit) {
+        val request = appContainer?.pendingInboundRequest
+        if (request != null && request !is com.example.intents.InboundAgentRequest.None) {
+            appContainer.pendingInboundRequest = null
+            val target = appContainer.pendingInboundResultTarget
+            appContainer.pendingInboundResultTarget = null
+            viewModel.handleInboundRequest(request, target)
+        }
+        // v1.0.29 (33): فتح من إشعار كلمة التنبيه — يبدأ التقاط الصوت
+        // مرة واحدة (علي قال «يا وكيل» ثم يتحدث بالأمر).
+        if (appContainer?.pendingWakeRequest == true) {
+            appContainer.pendingWakeRequest = false
+            viewModel.startVoiceCapture()
+        }
+        // v1.0.29 (36): فتح من إشعار حديث اليوم — يعرض حوار حديث
+        // اليوم مرة واحدة.
+        if (appContainer?.pendingShowHadith == true) {
+            appContainer.pendingShowHadith = false
+            viewModel.showTodayHadith()
+        }
+    }
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
@@ -173,7 +200,11 @@ fun CommandsScreen(
     val nightRunLog by viewModel.nightRunLog.collectAsStateWithLifecycle()
     // v1.0.22 (N2/N3): مفتاح الوكيل الليلي (متوقف افتراضياً).
     val nightAgentEnabled by viewModel.nightAgentEnabled.collectAsStateWithLifecycle()
+    // v1.0.29 (36): حوار حديث اليوم — من إشعار الصباح.
+    val hadithDialog by viewModel.hadithDialog.collectAsStateWithLifecycle()
     var showClearChatConfirmDialog by remember { mutableStateOf(false) }
+    // v1.0.29 («شرح ذكي»): موضوع الشرح في بطاقة «شرح ذكي».
+    var explainTopic by remember { mutableStateOf("") }
 
     // حاويات قابلة للطي (v1.0.19): مطوية افتراضياً لتتسع منطقة المحادثة وتظهر عدة رسائل دفعة واحدة
     var isStatusSectionExpanded by rememberSaveable { mutableStateOf(false) }
@@ -325,7 +356,8 @@ fun CommandsScreen(
                         fontWeight = FontWeight.Bold,
                         color = CyberTextPrimary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
             }
@@ -405,7 +437,8 @@ fun CommandsScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isAccessibilityConnected) StatusSuccess else StatusPending,
                                 maxLines = 1,
-                                softWrap = false
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                         }
                     }
@@ -520,6 +553,10 @@ fun CommandsScreen(
                         // v1.0.27 (115/item 69, finding 125): one-line
                         // session usage summary, next to the trace.
                         modelUsageSummaryAr = state.modelUsageSummaryAr,
+                        // v1.0.29 (142): per-model / per-tier breakdown
+                        // (from the counter's existing data — no new
+                        // counting), shown in the expanded details.
+                        modelUsageBreakdownAr = state.modelUsageBreakdownAr,
                         appCheckDebugToken = state.appCheckDebugToken,
                         activeProjectId = state.activeProjectId,
                         isExpanded = state.isModelStatusExpanded,
@@ -692,6 +729,96 @@ fun CommandsScreen(
                     onUndo = { viewModel.undoLastTrashedBatch() },
                     onOpenTrash = { viewModel.openTrashDialog() }
                 )
+            }
+
+            // v1.0.29 («شرح ذكي» — Gemini v1.1): بطاقة شرح — اكتب
+            // أي موضوع فيشرحه Gemini ببساطة (خلاصة + خطوات + مثال).
+            // الجواب يأتي كرد محادثة عادي عبر المسار الحواري نفسه.
+            AppleCard(
+                modifier = Modifier.testTag("smart_explain_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = CyberElectricCyan,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                            Text(
+                                text = stringResource(R.string.smart_explain_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = CyberTextPrimary,
+                                softWrap = true
+                            )
+                            Text(
+                                text = stringResource(R.string.smart_explain_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CyberTextSecondary,
+                                softWrap = true
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = explainTopic,
+                            onValueChange = { explainTopic = it },
+                            placeholder = {
+                                Text(
+                                    text = stringResource(R.string.smart_explain_hint),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = CyberTextSecondary,
+                                    softWrap = true
+                                )
+                            },
+                            singleLine = true,
+                            enabled = !isAnyTaskRunning,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .testTag("smart_explain_input"),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = CyberTextPrimary,
+                                unfocusedTextColor = CyberTextPrimary,
+                                focusedBorderColor = CyberElectricCyan,
+                                unfocusedBorderColor = CyberBorderGlow
+                            )
+                        )
+                        Button(
+                            onClick = {
+                                viewModel.explainSmart(explainTopic)
+                                explainTopic = ""
+                            },
+                            enabled = !isAnyTaskRunning && explainTopic.isNotBlank(),
+                            modifier = Modifier.testTag("smart_explain_button"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CyberElectricCyan,
+                                contentColor = Color.White,
+                                disabledContainerColor = CyberSurfaceElevated,
+                                disabledContentColor = CyberTextSecondary
+                            )
+                        ) {
+                            Text(
+                                text = stringResource(R.string.smart_explain_button),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                softWrap = true
+                            )
+                        }
+                    }
+                }
             }
 
             // 5) حاوية كبسولات الأوامر الجاهزة بأسلوب iPhone
@@ -872,6 +999,14 @@ fun CommandsScreen(
             onApproveAlways = { viewModel.resolveApproval(true, ApprovalScope.ALWAYS) },
             onApprove = { viewModel.resolveApproval(true) },
             onReject = { viewModel.resolveApproval(false) }
+        )
+    }
+
+    // v1.0.29 (36): حوار حديث اليوم — من إشعار الصباح.
+    hadithDialog?.let { hadith ->
+        HadithOfDayDialog(
+            hadith = hadith,
+            onDismiss = { viewModel.dismissHadithDialog() }
         )
     }
 
@@ -1396,7 +1531,8 @@ fun NetworkConnectivityIndicator(
                             style = MaterialTheme.typography.labelSmall,
                             color = StatusPending,
                             maxLines = 1,
-                            softWrap = false
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
                 }
@@ -1416,6 +1552,10 @@ fun ModelConnectionCard(
     // summary; trailing defaulted so existing call sites keep
     // compiling. Blank until the first model call.
     modelUsageSummaryAr: String = "",
+    // v1.0.29 (142): per-model / per-tier breakdown lines (from the
+    // counter's existing data — no new counting). Shown in the expanded
+    // details under the summary; blank until the first model call.
+    modelUsageBreakdownAr: String = "",
     appCheckDebugToken: String,
     activeProjectId: String,
     isExpanded: Boolean,
@@ -1689,6 +1829,28 @@ fun ModelConnectionCard(
                         }
                     }
 
+                    // v1.0.29 (142): per-model / per-tier breakdown — one
+                    // line per model then per tier, most-used first. Same
+                    // Surface as the summary; softWrap (no maxLines) so a
+                    // long model name wraps at word boundaries, never
+                    // mid-word (text-wrap-guard).
+                    if (modelUsageBreakdownAr.isNotBlank()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.small,
+                            color = CyberBgDeep,
+                            border = BorderStroke(1.dp, CyberBorderGlow)
+                        ) {
+                            Text(
+                                text = modelUsageBreakdownAr,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CyberSoftCyan,
+                                softWrap = true,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                    }
+
                     if (BuildConfig.DEBUG && appCheckDebugToken.isNotBlank()) {
                         DebugAppCheckTokenBox(
                             appCheckDebugToken = appCheckDebugToken,
@@ -1914,7 +2076,8 @@ private fun AgentModeSelectorBar(
                     text = "الأوضاع الذكية:",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    color = CyberTextSecondary
+                    color = CyberTextSecondary,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 Surface(
                     modifier = Modifier.testTag("active_mode_badge"),
@@ -2271,7 +2434,8 @@ fun InAppUpdateCard(
                     Text(
                         text = "تحديث",
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
