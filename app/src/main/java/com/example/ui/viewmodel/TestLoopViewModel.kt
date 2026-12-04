@@ -8,14 +8,22 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
+import com.example.data.local.LearnedProcedureEntity
+import com.example.data.local.PhoneAgentDatabase
 import com.example.organizer.AppOrganizer
 import com.example.organizer.InstalledAppInfo
+import com.example.service.ScreenStateBridge
+import com.example.teach.LearnedProcedure
+import com.example.teach.LearnedProcedureRunner
+import com.example.teach.LearnedStep
 import com.example.testloop.TestLoopConfig
 import com.example.testloop.TestLoopRunner
 import com.example.testloop.TestReport
 import com.example.testloop.TestTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
@@ -40,6 +48,17 @@ enum class TestLoopPhase {
     DONE
 }
 
+/** مراحل التعلّم بالتقليد (v1.0.29 — teach). */
+enum class TeachPhase {
+    IDLE,
+    RECORDING,
+    /** بانتظار تسمية الإجراء بعد إيقاف التسجيل. */
+    NAMING,
+    RUNNING,
+    /** بانتظار إجابة المستخدم في حوار موافقة أثناء التشغيل. */
+    AWAITING_CONFIRMATION
+}
+
 data class TestLoopUiState(
     val allApps: List<InstalledAppInfo> = emptyList(),
     val searchQuery: String = "",
@@ -52,7 +71,17 @@ data class TestLoopUiState(
     val latestReport: TestReport? = null,
     /** تقرير بانتظار تأكيد أخذ تقرير الأخطاء (يُعرض في الحوار). */
     val pendingConfirmationReport: TestReport? = null,
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    // v1.0.29 (teach): التعلّم بالتقليد.
+    /** الإجراءات المتعلَّمة المحفوظة (أزراري). */
+    val procedures: List<LearnedProcedureEntity> = emptyList(),
+    val teachPhase: TeachPhase = TeachPhase.IDLE,
+    val teachStatusAr: String? = null,
+    val teachRecordedSteps: Int = 0,
+    /** سؤال موافقة بانتظار الإجابة أثناء تشغيل إجراء متعلَّم. */
+    val pendingTeachConfirmationAr: String? = null,
+    /** آخر إجراء صار قديماً أثناء التشغيل (يُعرض مع زر إعادة التعليم). */
+    val staleProcedureId: Long? = null
 ) {
     val filteredApps: List<InstalledAppInfo>
         get() = allApps.filter { app ->
@@ -79,6 +108,14 @@ class TestLoopViewModel(
     private var elapsedTimerJob: Job? = null
     private var confirmationDeferred: CompletableDeferred<Boolean>? = null
 
+    // v1.0.29 (teach): التعلّم بالتقليد — قاعدة الإجراءات + حالة التسجيل.
+    private val learnedProcedureDao =
+        PhoneAgentDatabase.getInstance(appContext).learnedProcedureDao()
+    private var teachTimerJob: Job? = null
+    private var teachRunJob: Job? = null
+    private var teachConfirmationDeferred: CompletableDeferred<Boolean>? = null
+    private var pendingTeachSteps: List<LearnedStep> = emptyList()
+
     init {
         viewModelScope.launch {
             try {
@@ -94,7 +131,329 @@ class TestLoopViewModel(
                 }
             }
         }
+        refreshProcedures()
     }
+
+    // --- v1.0.29 (teach): التعلّم بالتقليد -------------------------------
+
+    fun refreshProcedures() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { learnedProcedureDao.getAll() }
+                .onSuccess { list -> _state.update { it.copy(procedures = list) } }
+        }
+    }
+
+    /**
+     * يبدأ التعليم: المُسجِّل في الخدمة يلتقط نقراتك وتغيّرات
+     * النوافذ. نفّذ التدفق بنفسك الآن (افتح الإعدادات… إلخ)، ثم
+     * عُد هنا وأوقف التسجيل.
+     */
+    fun startTeaching() {
+        if (_state.value.teachPhase == TeachPhase.RECORDING) return
+        val service = ScreenStateBridge.getService()
+        if (service == null) {
+            _state.update {
+                it.copy(teachStatusAr = "فعّل خدمة الوصول (إمكانية الوصول) أولاً — من تبويب الأذونات.")
+            }
+            return
+        }
+        if (!service.startDemonstrationRecording()) {
+            _state.update { it.copy(teachStatusAr = "تسجيل جارٍ بالفعل.") }
+            return
+        }
+        _state.update {
+            it.copy(
+                teachPhase = TeachPhase.RECORDING,
+                teachRecordedSteps = 0,
+                teachStatusAr = "أسجّل الآن — نفّذ الخطوات بنفسك (افتح الإعدادات واطلب تقرير الأخطاء)، ثم عُد هنا وأوقف التسجيل."
+            )
+        }
+        teachTimerJob?.cancel()
+        teachTimerJob = viewModelScope.launch {
+            while (true) {
+                delay(1000L)
+                val count = service.demonstrationRecordedStepCount()
+                val stillRecording = service.isDemonstrationRecording()
+                if (!stillRecording) {
+                    // توقف ذاتي (شاشة حساسة / سقف / مهلة) — انتقل للتسمية.
+                    stopTeaching()
+                    break
+                }
+                _state.update { it.copy(teachRecordedSteps = count) }
+            }
+        }
+    }
+
+    /** يوقف التسجيل وينتقل لتسمية الإجراء (أو يعلن أنه فارغ). */
+    fun stopTeaching() {
+        teachTimerJob?.cancel()
+        teachTimerJob = null
+        val service = ScreenStateBridge.getService()
+        val steps = service?.stopDemonstrationRecording().orEmpty()
+        val earlyReason = service?.demonstrationStoppedEarlyReason()
+        pendingTeachSteps = steps
+        _state.update {
+            it.copy(
+                teachPhase = if (steps.isEmpty()) TeachPhase.IDLE else TeachPhase.NAMING,
+                teachRecordedSteps = steps.size,
+                teachStatusAr = earlyReason
+                    ?: if (steps.isEmpty()) {
+                        "لم تُسجَّل أي خطوة — نفّذ الخطوات أولاً ثم أوقف التسجيل."
+                    } else {
+                        "سُجّلت ${steps.size} خطوة — سمِّ الإجراء ليُحفظ في «أزراري»."
+                    }
+            )
+        }
+    }
+
+    /** يلغي التعليم الجاري بلا حفظ. */
+    fun cancelTeaching() {
+        teachTimerJob?.cancel()
+        teachTimerJob = null
+        ScreenStateBridge.getService()?.stopDemonstrationRecording()
+        pendingTeachSteps = emptyList()
+        _state.update {
+            it.copy(teachPhase = TeachPhase.IDLE, teachRecordedSteps = 0, teachStatusAr = null)
+        }
+    }
+
+    /** يحفظ الخطوات المسجَّلة إجراءً مسمّى في «أزراري». */
+    fun saveProcedure(name: String) {
+        val steps = pendingTeachSteps
+        val cleanName = name.trim()
+        if (steps.isEmpty() || cleanName.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val procedure = LearnedProcedure(
+                    name = cleanName,
+                    steps = steps,
+                    createdAtMs = System.currentTimeMillis(),
+                    androidVersion = Build.VERSION.SDK_INT,
+                    appVersion = BuildConfig.VERSION_NAME
+                )
+                // جولة الإصلاح v1.0.29 (REVIEW §A بند 3): الاسم
+                // فريد — حفظ الاسم نفسه مرتين كان يصنع صفين (زرين
+                // مكررين في «أزراري») لأن upsert(REPLACE) يستبدل
+                // على المفتاح الأساسي المولَّد تلقائياً (id = 0 →
+                // صف جديد كل مرة) لا على الاسم. نبحث بالاسم أولاً
+                // ونعيد استخدام معرّف الصف القائم فيُحدَّث الزر
+                // نفسه بدل إضافة مكرر؛ والفهرس الفريد على `name`
+                // في الكيان يحمي من السباق على مستوى قاعدة البيانات.
+                val existing = learnedProcedureDao.getByName(cleanName)
+                learnedProcedureDao.upsert(
+                    LearnedProcedureEntity(
+                        id = existing?.id ?: 0,
+                        name = procedure.name,
+                        stepsJson = procedure.toJson().toString(),
+                        createdAtMs = procedure.createdAtMs,
+                        status = "ACTIVE"
+                    )
+                )
+                existing != null
+            }.onSuccess { replaced ->
+                pendingTeachSteps = emptyList()
+                refreshProcedures()
+                _state.update {
+                    it.copy(
+                        teachPhase = TeachPhase.IDLE,
+                        teachRecordedSteps = 0,
+                        teachStatusAr = if (replaced) {
+                            "حُدِّث الإجراء «$cleanName» في «أزراري» بالخطوات الجديدة — بقي زراً واحداً."
+                        } else {
+                            "حُفظ الإجراء «$cleanName» في «أزراري» — اضغطه في أي وقت لتشغيله."
+                        }
+                    )
+                }
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(teachStatusAr = "تعذّر حفظ الإجراء: ${err.localizedMessage}")
+                }
+            }
+        }
+    }
+
+    fun deleteProcedure(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { learnedProcedureDao.deleteById(id) }
+            refreshProcedures()
+        }
+    }
+
+    fun dismissStaleNotice() {
+        _state.update { it.copy(staleProcedureId = null) }
+    }
+
+    /**
+     * يشغّل إجراءً متعلَّماً. تغيّر إصدار Android منذ التعليم
+     * يُنبَّه به ولا يمنع التشغيل — والمُشغِّل نفسه يوقف التشغيل
+     * ويعلّم الإجراء قديماً إن غابت عقدة.
+     */
+    fun runProcedure(id: Long) {
+        if (_state.value.teachPhase == TeachPhase.RUNNING) return
+        teachRunJob?.cancel()
+        teachRunJob = viewModelScope.launch {
+            val entity = runCatching { learnedProcedureDao.getById(id) }.getOrNull()
+            if (entity == null) {
+                _state.update { it.copy(teachStatusAr = "الإجراء غير موجود.") }
+                return@launch
+            }
+            val procedure = LearnedProcedure.fromJson(entity.stepsJson)
+            if (procedure == null || procedure.steps.isEmpty()) {
+                _state.update { it.copy(teachStatusAr = "تعذّرت قراءة الإجراء «${entity.name}» — أعد تعليمه.") }
+                return@launch
+            }
+            val service = ScreenStateBridge.getService()
+            if (service == null) {
+                _state.update {
+                    it.copy(teachStatusAr = "فعّل خدمة الوصول (إمكانية الوصول) أولاً — من تبويب الأذونات.")
+                }
+                return@launch
+            }
+            if (procedure.androidVersion != 0 &&
+                procedure.androidVersion != Build.VERSION.SDK_INT
+            ) {
+                _state.update {
+                    it.copy(
+                        teachStatusAr = "ملاحظة: تعلّم هذا الإجراء على Android ${procedure.androidVersion} وأنت الآن على Android ${Build.VERSION.SDK_INT} — قد تكون الواجهة تغيّرت."
+                    )
+                }
+            }
+            _state.update {
+                it.copy(
+                    teachPhase = TeachPhase.RUNNING,
+                    staleProcedureId = null,
+                    teachStatusAr = "أشغّل «${procedure.name}»…"
+                )
+            }
+            try {
+                val result = LearnedProcedureRunner().run(
+                    procedure = procedure,
+                    service = service,
+                    onProgress = { stepAr ->
+                        _state.update { it.copy(teachStatusAr = "«${procedure.name}» — $stepAr") }
+                    },
+                    onNeedsUserConfirmation = { questionAr ->
+                        askTeachConfirmation(questionAr)
+                    }
+                )
+                when {
+                    result.stale -> {
+                        runCatching {
+                            learnedProcedureDao.updateStatus(id, "STALE")
+                        }
+                        refreshProcedures()
+                        _state.update {
+                            it.copy(
+                                teachPhase = TeachPhase.IDLE,
+                                staleProcedureId = id,
+                                teachStatusAr = "صار الإجراء «${procedure.name}» قديماً: ${result.failedStepAr}"
+                            )
+                        }
+                    }
+                    result.success -> {
+                        _state.update {
+                            it.copy(
+                                teachPhase = TeachPhase.IDLE,
+                                teachStatusAr = "اكتمل «${procedure.name}» — ${result.stepsExecuted} خطوة. اختر الشخص في شاشة المشاركة بنفسك."
+                            )
+                        }
+                    }
+                    else -> {
+                        _state.update {
+                            it.copy(teachPhase = TeachPhase.IDLE, teachStatusAr = result.failedStepAr)
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                _state.update {
+                    it.copy(teachPhase = TeachPhase.IDLE, teachStatusAr = "أُلغي تشغيل «${procedure.name}».")
+                }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Learned procedure run failed", e)
+                _state.update {
+                    it.copy(teachPhase = TeachPhase.IDLE, teachStatusAr = "تعذّر تشغيل «${procedure.name}»: ${e.localizedMessage}")
+                }
+            }
+        }
+    }
+
+    /** يلغي تشغيل إجراء متعلَّم جارٍ. */
+    fun cancelProcedureRun() {
+        teachRunJob?.cancel()
+        teachRunJob = null
+        teachConfirmationDeferred = null
+        _state.update {
+            it.copy(teachPhase = TeachPhase.IDLE, pendingTeachConfirmationAr = null)
+        }
+    }
+
+    /**
+     * حوار موافقة أثناء تشغيل إجراء متعلَّم — نفس نمط
+     * askBugReportConfirmation (مهلة 120 ثانية ثم رفض).
+     */
+    private suspend fun askTeachConfirmation(questionAr: String): Boolean {
+        val deferred = CompletableDeferred<Boolean>()
+        teachConfirmationDeferred = deferred
+        _state.update {
+            it.copy(
+                teachPhase = TeachPhase.AWAITING_CONFIRMATION,
+                pendingTeachConfirmationAr = questionAr
+            )
+        }
+        val answer = withTimeoutOrNull(
+            com.example.teach.LearnedProcedureLimits.CONFIRM_TIMEOUT_MS
+        ) { deferred.await() } ?: false
+        teachConfirmationDeferred = null
+        _state.update {
+            it.copy(
+                teachPhase = TeachPhase.RUNNING,
+                pendingTeachConfirmationAr = null
+            )
+        }
+        return answer
+    }
+
+    fun answerTeachConfirmation(approved: Boolean) {
+        teachConfirmationDeferred?.complete(approved)
+    }
+
+    /**
+     * المسار الثابت لأخذ تقرير الأخطاء (BugReportDriver) — بديل
+     * الإجراء القديم حين يتعذّر تشغيله. لا يختار الشخص في شاشة
+     * المشاركة أبداً — ذلك يدوي دائماً.
+     */
+    fun useFixedBugReportPath() {
+        viewModelScope.launch {
+            val service = ScreenStateBridge.getService()
+            if (service == null) {
+                _state.update {
+                    it.copy(teachStatusAr = "فعّل خدمة الوصول (إمكانية الوصول) أولاً — من تبويب الأذونات.")
+                }
+                return@launch
+            }
+            _state.update { it.copy(teachStatusAr = "أستخدم المسار الثابت لأخذ تقرير الأخطاء…") }
+            val attempt = runCatching {
+                com.example.testloop.BugReportDriver(appContext).takeBugReport(
+                    service = service,
+                    onProgress = { stepAr ->
+                        _state.update { it.copy(teachStatusAr = stepAr) }
+                    }
+                )
+            }.getOrNull()
+            _state.update {
+                it.copy(
+                    teachStatusAr = when {
+                        attempt == null -> "تعذّر تشغيل المسار الثابت."
+                        attempt.shareOpened -> "فُتحت شاشة مشاركة تقرير الأخطاء — اختر الشخص بنفسك."
+                        else -> "تعذّر المسار الثابت: ${attempt.failedStepAr}"
+                    }
+                )
+            }
+        }
+    }
+
+    // --- نهاية التعلّم بالتقليد -------------------------------------------
 
     fun updateSearchQuery(query: String) {
         _state.update { it.copy(searchQuery = query) }
@@ -265,7 +624,7 @@ class TestLoopViewModel(
             putExtra(Intent.EXTRA_TEXT, report.toShareTextAr())
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val chooser = Intent.createChooser(intent, "شارك تقرير الاختبار مع معاذ").apply {
+        val chooser = Intent.createChooser(intent, "شارك تقرير الاختبار").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { appContext.startActivity(chooser) }
