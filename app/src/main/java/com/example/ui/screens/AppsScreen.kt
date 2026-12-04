@@ -121,7 +121,7 @@ fun AppsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
                         text = stringResource(R.string.apps_title),
                         style = MaterialTheme.typography.headlineSmall,
@@ -664,7 +664,7 @@ private fun AppItemCard(
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.apps_open), maxLines = 1)
+                    Text(stringResource(R.string.apps_open), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 FilledTonalButton(
@@ -699,7 +699,7 @@ private fun AppItemCard(
                 ) {
                     Icon(Icons.Rounded.DriveFileMove, contentDescription = null, modifier = Modifier.size(18.dp), tint = CyberTextPrimary)
                     Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.apps_move_folder), maxLines = 1, color = CyberTextPrimary)
+                    Text(stringResource(R.string.apps_move_folder), maxLines = 1, overflow = TextOverflow.Ellipsis, color = CyberTextPrimary)
                 }
 
                 OutlinedButton(
