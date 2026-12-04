@@ -24,7 +24,10 @@ private const val TAG = "VoiceAssistantManager"
 
 class VoiceAssistantManager(
     private val context: Context,
-    private val recognitionTimeoutMs: Long = SPEECH_RECOGNITION_TIMEOUT_MS
+    private val recognitionTimeoutMs: Long = SPEECH_RECOGNITION_TIMEOUT_MS,
+    // v1.0.29 (144): محرك التفريغ المحلي — null حتى يُسجَّل تنفيذ Vosk
+    // (البند 33). بلا محرك يبقى السلوك الحالي بلا أي تغيير.
+    private val spokenIdeaTranscriber: SpokenIdeaTranscriber? = null
 ) : TextToSpeech.OnInitListener {
 
     companion object {
@@ -227,6 +230,21 @@ class VoiceAssistantManager(
         } else {
             isSpeechRecognizerActive = false
             speechRecognizer?.stopListening()
+        }
+    }
+
+    /**
+     * v1.0.29 (144): تفريغ محلي للتسجيل — يعمل فقط إن كان محرك Vosk
+     * مسجلاً ونموذجه حاضراً؛ وإلا null (المتصل يبقي مساره الحالي).
+     * لا استثناء يخرج من هنا أبداً — الفشل المحلي لا يُسقط الأمر.
+     */
+    fun transcribeAudioLocally(audioBytes: ByteArray, mimeType: String): String? {
+        val engine = spokenIdeaTranscriber ?: return null
+        if (audioBytes.isEmpty()) return null
+        return try {
+            engine.transcribe(audioBytes, mimeType)?.text?.trim()?.takeIf { it.isNotBlank() }
+        } catch (e: Exception) {
+            null
         }
     }
 
