@@ -52,8 +52,16 @@ class AgentPolicy {
     // them. `اشترك`/`اشتراك` live here, split out of the old combined
     // buy-verb pattern below: the combined form could not be exempted
     // without also exempting «شراء»/«اشترِ» in the same breath.
+    // v1.0.28 (123): the noun takes the «ال» prefix and the
+    // possessive/plural suffixes («الاشتراك», «اشتراكي», «اشتراكاتي»),
+    // the verb takes its conjugation suffixes («اشتركت», «اشتركنا»,
+    // «اشتركوا»), and the trailing boundary is the lookahead
+    // `(?![\p{L}\p{M}])` — `\b` does not work after an Arabic word
+    // in Java/Kotlin regex (ASCII-only `\w`), and `(?:\s|$)` misses
+    // a word followed by punctuation. The prefix class also gains «س»
+    // (future: «سأشترك في القناة» is still a free subscribe).
     private val subscribeArPattern =
-        Regex("(?:^|\\s)(?:[بلوف])?(?:اشترك|اشتراك)(?:\\s|$)")
+        Regex("(?:^|\\s)(?:[بلوفس])?(?:اشترك(?:تم|تن|ت|نا|ن|وا)?|(?:ال)?اشتراك(?:اتي|ات|ي)?)(?![\\p{L}\\p{M}])")
     private val subscribeEnPattern =
         Regex("\\bsubscribe\\b", RegexOption.IGNORE_CASE)
 
@@ -123,14 +131,36 @@ class AgentPolicy {
                 // the channel exemption can skip them alone. («اشتر»
                 // cannot partially match «اشترك»: the trailing
                 // `(?:\s|$)` fails on the «ك», verified by probe.)
-                Regex("(?:^|\\s)(?:[بلوف])?(?:(?:ال)?شراء|اشتري|اشتر|شراء\\s*من|اطلب\\s*شراء)(?:\\s|$)"),
+                Regex("(?:^|\\s)(?:[بلوفس])?(?:(?:ال)?شراء|اشتري|اشتر|شراء\\s*من|اطلب\\s*شراء)(?:\\s|$)"),
                 Regex("(?:اتمام|تاكيد)\\s*(?:ال)?(?:شراء|طلب)"),
                 Regex("عملي[ةه]\\s*شراء"),
                 // v1.0.26 (95): «اطلب» alone is ambiguous («اطلب
                 // المساعدة» is allowed) — only the food/store order is
                 // forbidden: «اطلب» + a food/drink noun, or «اطلب من» +
                 // a shop. «اطلب تقريراً» / «اطلب المساعدة» still pass.
-                Regex("(?:^|\\s)اطلب\\s+(?:بيتزا|طعام|اكل|وجب[ةه]|سندويش|برجر|شاورما|قهو[ةه]|عصير|مشروب|حلويات|خبز|دواء|ادوي[ةه]|فطور|غداء|عشاء|من\\s+(?:ال)?(?:مطعم|متجر|صيدلي[ةه]|مخبز|مقهى|سوبرماركت|بقال[ةه]))"),
+                // v1.0.28 (127): the pattern gains the [بلوفس] prefix
+                // class (same class as the fixed «اشترِ» case) — «…
+                // واطلب بيتزا» after a «و» now matches, so a food order
+                // riding behind the channel exemption refuses. «س» is
+                // the future («سأطلب بيتزا»); it is added to the buy
+                // pattern 1a above as well («سأشتري نتفليكس»).
+                Regex("(?:^|\\s)(?:[بلوفس])?اطلب\\s+(?:بيتزا|طعام|اكل|وجب[ةه]|سندويش|برجر|شاورما|قهو[ةه]|عصير|مشروب|حلويات|خبز|دواء|ادوي[ةه]|فطور|غداء|عشاء|من\\s+(?:ال)?(?:مطعم|متجر|صيدلي[ةه]|مخبز|مقهى|سوبرماركت|بقال[ةه]))"),
+                // v1.0.28 (122): booking verbs — a PAID booking is a
+                // purchase («احجز فندق/طيران/طاولة/تذكرة/غرفة»), while a
+                // free appointment («احجز موعداً», «احجز موعد عند
+                // الطبيب») is not: the pattern requires a paid object,
+                // so «موعد» never matches. «لي» between verb and
+                // object («احجز لي غرفة») is allowed.
+                Regex("(?:^|\\s)(?:[بلوفس])?(?:احجز|حجز)\\s+(?:لي\\s+)?(?:(?:ال)?(?:فندق|طيران|طاول[ةه]|تذكر[ةه]|غرف[ةه]|شق[ةه]|سيار[ةه]|رحل[ةه]|مطعم|مقعد|جناح|كابين[ةه]))"),
+                Regex("\\bbook\\s+(?:a\\s+|an\\s+|the\\s+)?(?:hotel|flight|table|ticket|room|car|trip|restaurant|seat|suite|cabin)\\b", RegexOption.IGNORE_CASE),
+                // v1.0.28 (122): top-up — «اشحن» is ambiguous (charge
+                // the battery vs buy credit), so the purchase reading
+                // requires a credit/money context word («رصيد»,
+                // «باقة») or a my-phone possessive («هاتفي», «جوالي»,
+                // «رقمي» — topping up MY line). «اشحن هاتفك» (charge
+                // YOUR phone's battery) has neither and passes.
+                Regex("(?:^|\\s)(?:[بلوفس])?(?:اشحن|شحن)\\s+(?:(?:ال)?رصيد|باق[ةه]|باقتي|هاتفي|جوالي|رقمي)"),
+                Regex("\\btop\\s*up\\b", RegexOption.IGNORE_CASE),
                 Regex("\\bpurchase\\b", RegexOption.IGNORE_CASE),
                 Regex("\\bbuy\\b", RegexOption.IGNORE_CASE),
                 Regex("\\bplace\\s*order\\b", RegexOption.IGNORE_CASE),
@@ -226,15 +256,20 @@ class AgentPolicy {
     }
 
     /**
-     * v1.0.26 (95/F1): «اشترك» together with a channel word («قناة» /
-     * «قناه», matched via the shared prefix «قنا») — or «subscribe» +
-     * «channel» — is a free channel subscription, not a purchase. Same
+     * v1.0.26 (95/F1): «اشترك»/«اشتراك» together with a channel word
+     * («قناة» / «قناه», matched via the shared prefix «قنا») — or
+     * «subscribe» + «channel» — is a free channel subscription, not a
+     * purchase. v1.0.28 (123): the noun form is exempted too, so «ألغِ
+     * الاشتراك من القناة» (cancel a channel subscription) still passes
+     * while «جدد الاشتراك» / «ألغِ اشتراكاتي» (no channel word) refuse.
+     * Same
      * rule as the service guard's isChannelSubscribeLabel; keep the two
      * in sync. (A paid channel membership is «انضم» / Join in the
      * YouTube UI, not «اشترك» — it is not exempted here.)
      */
     internal fun isFreeChannelSubscribe(normalizedText: String): Boolean =
-        (normalizedText.contains("اشترك") && normalizedText.contains("قنا")) ||
+        ((normalizedText.contains("اشترك") || normalizedText.contains("اشتراك")) &&
+            normalizedText.contains("قنا")) ||
             (normalizedText.contains("subscribe", ignoreCase = true) &&
                 normalizedText.contains("channel", ignoreCase = true))
 
