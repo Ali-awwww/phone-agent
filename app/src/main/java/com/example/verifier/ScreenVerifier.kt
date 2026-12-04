@@ -372,6 +372,19 @@ class ScreenVerifier(
             }
         }
 
+        // تحقق مباشر من تسليم الرسالة بعد SEND_MESSAGE (البند 141، v1.0.29)
+        // — دالة خالصة أدناه (verifySendMessageReadBack): الوكيل لا يرسل
+        // الرسالة بنفسه أبداً — يفتح واجهة الرسالة فقط والنص مُعبّأ فيها؛
+        // فالتحقق هو قراءة الشاشة: هل يظهر نص الرسالة في الواجهة فعلاً؟
+        // حيث لا يكشف التطبيق الهدف حالة التسليم (واتساب/رسائل) فهذا هو
+        // أقصى ما يمكن قراءته — والإرسال نفسه يبقى بيد المستخدم.
+        if (step.actionType == StepActionType.SEND_MESSAGE && effectivePostSnapshot != null) {
+            verifySendMessageReadBack(
+                body = step.targetQueryOrText.ifBlank { step.descriptionAr },
+                visibleTexts = effectivePostSnapshot.visibleTexts
+            )?.let { return it }
+        }
+
         // تحقق مباشر من وضع الرنين (v1.0.17): يُقرأ من AudioManager ويُقارن
         // بالمطلوب — الشاشة لا تُظهر وضع الرنين، فالحكم من نصها كان سيُفشل
         // خطوة ناجحة. إن لم يُفهم الوضع المطلوب من نص الخطوة يُترك الحكم
@@ -503,4 +516,33 @@ class ScreenVerifier(
             .map { it.value.replace(Regex("[\\s\\-]"), "") }
             .toList()
     }
+}
+
+/**
+ * قراءة تسليم الرسالة بعد SEND_MESSAGE — البند 141، v1.0.29.
+ *
+ * دالة خالصة (تُختبر على JVM): الوكيل لا يرسل بنفسه — يفتح واجهة
+ * الرسالة فقط؛ فالتحقق هو ظهور نص الرسالة في الواجهة. يظهر → موثّق
+ * («ظهر نص الرسالة — راجع وأرسل»)، لا يظهر → UNABLE_TO_VERIFY صادق
+ * (لا ادّعاء إرسال). نص فارغ → null (لا حكم — يترك الحكم للتحقق
+ * المعتاد أدناه).
+ */
+internal fun verifySendMessageReadBack(
+    body: String,
+    visibleTexts: List<String>
+): ScreenVerificationResult? {
+    val probe = body.trim().take(40)
+    if (probe.isBlank()) return null
+    if (visibleTexts.none { it.contains(probe, ignoreCase = true) }) {
+        return ScreenVerificationResult(
+            verified = false,
+            status = StepVerificationStatus.UNABLE_TO_VERIFY,
+            explanationAr = "فُتحت واجهة الرسالة لكن لم أستطع التأكد من ظهور نص الرسالة فيها — راجع النص قبل الإرسال."
+        )
+    }
+    return ScreenVerificationResult(
+        verified = true,
+        status = StepVerificationStatus.VERIFIED_ON_SCREEN,
+        explanationAr = "ظهر نص الرسالة في واجهة الرسالة — راجعها وأرسلها بنفسك."
+    )
 }
