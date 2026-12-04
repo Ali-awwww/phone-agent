@@ -53,7 +53,10 @@ class AppOrganizer(
     private val appOrganizationDao: AppOrganizationDao,
     private val actionLogRepository: ActionLogRepository,
     private val geminiRepository: GeminiRepository,
-    private val privacyPreferences: com.example.security.PrivacyPreferences? = null
+    private val privacyPreferences: com.example.security.PrivacyPreferences? = null,
+    // v1.0.29 (133): shared usage counter callback — same instance as
+    // AppContainer's (see CommandExecutor). Optional + trailing.
+    private val onModelRouteUsed: ((com.example.data.ai.ModelResponseMetadata<*>) -> Unit)? = null
 ) {
     companion object {
         private val iconCache = LruCache<String, ImageBitmap>(256)
@@ -403,7 +406,11 @@ class AppOrganizer(
                 )
             } else {
                 try {
-                    geminiRepository.summarizeAppScreens(
+                    // v1.0.29 (133): WithMeta variant so this logical model
+                    // call is counted (via onModelRouteUsed) like every
+                    // ViewModel call. Privacy-on path stays local (no model
+                    // call, nothing to count).
+                    val meta = geminiRepository.summarizeAppScreensWithMeta(
                         appName = app.label,
                         packageName = app.packageName,
                         capturedScreenTexts = capturedScreens,
@@ -411,6 +418,8 @@ class AppOrganizer(
                             onProgress?.invoke("جارٍ كتابة الملخص… ($status)")
                         }
                     )
+                    onModelRouteUsed?.invoke(meta)
+                    meta.value
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (_: Exception) {
