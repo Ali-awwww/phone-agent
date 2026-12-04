@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.example.hadith.HadithPreferences
+import com.example.hadith.HadithScheduler
 import com.example.night.NightPreferences
 import com.example.night.NightRescheduleRunner
 import com.example.night.NightScheduler
@@ -42,6 +44,14 @@ class BootCompletedReceiver : BroadcastReceiver() {
                     // إن كانا مجدولين أصلاً).
                     if (NightPreferences(appContext).isNightAgentEnabled()) {
                         NightScheduler.ensureScheduled(appContext)
+                    }
+                    // v1.0.29 (36): منبه حديث اليوم لا ينجو من إعادة
+                    // التشغيل أيضاً — أعد تأكيده إن كان مفعّلاً (عديم
+                    // الأثر إن كان مجدولاً أصلاً). بلا تشغيل تلقائي
+                    // أو باستثناء من البطارية قد لا يصل بث الإقلاع
+                    // أصلاً — وهذا من أوضاع الفشل السبعة المُوثَّقة.
+                    if (HadithPreferences(appContext).isEnabled()) {
+                        HadithScheduler.ensureScheduled(appContext)
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "Boot completed handling failed", e)
