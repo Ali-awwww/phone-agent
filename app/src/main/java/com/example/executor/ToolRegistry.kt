@@ -338,6 +338,10 @@ object ToolRegistry {
             is ChatRouteIntent.ListTasksAndReminders,
             is ChatRouteIntent.CancelTaskOrReminder,
             is ChatRouteIntent.CreateTaskOrReminder,
+            // v1.0.27 (116): a batch reminder is a set of reminders /
+            // alarms — it resolves to the same reminder tool as a
+            // single CreateTaskOrReminder (the VM fans it out).
+            is ChatRouteIntent.CreateMultipleTasksOrReminders,
             is ChatRouteIntent.PromptReminderDetails -> "set_alarm"
             is ChatRouteIntent.ExecuteCommandPlan -> {
                 val norm = ChatIntentRouter.normalizeDigitsAndArabic(raw).lowercase()
