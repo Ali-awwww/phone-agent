@@ -107,9 +107,11 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         // as substrings like everything else here (the normaliser
         // lowercases first, so «Buy» matches «buy»): «pay» also matches
         // «PayPal» (a payment button — correct to block) and «buy»
-        // matches «buyer» / «subscribe» matches «subscription» and
-        // «unsubscribe» — accepted over-block, safe direction, rare
-        // targets; see the boundary probes in BUILD-1.0.26.md §91.
+        // matches «buyer» / «subscribe» matches «unsubscribe» —
+        // accepted over-block, safe direction, rare targets.
+        // «subscription» does NOT contain «subscribe» (subscri-p-tion
+        // vs subscri-b-e) and is correctly NOT blocked; see the
+        // boundary probes in BUILD-1.0.26.md §7.3 (v1.0.27, NB-1).
         val PURCHASE_KEYWORDS = listOf(
             "شراء", "اشترِ", "اشتر", "ادفع", "اشترك",
             "buy", "pay", "purchase", "subscribe"
@@ -130,9 +132,16 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
          * matched via the shared prefix «قنا») is exempt from the
          * purchase block. Bare «اشترك» without a channel word stays
          * blocked, as does any label with «شراء» / «ادفع».
+         * v1.0.27 (118d/NB-8): English too, symmetric with the policy
+         * gate's isFreeChannelSubscribe — «subscribe» + «channel» is
+         * the same free subscription, so «Subscribe to the channel»
+         * is no longer blocked at the guard while the gate exempts
+         * it. («unsubscribe» contains «subscribe», so leaving a
+         * channel is exempt too — correct, it is not a purchase.)
          */
         internal fun isChannelSubscribeLabel(normalizedLabel: String): Boolean =
-            normalizedLabel.contains("اشترك") && normalizedLabel.contains("قنا")
+            (normalizedLabel.contains("اشترك") && normalizedLabel.contains("قنا")) ||
+                (normalizedLabel.contains("subscribe") && normalizedLabel.contains("channel"))
 
         /**
          * v1.0.26 (F1): should an action on this (already-normalised)
@@ -589,13 +598,31 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
             val rect = Rect()
 
             for (match in matches) {
-                // v1.0.26 (F1): same per-target purchase check as
-                // findAndClickByText — a purchase-labelled match is skipped
-                // in favour of the next match instead of being tapped.
-                val matchLabel = normalizeArabicForMatch(
-                    "${match.text?.toString().orEmpty()} " +
-                        match.contentDescription?.toString().orEmpty()
-                )
+                // v1.0.27 (110/NB-2): reuse the ancestor-inclusive check
+                // from findAndClickByText — walk to the clickable
+                // ancestor and check the combined label, so a purchase
+                // word living only on the ancestor is not missed (the
+                // old code checked only the matched node's own text).
+                // Parents acquired here are recycled with the rest in
+                // `finally`, exactly like findAndClickByText; a match
+                // with no clickable ancestor falls back to its own
+                // label instead of being skipped.
+                var target: AccessibilityNodeInfo? = match
+                while (target != null && !target.isClickable) {
+                    val parent = target.parent
+                    if (parent != null && parent !== root) {
+                        acquiredNodes.add(parent)
+                    }
+                    target = parent
+                }
+                val matchLabel = if (target != null) {
+                    targetLabelNormalized(match, target)
+                } else {
+                    normalizeArabicForMatch(
+                        "${match.text?.toString().orEmpty()} " +
+                            match.contentDescription?.toString().orEmpty()
+                    )
+                }
                 if (isPurchaseBlockedTarget(matchLabel)) {
                     continue
                 }
@@ -715,10 +742,12 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
 
     /**
      * v1.0.26 (F1): true when the element under the tap point (x/y in
-     * pixels) carries a purchase word in its own text / description /
-     * hint — and is not the free channel-subscribe label. The root is
-     * fetched and recycled here; a missing root means "no element", so
-     * the tap is not blocked on this ground.
+     * pixels) carries a purchase word in its own label or in any
+     * ancestor's label along the containing path — and is not the free
+     * channel-subscribe label. v1.0.27 (110/NB-2): the label is
+     * accumulated, not just the deepest one (see deepestLabelAtPoint).
+     * The root is fetched and recycled here; a missing root means "no
+     * element", so the tap is not blocked on this ground.
      */
     private fun isPurchaseBlockedAtPoint(xPx: Float, yPx: Float): Boolean {
         val root = rootInActiveWindow ?: windows?.firstOrNull { it.isActive }?.root ?: return false
@@ -734,9 +763,13 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
      * v1.0.26 (F1): the normalised label of the deepest node whose bounds
      * contain the point, preferring the deepest non-blank label (a tap
      * may land on a blank image child of a labelled purchase button —
-     * the button's label still counts). Returns "" when no containing
-     * node carries a label. Child nodes acquired with getChild are
-     * recycled here; the root stays owned by the caller.
+     * the button's label still counts). v1.0.27 (110/NB-2): labels are
+     * ACCUMULATED along the containing path, not overwritten — the old
+     * `best = childLabel` let an innocently-labelled child overwrite a
+     * purchase word living only on its ancestor, so a tap on that child
+     * slipped through the tap/human-like paths. Returns "" when no
+     * containing node carries a label. Child nodes acquired with
+     * getChild are recycled here; the root stays owned by the caller.
      */
     private fun deepestLabelAtPoint(
         node: AccessibilityNodeInfo,
@@ -756,7 +789,7 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
             try {
                 val childLabel = deepestLabelAtPoint(child, xPx, yPx, depth + 1)
                 if (childLabel.isNotBlank()) {
-                    best = childLabel
+                    best = if (best.isBlank()) childLabel else "$best $childLabel"
                 }
             } finally {
                 safeRecycle(child)
