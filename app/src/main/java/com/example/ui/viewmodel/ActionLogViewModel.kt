@@ -165,11 +165,26 @@ class ActionLogViewModel(
                         // or the boot rescheduler would resurrect the undone
                         // reminder from the surviving row. Old payloads
                         // (session-only, no taskId) have no row to cancel.
+                        // v1.0.27 (118b/NB-4): mirror the executeStep
+                        // rollback — success only when BOTH halves are
+                        // cancelled. A session-only reminder counts as
+                        // row-cancelled, exactly like the rollback's
+                        // `?: true`.
                         val taskId = json.optLong("taskId", -1L)
-                        if (taskId > 0) {
+                        val rowCancelled = if (taskId > 0) {
                             commandExecutor.cancelReminderTask(taskId)
+                        } else {
+                            true
                         }
-                        alarmCancelled
+                        alarmCancelled && rowCancelled
+                    }
+                    // v1.0.27 (117): revoke a graduated approval grant
+                    // from its action-log row (the row was logged with
+                    // canUndo + this payload when the grant was made;
+                    // the button is the existing per-row undo button).
+                    "REVOKE_GRANT" -> {
+                        val fingerprint = json.getString("fingerprint")
+                        commandExecutor.revokeGraduatedApproval(fingerprint)
                     }
                     "UNDO_FILE_TRASH" -> {
                         val fm = phoneFileManager ?: return@runCatching false
