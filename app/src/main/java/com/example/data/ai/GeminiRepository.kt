@@ -1542,7 +1542,13 @@ class GeminiRepository internal constructor(
         } else {
             "متصل بنجاح خلال ${elapsed}ms$modelTag"
         }
-        return result to detail
+        return ModelResponseMetadata(
+            value = reply,
+            tier = effectiveTier,
+            intendedModel = chain[0],
+            modelUsed = result.modelUsed,
+            usedFallback = result.usedFallback
+        ) to detail
     }
 
     suspend fun pingModelTest(
