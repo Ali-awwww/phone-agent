@@ -147,7 +147,7 @@ class AppUpdateManager(private val context: Context) {
         try {
             val result = queryShowcaseApi()
             if (result == null) {
-                _manualStatus.value = ManualUpdateStatus.Error("تعذر العثور على تحديثات لتطبيق وكيل الهاتف في المعرض.")
+                _manualStatus.value = ManualUpdateStatus.Error("الاتصال بطيء جداً — جرّب لاحقاً.")
             } else {
                 // الفشل فقط لا يُسجَّل اليوم كمفحوص (وإلا حُجب الفحص
                 // الصامت بقية اليوم رغم أنه لم يكتمل).
@@ -188,12 +188,54 @@ class AppUpdateManager(private val context: Context) {
             }
         } catch (e: Exception) {
             Log.e(TAG, "Manual update check failed", e)
-            _manualStatus.value = ManualUpdateStatus.Error("تعذر التحقق من التحديث. تأكد من اتصال الإنترنت وحاول ثانية.")
+            _manualStatus.value = ManualUpdateStatus.Error("الاتصال بطيء جداً — جرّب لاحقاً.")
         }
     }
 
+    // v1.0.29 (149 — LIVE defect on Ali's phone): the old check fetched
+    // /api/latest (24KB, every app) with a 30s timeout and no retry, so on
+    // 2G+VPN it timed out and the user saw a message blaming his internet.
+    // Now: the small per-app endpoint first (/api/releases?repo=phone-agent
+    // &limit=1 — one release, ~2KB, verified live 2026-12-04), 75s timeout,
+    // ONE retry on the primary, then /api/latest as fallback. A failure is
+    // reported honestly («الاتصال بطيء جداً — جرّب لاحقاً») — it never
+    // claims «no update» and never blames the user's connection.
     private fun queryShowcaseApi(): AppUpdateInfo? {
-        val url = URL(API_URL)
+        // Primary (small endpoint): attempt 1 + one retry on NETWORK
+        // failure only. A parsed-but-empty response falls through to the
+        // fallback at once — retrying the same endpoint cannot help it.
+        repeat(2) { attempt ->
+            val body = fetchJson(RELEASES_API_URL)
+            if (body == null) {
+                Log.w(TAG, "Releases endpoint attempt ${attempt + 1} failed")
+            } else {
+                val parsed = try {
+                    parseReleasesResponse(body)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Releases response unparsable, falling back to /api/latest", e)
+                    null
+                }
+                if (parsed != null) return parsed
+                Log.w(TAG, "Releases response had no phone-agent entry, falling back to /api/latest")
+                return fetchLatestFallback()
+            }
+        }
+        return fetchLatestFallback()
+    }
+
+    private fun fetchLatestFallback(): AppUpdateInfo? {
+        val body = fetchJson(API_URL) ?: return null
+        return try {
+            parseShowcaseResponse(body)
+        } catch (e: Exception) {
+            Log.w(TAG, "Latest response unparsable", e)
+            null
+        }
+    }
+
+    /** One GET with the 75s timeout; the body on HTTP 200, null otherwise. */
+    private fun fetchJson(urlString: String): String? {
+        val url = URL(urlString)
         val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = TIMEOUT_MS
@@ -201,16 +243,17 @@ class AppUpdateManager(private val context: Context) {
             setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", "PhoneAgent-Android/$CURRENT_VERSION")
         }
-
         return try {
             val responseCode = connection.responseCode
             if (responseCode == HttpURLConnection.HTTP_OK) {
-                val responseText = connection.inputStream.bufferedReader().use { it.readText() }
-                parseShowcaseResponse(responseText)
+                connection.inputStream.bufferedReader().use { it.readText() }
             } else {
-                Log.w(TAG, "API returned response code: $responseCode")
+                Log.w(TAG, "API $urlString returned response code: $responseCode")
                 null
             }
+        } catch (e: Exception) {
+            Log.w(TAG, "API $urlString failed: ${e.message}")
+            null
         } finally {
             connection.disconnect()
         }
@@ -219,7 +262,11 @@ class AppUpdateManager(private val context: Context) {
     companion object {
         val CURRENT_VERSION: String get() = BuildConfig.VERSION_NAME
         const val API_URL: String = "https://apps-showcase.pages.dev/api/latest"
-        const val TIMEOUT_MS: Int = 30_000 // 30 seconds
+        // v1.0.29 (149): small per-app endpoint (one release, ~2KB) — tried
+        // first; API_URL above is the fallback only.
+        const val RELEASES_API_URL: String =
+            "https://apps-showcase.pages.dev/api/releases?repo=phone-agent&limit=1"
+        const val TIMEOUT_MS: Int = 75_000 // 75 seconds (was 30s)
 
         const val PREFS_NAME = "wakeel_update_preferences"
         const val KEY_LAST_CHECK_DATE = "last_update_check_date"
@@ -229,6 +276,35 @@ class AppUpdateManager(private val context: Context) {
         const val KEY_CACHED_UPDATE_APK_URL = "cached_update_apk_url"
 
         private const val TAG = "AppUpdateManager"
+
+        /**
+         * يحلّل ردّ `/api/releases?repo=phone-agent&limit=1` — دالة خالصة
+         * (في companion لتُختبر بلا Context)؛ يرمي JSONException على
+         * الحمولة التالفة، ويعيد null إن كانت الحمولة سليمة لكن بلا
+         * إدخال (مصفوفة `releases` فارغة). شكل الردّ موثّق بالفحص الحيّ
+         * 2026-12-04: `{ok, repo, source, limit, page, totalReleases,
+         * hasMore, releases:[{tag, apkUrl, body, ...}]}` — يُقرأ العنصر
+         * الأول فقط.
+         */
+        fun parseReleasesResponse(jsonString: String): AppUpdateInfo? {
+            val root = JSONObject(jsonString)
+            val releases = root.optJSONArray("releases") ?: return null
+            val item = releases.optJSONObject(0) ?: return null
+            val tag = item.optString("tag")
+            if (tag.isBlank()) return null
+            val apkUrl = item.optString("apkUrl").ifBlank {
+                PermissionHelper.OUR_APPS_SHOWCASE_URL
+            }
+            val body = item.optString("body")
+            val changelogLine = extractFirstChangelogLine(body)
+            val isNewer = isNewerVersion(tag, CURRENT_VERSION)
+            return AppUpdateInfo(
+                latestVersion = tag,
+                changelogLine = changelogLine,
+                apkUrl = apkUrl,
+                isUpdateAvailable = isNewer
+            )
+        }
 
         /**
          * يحلّل ردّ `/api/latest` — دالة خالصة (في companion لتُختبر
