@@ -215,7 +215,8 @@ fun ChatLiveExecutionBubble(
                             },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (isPaused) StatusPending else CyberElectricCyan
+                            color = if (isPaused) StatusPending else CyberElectricCyan,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
 
@@ -228,7 +229,9 @@ fun ChatLiveExecutionBubble(
                                 text = "${elapsedSeconds}ث / ${timeoutSeconds}ث",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = CyberSoftCyan,
-                                modifier = Modifier.testTag("live_elapsed_timer")
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .testTag("live_elapsed_timer")
                             )
                         }
                         if (!isHandedOver && !isPaused) {
@@ -457,7 +460,8 @@ private fun AnimatedTypingDots() {
         Text(
             text = "جارٍ الكتابة",
             style = MaterialTheme.typography.labelSmall,
-            color = CyberSoftCyan
+            color = CyberSoftCyan,
+            modifier = Modifier.weight(1f, fill = false)
         )
         listOf(dot1, dot2, dot3).forEach { alphaVal ->
             Box(
@@ -569,7 +573,8 @@ fun ChatMessageBubble(
                                 ChatMessageType.ERROR -> StatusCancelled
                                 ChatMessageType.STOPPED -> StatusPending
                                 else -> CyberElectricCyan
-                            }
+                            },
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
                 }
@@ -833,7 +838,8 @@ private fun ChatTaskCardRow(
                             }
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = CyberSoftCyan
+                        color = CyberSoftCyan,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
             }
