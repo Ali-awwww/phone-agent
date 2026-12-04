@@ -11,6 +11,7 @@ import android.os.Build
 import android.provider.AlarmClock
 import android.provider.Settings
 import com.example.data.ai.GeminiRepository
+import com.example.data.ai.ModelResponseMetadata
 import com.example.data.local.ActionLogRepository
 import com.example.data.local.ActionStatus
 import com.example.data.local.AgentTaskEntity
@@ -107,7 +108,14 @@ class CommandExecutor(
     // Optional + trailing so every existing (named-arg) construction keeps
     // compiling; when null it is resolved lazily from the database
     // singleton below — the same database the ViewModel path uses.
-    private val chatHistoryRepository: ChatHistoryRepository? = null
+    private val chatHistoryRepository: ChatHistoryRepository? = null,
+    // v1.0.29 (133): shared usage counter callback. The counter itself
+    // lives in AppContainer (ONE instance for the whole app) so executor
+    // calls (read-and-summarize) are counted in the same session total
+    // the chat screen displays. Optional + trailing; null = no counting
+    // (tests / direct constructions). The callback receives the metadata
+    // of each logical model call — never the model text.
+    private val onModelRouteUsed: ((ModelResponseMetadata<*>) -> Unit)? = null
 ) {
     // v1.0.26 (96): cached resolution of the task repository. Resolved at
     // most once; a database that cannot be opened resolves to null and the
@@ -818,12 +826,15 @@ class CommandExecutor(
         }
 
         return try {
-            val summary = geminiRepository.summarizeAppScreens(
+            // v1.0.29 (133): WithMeta variant so this logical model call
+            // is counted (via onModelRouteUsed) like every ViewModel call.
+            val meta = geminiRepository.summarizeAppScreensWithMeta(
                 appName = step.targetAppName.ifBlank { snapshot.packageName },
                 packageName = snapshot.packageName,
                 capturedScreenTexts = listOf(snapshot.toCompactPromptText())
             )
-            true to summary
+            onModelRouteUsed?.invoke(meta)
+            true to meta.value
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
