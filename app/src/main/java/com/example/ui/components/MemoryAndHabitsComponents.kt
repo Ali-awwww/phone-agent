@@ -136,7 +136,8 @@ fun PredictiveSuggestionCard(
                                 Text(
                                     text = "ملخص مجهول الهوية",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = CyberElectricCyan
+                                    color = CyberElectricCyan,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                             }
                         }
@@ -228,7 +229,8 @@ fun MorningRoutineApprovalDialog(
                 Text(
                     text = "تفعيل اختصار «الروتين الصباحي»",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
             }
         },
@@ -333,7 +335,8 @@ fun MemoryAndHabitsDialog(
                 Text(
                     text = "الذاكرة الدائمة والعادات",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
             }
         },
@@ -413,7 +416,7 @@ fun MemoryAndHabitsManagementSection(
                     tint = CyberElectricCyan,
                     modifier = Modifier.size(26.dp)
                 )
-                Column {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
                         text = "الذاكرة الدائمة والتعلّم من العادات",
                         style = MaterialTheme.typography.titleMedium,
@@ -424,6 +427,16 @@ fun MemoryAndHabitsManagementSection(
                         text = "محفوظة محلياً على جهازك ومستثناة من النسخ الاحتياطي السحابي.",
                         style = MaterialTheme.typography.bodySmall,
                         color = CyberTextSecondary
+                    )
+                    // v1.0.29 (143): التصريح الصريح — لا شيء مما ترسله
+                    // يُستخدم لتدريب نموذج. يوضع تحت عنوان القسم مباشرة
+                    // حتى يُقرأ قبل أي حذف/إدارة لوقائع الذاكرة.
+                    Text(
+                        text = "لا شيء مما ترسله يُستخدم لتدريب نموذج — ذاكرتك لك وحدك على جهازك.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CyberTextSecondary,
+                        softWrap = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -642,7 +655,8 @@ fun MemoryAndHabitsManagementSection(
                         Text(
                             text = "لا توجد حقائق محفوظة في ذاكرة الوكيل حالياً.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = CyberTextSecondary
+                            color = CyberTextSecondary,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
                 }
@@ -676,7 +690,8 @@ fun MemoryAndHabitsManagementSection(
                                     Text(
                                         text = translateMemorySource(item.source),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = CyberTextSecondary
+                                        color = CyberTextSecondary,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     OutlinedButton(
                                         onClick = { onForgetMemoryFact(item.id) },
@@ -698,6 +713,7 @@ fun MemoryAndHabitsManagementSection(
                                             text = "انسَ هذه الحقيقة",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = StatusCancelled,
+                                            modifier = Modifier.weight(1f, fill = false)
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
