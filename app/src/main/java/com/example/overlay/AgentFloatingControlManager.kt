@@ -1,5 +1,6 @@
 package com.example.overlay
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -7,7 +8,9 @@ import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
@@ -173,6 +176,19 @@ class AgentFloatingControlManager(private val context: Context) {
 
     private var layoutParams: WindowManager.LayoutParams? = null
     private var activeCallbacks: FloatingControlCallbacks? = null
+
+    // v1.0.29 (arrow): السهم المرئي للتنفيذ — نافذة مستقلة على نفس
+    // WindowManager (نفس آلية TYPE_APPLICATION_OVERLAY، لا نظام
+    // تراكب ثانٍ). لا تلمس شيئاً أبداً (FLAG_NOT_TOUCHABLE).
+    private var arrowView: LinearLayout? = null
+    private var arrowLabelTextView: TextView? = null
+    private var arrowGraphic: ExecutionArrowView? = null
+    private var arrowParams: WindowManager.LayoutParams? = null
+    private var arrowAnimator: ValueAnimator? = null
+    private var arrowCurrentX: Int = 0
+    private var arrowCurrentY: Int = 0
+    private var arrowPointsDown: Boolean = true
+    private var arrowVisible: Boolean = false
 
     private var dotStep = 0
     private val dotAnimator = object : Runnable {
@@ -768,6 +784,201 @@ class AgentFloatingControlManager(private val context: Context) {
         }
     }
 
+    // --- v1.0.29 (arrow): السهم المرئي للتنفيذ ---------------------------
+    //
+    // يشير السهم إلى العنصر الذي سيعمل عليه الوكيل قبل كل فعل،
+    // ويتحرك إليه بتحريك (350ms) لا قفزة، ويبقى ظاهراً طوال
+    // التنفيذ مع سطر قصير يبيّن الخطوة الحالية («يضغط تثبيت…»).
+    // لا يحجب اللمس أبداً (FLAG_NOT_TOUCHABLE)، ولا يغطّي الهدف
+    // (يجلس فوقه ويشير إليه، أو تحته إن كان الهدف قرب الأعلى).
+    // غياب إذن التراكب أو غياب الهدف لا يوقف التنفيذ أبداً: يرجع
+    // false ويتابع الوكيل عمله بلا سهم.
+
+    /**
+     * يحرّك السهم إلى مستطيل الهدف (أو يُبقيه مكانه ويُحدِث نص
+     * الخطوة فقط إن كان الهدف null — الهدف ليس على الشاشة بعد).
+     * تُستدعى قبل كل فعل من منفّذ الخطة.
+     */
+    suspend fun pointExecutionArrowAt(target: Rect?, stepAr: String): Boolean {
+        if (!Settings.canDrawOverlays(context)) {
+            Log.w(TAG, "Cannot show execution arrow: overlay permission not granted.")
+            return false
+        }
+        return withContext(Dispatchers.Main) {
+            try {
+                val wm = windowManager
+                    ?: (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+                        ?.also { windowManager = it }
+                    ?: return@withContext false
+
+                if (arrowView == null) {
+                    val view = buildArrowView()
+                    arrowView = view
+                    arrowParams = WindowManager.LayoutParams(
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        overlayLayoutType(),
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        PixelFormat.TRANSLUCENT
+                    ).apply {
+                        gravity = Gravity.TOP or Gravity.START
+                        x = 0
+                        y = 0
+                    }
+                    wm.addView(view, arrowParams)
+                    view.measure(
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                    )
+                    arrowCurrentX = 0
+                    arrowCurrentY = 0
+                }
+
+                arrowLabelTextView?.text = stepAr.ifBlank { "ينفّذ…" }
+                val view = arrowView ?: return@withContext false
+                if (target != null && !target.isEmpty) {
+                    val dm = context.resources.displayMetrics
+                    val w = view.measuredWidth.takeIf { it > 0 } ?: dp(120)
+                    val h = view.measuredHeight.takeIf { it > 0 } ?: dp(64)
+                    val placement = ExecutionArrowGeometry.computePlacement(
+                        targetLeft = target.left,
+                        targetTop = target.top,
+                        targetRight = target.right,
+                        targetBottom = target.bottom,
+                        screenW = dm.widthPixels,
+                        screenH = dm.heightPixels,
+                        arrowW = w,
+                        arrowH = h,
+                        gapPx = dp(8)
+                    )
+                    setArrowDirection(placement.pointsDown)
+                    animateArrowTo(placement.x, placement.y)
+                }
+                // هدف null: يبقى السهم مكانه ويُحدَّث نص الخطوة فقط.
+                arrowVisible = true
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to point execution arrow", e)
+                false
+            }
+        }
+    }
+
+    /** يخفي السهم ويزيل نافذته (يُستدعى عند انتهاء التنفيذ). */
+    suspend fun hideExecutionArrow() {
+        withContext(Dispatchers.Main) {
+            hideArrowViewInternal()
+        }
+    }
+
+    private fun hideArrowViewInternal() {
+        arrowAnimator?.cancel()
+        arrowAnimator = null
+        val view = arrowView
+        if (view != null) {
+            runCatching { windowManager?.removeView(view) }
+        }
+        arrowView = null
+        arrowLabelTextView = null
+        arrowGraphic = null
+        arrowParams = null
+        arrowVisible = false
+    }
+
+    private fun overlayLayoutType(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+    }
+
+    /** يبني نافذة السهم: سطر الخطوة + سهم مرسوم (بلا أيقونة خارجية). */
+    private fun buildArrowView(): LinearLayout {
+        val label = TextView(context).apply {
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            val bg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#14B8A6"))
+            }
+            background = bg
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            maxWidth = dp(280)
+        }
+        arrowLabelTextView = label
+
+        val graphic = ExecutionArrowView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(20))
+        }
+        arrowGraphic = graphic
+
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(label)
+            addView(graphic)
+        }
+    }
+
+    /** يقلب اتجاه السهم (فوق الهدف يشير للأسفل، تحته يشير للأعلى). */
+    private fun setArrowDirection(pointsDown: Boolean) {
+        if (arrowPointsDown == pointsDown && arrowView?.childCount == 2) return
+        arrowPointsDown = pointsDown
+        val view = arrowView ?: return
+        val label = arrowLabelTextView ?: return
+        val graphic = arrowGraphic ?: return
+        view.removeAllViews()
+        if (pointsDown) {
+            graphic.rotation = 0f
+            view.addView(label)
+            view.addView(graphic)
+        } else {
+            graphic.rotation = 180f
+            view.addView(graphic)
+            view.addView(label)
+        }
+    }
+
+    /** يحرّك السهم من موضعه الحالي إلى الهدف خلال 350ms (لا قفزة). */
+    private fun animateArrowTo(targetX: Int, targetY: Int) {
+        val view = arrowView ?: return
+        val params = arrowParams ?: return
+        val wm = windowManager ?: return
+        if (arrowCurrentX == targetX && arrowCurrentY == targetY) {
+            params.x = targetX
+            params.y = targetY
+            runCatching { wm.updateViewLayout(view, params) }
+            return
+        }
+        arrowAnimator?.cancel()
+        val startX = arrowCurrentX
+        val startY = arrowCurrentY
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 350L
+            addUpdateListener { anim ->
+                val f = anim.animatedValue as Float
+                arrowCurrentX = (startX + (targetX - startX) * f).toInt()
+                arrowCurrentY = (startY + (targetY - startY) * f).toInt()
+                params.x = arrowCurrentX
+                params.y = arrowCurrentY
+                runCatching { wm.updateViewLayout(view, params) }
+            }
+        }
+        arrowAnimator = animator
+        animator.start()
+    }
+
+    // --- نهاية السهم المرئي ----------------------------------------------
+
     suspend fun setHostVisible(visible: Boolean) {
         withContext(Dispatchers.Main) {
             isHostVisible = visible
@@ -895,6 +1106,8 @@ class AgentFloatingControlManager(private val context: Context) {
             } catch (_: Exception) {
                 // تمت إزالة النافذة مسبقاً
             } finally {
+                // v1.0.29 (arrow): إزالة نافذة السهم مع بقية التراكب.
+                hideArrowViewInternal()
                 rootView = null
                 pillContainer = null
                 bubbleRow = null
@@ -1171,6 +1384,35 @@ class AgentFloatingControlManager(private val context: Context) {
                 return true
             }
             return super.dispatchTouchEvent(ev)
+        }
+    }
+
+    /**
+     * v1.0.29 (arrow): سهم مرسوم بالكود (ساق + رأس) — بلا أيقونة
+     * خارجية. يشير للأسفل افتراضياً؛ يُقلب بـ rotation=180 عند
+     * وضعه تحت الهدف.
+     */
+    private class ExecutionArrowView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#14B8A6")
+            style = Paint.Style.FILL
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val path = Path().apply {
+                moveTo(w * 0.42f, 0f)
+                lineTo(w * 0.58f, 0f)
+                lineTo(w * 0.58f, h * 0.55f)
+                lineTo(w * 0.85f, h * 0.55f)
+                lineTo(w * 0.5f, h)
+                lineTo(w * 0.15f, h * 0.55f)
+                lineTo(w * 0.42f, h * 0.55f)
+                close()
+            }
+            canvas.drawPath(path, paint)
         }
     }
 }
