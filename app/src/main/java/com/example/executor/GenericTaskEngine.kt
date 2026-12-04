@@ -1,5 +1,6 @@
 package com.example.executor
 
+import com.example.model.AgentPlanStep
 import java.text.Normalizer
 
 /**
@@ -48,13 +49,14 @@ object GenericTaskConfig {
      * سؤال Q1 (بحث §6.3): هل يجوز للوكيل أن ينقر زر «تثبيت» في Play Store
      * نيابة عن علي بعد موافقته على التطبيق المحدد؟
      *
-     * علي لم يجب بعد — القيمة الافتراضية الآمنة false: الوكيل يفتح صفحة
-     * التطبيق ويعرض الخطة وينتظر أن يضغط علي «تثبيت» بيده، ثم يراقب
-     * الاكتمال فقط. لا تفعّل هذا المفتاح إلا بقرار صريح من علي، ولا تجعله
-     * true افتراضياً أبداً — حوار الموافقة على التثبيت نفسه يبقى إلزامياً
-     * في الحالتين (الموافقة على التطبيق المحدد بوابة لا تُتجاوز).
+     * **قُرّر من علي 2026-12-04 (~15:30): نعم** — الوكيل ينقر «تثبيت»
+     * بنفسه بعد موافقة علي على التطبيق المحدد. الموافقة على تطبيق محدد
+     * بوابة لا تُتجاوز أبداً: `isInstallTapAllowedFor` أدناه يرفض النقر
+     * إن كان التطبيق أمامنا غير التطبيق الموافَق عليه (حزمة مختلفة أو
+     * صفحة مختلفة) — موافقة على تطبيق X لا تأذن أبداً بنقر تثبيت Y.
+     * حوار الموافقة على التثبيت نفسه يبقى إلزامياً في الحالتين.
      */
-    const val AGENTIC_INSTALL_TAP_ENABLED: Boolean = false
+    const val AGENTIC_INSTALL_TAP_ENABLED: Boolean = true
 
     /** حزمة متجر Google Play (للتحقق من أن المقدمة هي المتجر فعلاً). */
     const val PLAY_STORE_PACKAGE: String = "com.android.vending"
@@ -78,7 +80,8 @@ enum class StopRule(val messageAr: String) {
     NOT_FOUND("لم أجد التطبيق في المتجر بهذا الاسم — تأكد من الاسم أو أرسل اسم الحزمة (com.…)."),
     NO_NETWORK("لا يوجد اتصال بالشبكة حالياً — المتجر يحتاج حساب Google واتصالاً لتنزيل التطبيقات."),
     USER_CANCELLED("ألغيت المهمة بناءً على طلبك."),
-    SERVICE_NOT_ENABLED("خدمة إمكانية الوصول غير مفعّلة — فعّلها من شاشة الأذونات أولاً قبل أي مهمة تنفيذية.")
+    SERVICE_NOT_ENABLED("خدمة إمكانية الوصول غير مفعّلة — فعّلها من شاشة الأذونات أولاً قبل أي مهمة تنفيذية."),
+    NOT_APPROVED_APP("الموافقة كانت على تطبيق آخر — توقفت دون نقر «تثبيت». موافقة علي على تطبيق لا تأذن أبداً بتثبيت تطبيق غيره.")
 }
 
 /** هدف تثبيت واحد: الاسم كما قاله علي، والحزمة إن عُرفت (قد تكون null). */
@@ -238,6 +241,65 @@ fun screenContainsAny(visibleTexts: List<String>, phrases: List<String>): Boolea
         val p = normalizeForTaskMatch(phrase)
         p.isNotBlank() && joined.contains(p)
     }
+}
+
+/**
+ * بوابة النقر على «تثبيت» لتطبيق محدد — Q4(a)، v1.0.29.
+ *
+ * دالة خالصة (تُختبر على JVM مباشرة): موافقة علي على تطبيق X لا تأذن
+ * أبداً بنقر تثبيت تطبيق Y. القواعد بالترتيب:
+ * 1. المفتاح `AGENTIC_INSTALL_TAP_ENABLED` متوقف → مرفوض دائماً.
+ * 2. الحزمتان معروفتان معاً ومتطابقتان → مسموح: رابط المتجر العميق هو
+ *    هوية الصفحة، ولا حاجة لفحص العنوان (اسم المتجر قد يختلف لغةً عن
+ *    الاسم الذي وافق عليه علي — «واتساب» مقابل «WhatsApp»).
+ * 3. غير ذلك (حزمة مجهولة في أحد الطرفين): الاسم المثبَّت والاسم
+ *    الموافَق عليه يجب أن يتطابقا **تطابقاً تاماً** بعد التطبيع،
+ *    **و** يجب أن يظهر الاسم الموافَق عليه في نصوص الصفحة فعلاً —
+ *    فإن انحرفت الصفحة إلى تطبيق آخر رُفض النقر. الاحتواء الجزئي
+ *    مرفوض هنا عمداً: «واتساب بلس» يحوي «واتساب» لكنه تطبيق آخر،
+ *    فموافقة على «واتساب» لا تأذن به أبداً (جولة الإصلاح v1.0.29،
+ *    QA F1 — كان الاحتواء في الاتجاهين يسمح بالشبيه). عنوان صفحة
+ *    فارغ أو غير قابل للتعريف = رفض (الفشل الآمن).
+ * 4. موافقة بلا اسم أو بلا هوية (اسم فارغ) → مرفوض دائماً.
+ */
+fun isInstallTapAllowedFor(
+    approved: InstallTarget,
+    installing: InstallTarget,
+    pageTexts: List<String>
+): Boolean {
+    if (!GenericTaskConfig.AGENTIC_INSTALL_TAP_ENABLED) return false
+    val approvedName = normalizeForTaskMatch(approved.appName)
+    if (approvedName.isBlank()) return false
+    val approvedPkg = approved.packageName?.trim().orEmpty()
+    val installingPkg = installing.packageName?.trim().orEmpty()
+    if (approvedPkg.isNotBlank() && installingPkg.isNotBlank()) {
+        // الحزمتان معروفتان: التطابق التام هو الهوية (رابط عميق).
+        return approvedPkg == installingPkg
+    }
+    // حزمة مجهولة في أحد الطرفين: الاسم + عنوان الصفحة هما الهوية.
+    // جولة الإصلاح v1.0.29 (QA F1 — BLOCKING): تطابق تام بعد التطبيع،
+    // لا احتواء — اسم يختلف ولو برمز واحد («واتساب بلس» مقابل
+    // «واتساب») تطبيق آخر ومرفوض. والصفحة يجب أن تحوي الاسم الموافَق
+    // عليه حرفياً (بعد التطبيع).
+    val installingName = normalizeForTaskMatch(installing.appName)
+    if (installingName.isBlank()) return false
+    if (approvedName != installingName) return false
+    return pageTexts.any { text ->
+        val t = normalizeForTaskMatch(text)
+        t.length >= 3 && t.contains(approvedName)
+    }
+}
+
+/**
+ * هل الخطوة المُعاد تخطيطها هي نفس الخطوة الفاشلة؟ — البند 160، v1.0.29.
+ *
+ * دالة خالصة: نفس نوع الإجراء ونفس الهدف (بعد trim) = تكرار أعمى
+ * للنقرة الفاشلة — يُرفض دائماً ولا تُعاد المحاولة. العنوان/الوصف
+ * قد يُعاد صياغتهما؛ الهدف هو الهوية.
+ */
+fun isSameFailedTap(nextStep: AgentPlanStep, failedStep: AgentPlanStep): Boolean {
+    return nextStep.actionType == failedStep.actionType &&
+        nextStep.targetQueryOrText.trim() == failedStep.targetQueryOrText.trim()
 }
 
 /**
