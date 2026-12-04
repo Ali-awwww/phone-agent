@@ -187,6 +187,8 @@ object BootRescheduleDecider {
      * ChatIntentRouter.computeDueMillis تستدعي هذه الدالة الآن بدل نسختها.
      *
      * - `delayMinutes` يقدَّم على كل شيء (مسار «بعد N دقيقة» عند الإنشاء).
+     * - تأخير سالب يُعامل كلا تأخير (v1.0.28/134): لا يعيد وقتاً ماضياً
+     *   أبداً — ينتقل إلى فرع الساعة/الدقيقة ثم إلى احتياط 10 دقائق.
      * - ساعة/دقيقة: اليوم في تلك الساعة، أو الغد إن مرّ وقتها؛ والمساواة
      *   التامة للآن تعني اليوم (O3: `<` لا `<=`) فيُطلق فوراً بدل الغد.
      * - بلا ساعة/دقيقة إطلاقاً يُعاد بعد 10 دقائق (احتياط الإنشاء القديم؛
@@ -198,7 +200,14 @@ object BootRescheduleDecider {
         nowMillis: Long,
         delayMinutes: Int? = null
     ): Long {
-        if (delayMinutes != null) {
+        // v1.0.28 (134): sign check before scheduling — a negative
+        // delay must never produce a past due time (a past alarm
+        // fires immediately). The router can no longer produce a
+        // negative delay (Long math + clamp in parseReminderTiming),
+        // so this is defence in depth for any other caller: fall
+        // through to the hour/minute branch, else the 10-minute
+        // fallback, exactly as if no delay had been given.
+        if (delayMinutes != null && delayMinutes >= 0) {
             return nowMillis + delayMinutes * 60_000L
         }
         if (hour != null && minute != null) {
