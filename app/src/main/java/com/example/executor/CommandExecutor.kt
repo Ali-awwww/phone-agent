@@ -143,6 +143,15 @@ class CommandExecutor(
         }.getOrDefault(false)
     }
 
+    /**
+     * v1.0.27 (117): revoke a graduated approval grant (used by the
+     * action-log undo for REVOKE_GRANT). Delegates to the shared gate,
+     * so it reaches the same store the ViewModel records grants in
+     * (AppContainer passes one gate instance to both).
+     */
+    fun revokeGraduatedApproval(fingerprint: String): Boolean =
+        sensitiveActionGate.revokeGraduatedApproval(fingerprint)
+
     fun findMatchingAppPackage(appNameOrPackage: String, installedApps: List<InstalledAppInfo>): InstalledAppInfo? {
         return screenVerifier.matchRealInstalledApp(appNameOrPackage, installedApps)
     }
