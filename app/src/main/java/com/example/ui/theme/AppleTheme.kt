@@ -108,7 +108,7 @@ fun AppleCard(
         color = containerColor,
         border = BorderStroke(1.dp, AppleSeparator.copy(alpha = 0.62f)),
         shadowElevation = 0.dp,
-        content = content
+        content = { Column(modifier = Modifier.fillMaxWidth()) { content() } }
     )
 }
 
