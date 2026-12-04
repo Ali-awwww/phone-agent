@@ -85,6 +85,7 @@ import com.example.ui.theme.CyberSurfaceElevated
 import com.example.ui.theme.CyberSurfaceNavy
 import com.example.ui.theme.CyberTextPrimary
 import com.example.ui.theme.CyberTextSecondary
+import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCyanInfoContainer
 import com.example.ui.theme.StatusPending
 import com.example.ui.theme.StatusPendingContainer
