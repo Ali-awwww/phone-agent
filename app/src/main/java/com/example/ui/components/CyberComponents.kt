@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -47,9 +46,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +54,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.update.AppUpdateManager
 import com.example.ui.theme.CyberBgDeep
+import com.example.ui.theme.AppleCard
 import com.example.ui.theme.CyberBorderGlow
 import com.example.ui.theme.CyberElectricBlue
 import com.example.ui.theme.CyberElectricCyan
@@ -80,51 +77,13 @@ fun CyberGeometricBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    // v1.0.29 Apple dark: plain dark navy — the neon glow and the grid
+    // are gone. Same signature so every call site is unchanged.
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(CyberBgDeep)
     ) {
-        // توهّج سماوي نيون هادئ + شبكة خافتة بأسلوب HIG+Cyber الداكن
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        CyberElectricCyan.copy(alpha = 0.10f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.5f, 0f),
-                    radius = size.width * 0.95f
-                ),
-                center = Offset(size.width * 0.5f, 0f),
-                radius = size.width * 0.95f
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        CyberElectricCyan.copy(alpha = 0.07f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.88f, size.height * 0.85f),
-                    radius = size.width * 0.6f
-                ),
-                center = Offset(size.width * 0.88f, size.height * 0.85f),
-                radius = size.width * 0.6f
-            )
-            // شبكة سايبرانية خافتة جداً (خطوط كل 56dp بشفافية 2.5%)
-            val gridStep = 56.dp.toPx()
-            val gridColor = Color.White.copy(alpha = 0.025f)
-            var gridX = 0f
-            while (gridX <= size.width) {
-                drawLine(gridColor, Offset(gridX, 0f), Offset(gridX, size.height), strokeWidth = 1f)
-                gridX += gridStep
-            }
-            var gridY = 0f
-            while (gridY <= size.height) {
-                drawLine(gridColor, Offset(0f, gridY), Offset(size.width, gridY), strokeWidth = 1f)
-                gridY += gridStep
-            }
-        }
         content()
     }
 }
@@ -137,25 +96,13 @@ fun CyberPanelCard(
     glowAccent: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    // توهج النيون على الحدود فقط — بطاقة مميزة تحصل على ظل سماوي خافت
-    val glowModifier = if (glowAccent) {
-        Modifier.shadow(
-            elevation = 12.dp,
-            shape = RoundedCornerShape(18.dp),
-            spotColor = CyberElectricCyan.copy(alpha = 0.35f)
-        )
-    } else {
-        Modifier
-    }
-    Card(
-        modifier = modifier.then(glowModifier),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (glowAccent) CyberElectricCyan.copy(alpha = 0.65f) else borderColor.copy(alpha = 0.30f)
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    // v1.0.29 Apple dark: ONE shared card (AppleCard). The glowAccent
+    // and borderColor parameters are kept for call-site compatibility
+    // and ignored — no neon outline anywhere. Content is a Column, so
+    // a button that would squeeze a title goes BELOW it, never beside it.
+    AppleCard(
+        modifier = modifier,
+        containerColor = containerColor,
         content = content
     )
 }
@@ -164,35 +111,34 @@ fun CyberPanelCard(
 fun AgentSafetyWarningBanner(
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    // v1.0.29 Apple dark + text-wrap fix: NO amber banner. The warning
+    // is a quiet line under the title (AppleQuietNote) — secondary
+    // text, no background, no border, nothing clipped. The text is
+    // unchanged; the testTag stays so existing checks still find it.
+    // Text-wrap-guard: the text gets weight(1f, fill = false) in its
+    // Row and has no maxLines cap, so it can never clip mid-word.
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
             .testTag("agent_safety_warning_banner"),
-        shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF241C07),
-        border = BorderStroke(1.dp, Color(0xFFFFB020).copy(alpha = 0.45f))
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.WarningAmber,
-                contentDescription = "تحذير أمان",
-                tint = Color(0xFFFFB020),
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = "تنبيه: الوكيل قد يخطئ أحياناً، راجع الأفعال الحساسة قبل الموافقة عليها",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
-                color = Color(0xFFFFD479),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Icon(
+            imageVector = Icons.Rounded.WarningAmber,
+            contentDescription = "تحذير أمان",
+            tint = StatusPending,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = "تنبيه: الوكيل قد يخطئ أحياناً، راجع الأفعال الحساسة قبل الموافقة عليها",
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = CyberTextSecondary,
+            softWrap = true,
+            modifier = Modifier.weight(1f, fill = false)
+        )
     }
 }
 
@@ -203,29 +149,16 @@ fun PlayWithAgentPromoCard(
     modifier: Modifier = Modifier,
     compact: Boolean = false
 ) {
+    // v1.0.29 Apple dark: flat iOS card surface, subtle border —
+    // the dark gradient is gone.
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .border(
-                width = 0.85.dp,
-                color = CyberBorderGlow.copy(alpha = 0.35f),
-                shape = RoundedCornerShape(18.dp)
-            ),
-        shape = RoundedCornerShape(18.dp),
-        color = Color.Transparent
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = CyberSurfaceNavy,
+        border = BorderStroke(1.dp, CyberBorderGlow.copy(alpha = 0.62f))
     ) {
         Box(
-            modifier = Modifier
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color(0xFF151522),
-                            Color(0xFF0D1E2A),
-                            Color(0xFF0A1826)
-                        )
-                    )
-                )
-                .padding(if (compact) 14.dp else 16.dp)
+            modifier = Modifier.padding(if (compact) 14.dp else 16.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)) {
                 Row(
@@ -287,7 +220,8 @@ fun PlayWithAgentPromoCard(
                                 text = "مجانية",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = StatusSuccess
+                                color = StatusSuccess,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                         }
                     }
@@ -470,7 +404,8 @@ fun MiniChatBarShowcaseCard(
                     text = "وكيل الهاتف",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFFAEAEB2),
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(modifier = Modifier.size(28.dp), shape = CircleShape, color = Color(0xFF3A3A3C)) {
@@ -585,7 +520,9 @@ fun PlayFeatureInfoDialog(
                 Text(
                     text = "العب مع الوكيل — v${AppUpdateManager.CURRENT_VERSION}",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    softWrap = true,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
             }
         },
