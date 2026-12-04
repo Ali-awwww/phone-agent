@@ -108,6 +108,7 @@ import com.example.network.NetworkTier
 import com.example.permissions.AgentPermissionType
 import com.example.permissions.PermissionHelper
 import com.example.policy.AgentPromptRules
+import com.example.policy.ApprovalScope
 import com.example.ui.components.AppPickerForGameplayDialog
 import com.example.ui.components.ChatLiveExecutionActions
 import com.example.ui.components.ChatLiveExecutionBubble
@@ -516,6 +517,9 @@ fun CommandsScreen(
                         queuedCommandsCount = state.queuedCommandsCount,
                         statusNoticeAr = state.statusNoticeAr,
                         lastModelTraceAr = state.lastModelTraceAr,
+                        // v1.0.27 (115/item 69, finding 125): one-line
+                        // session usage summary, next to the trace.
+                        modelUsageSummaryAr = state.modelUsageSummaryAr,
                         appCheckDebugToken = state.appCheckDebugToken,
                         activeProjectId = state.activeProjectId,
                         isExpanded = state.isModelStatusExpanded,
@@ -860,6 +864,12 @@ fun CommandsScreen(
             step = step,
             fullPlan = state.pendingApprovalPlan,
             nextStep = state.pendingApprovalNextStep,
+            // v1.0.27 (117): graduated consent — «مرة» is the default
+            // confirm button; the session/always buttons appear only
+            // when the gate offered them for this step.
+            showGraduatedOptions = state.pendingApprovalGraduatedOptions,
+            onApproveForSession = { viewModel.resolveApproval(true, ApprovalScope.SESSION) },
+            onApproveAlways = { viewModel.resolveApproval(true, ApprovalScope.ALWAYS) },
             onApprove = { viewModel.resolveApproval(true) },
             onReject = { viewModel.resolveApproval(false) }
         )
@@ -1402,6 +1412,10 @@ fun ModelConnectionCard(
     queuedCommandsCount: Int = 0,
     statusNoticeAr: String,
     lastModelTraceAr: String,
+    // v1.0.27 (115/item 69, finding 125): one-line session usage
+    // summary; trailing defaulted so existing call sites keep
+    // compiling. Blank until the first model call.
+    modelUsageSummaryAr: String = "",
     appCheckDebugToken: String,
     activeProjectId: String,
     isExpanded: Boolean,
@@ -1479,6 +1493,18 @@ fun ModelConnectionCard(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                // v1.0.27 (115/item 69, finding 125):
+                                // session usage, next to the trace;
+                                // hidden until the first model call.
+                                if (modelUsageSummaryAr.isNotBlank()) {
+                                    Text(
+                                        text = modelUsageSummaryAr,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = CyberTextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
 
@@ -1636,6 +1662,25 @@ fun ModelConnectionCard(
                         ) {
                             Text(
                                 text = lastModelTraceAr,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CyberSoftCyan,
+                                softWrap = true,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                    }
+
+                    // v1.0.27 (115/item 69, finding 125): session usage,
+                    // next to the trace in the expanded details too.
+                    if (modelUsageSummaryAr.isNotBlank()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.small,
+                            color = CyberBgDeep,
+                            border = BorderStroke(1.dp, CyberBorderGlow)
+                        ) {
+                            Text(
+                                text = modelUsageSummaryAr,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = CyberSoftCyan,
                                 softWrap = true,
