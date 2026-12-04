@@ -104,7 +104,8 @@ fun ActionLogScreen(
                     text = if (showTrashSection) "سلة المهملات المحلية" else stringResource(R.string.logs_title),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                    color = CyberTextPrimary
+                    color = CyberTextPrimary,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (!showTrashSection && state.logs.isNotEmpty()) {
                     TextButton(
@@ -430,7 +431,8 @@ private fun ActionLogItemCard(
                 Text(
                     text = formattedTime,
                     style = MaterialTheme.typography.labelMedium,
-                    color = CyberTextSecondary
+                    color = CyberTextSecondary,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
 
                 if (log.canUndo && !log.isUndone) {
