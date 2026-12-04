@@ -111,7 +111,8 @@ fun CyberPlanCard(
                     text = "خطة التنفيذ المرقّمة",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = CyberTextPrimary
+                    color = CyberTextPrimary,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 Text(
                     text = "${plan.steps.size} خطوات",
@@ -143,7 +144,9 @@ fun CyberPlanCard(
                     Text(
                         text = "جارٍ التنفيذ والتحقق من الشاشة... (الوكيل ليس لحظياً ويحتاج بضع ثوانٍ لكل خطوة)",
                         style = MaterialTheme.typography.bodySmall,
-                        color = CyberElectricCyan
+                        color = CyberElectricCyan,
+                        softWrap = true,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
             }
