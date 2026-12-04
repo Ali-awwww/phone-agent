@@ -822,7 +822,18 @@ object ChatIntentRouter {
             return ChatRouteIntent.PromptReminderDetails
         }
 
-        val cleanTitle = extracted.ifBlank { raw.trim() }
+        // v1.0.28 (129): the raw fallback keeps the time in the
+        // title (as the Arabic bare-alarm case does — «منبه الساعة 7»
+        // is the raw command, locked by test); it only drops a bare
+        // am/pm marker, the N-QA7 junk fragment («am» as a title).
+        // `\\b` is safe here: it is ASCII-only and «am»/«pm» are ASCII.
+        val cleanTitle = extracted.ifBlank {
+            raw.trim()
+                .replace(Regex("\\b(?:am|pm)\\b", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+                .ifBlank { raw.trim() }
+        }
         return ChatRouteIntent.CreateTaskOrReminder(
             title = cleanTitle,
             taskType = taskType,
@@ -830,6 +841,34 @@ object ChatIntentRouter {
             hour = parsedHour,
             minute = parsedMinute
         )
+    }
+
+    /**
+     * v1.0.28 (128/134): the upper delay bound — 5 years in minutes
+     * (the researcher's example bound, RESEARCH-1.0.28 §6-134). Any
+     * plausible «بعد N ساعة» request is far below it (1000 hours =
+     * 60,000 minutes); anything above it is clamped to the bound,
+     * never wrapped into a negative (134) and never silently dropped
+     * to a timeless reminder (128c). Internal so the tests can assert
+     * the clamp value.
+     */
+    internal const val MAX_DELAY_MINUTES: Int = 2_628_000
+
+    /**
+     * v1.0.28 (128/134): clamp a parsed delay count to [1, bound].
+     * The raw count is clamped BEFORE multiplying by the unit, so the
+     * multiply itself can never overflow — not in Int (the 134 bug:
+     * 40,000,000 hours × 60 wrapped to −1,894,967,296 minutes, and
+     * computeDueMillis then returned a past time that fired at once)
+     * and not in Long (a 19-digit count would overflow even Long). A
+     * digit string too long for Long is certainly above the bound, so
+     * it clamps to the bound instead of parsing to null. Zero stays 1
+     * (the pre-existing «بعد 0 دقائق» → 1 behaviour).
+     */
+    private fun clampDelayMinutes(rawDigits: String, minutesPerUnit: Long): Int {
+        val maxUnits = MAX_DELAY_MINUTES.toLong() / minutesPerUnit
+        val units = rawDigits.toLongOrNull()?.coerceIn(1L, maxUnits) ?: maxUnits
+        return (units * minutesPerUnit).toInt()
     }
 
     /**
@@ -849,28 +888,62 @@ object ChatIntentRouter {
         var delayMinutes: Int? = null
         val minsMatch = Regex("بعد\\s+(\\d+)\\s*(?:دقيقة|دقائق|دقيق[ةه]|min)").find(norm)
         val hoursMatch = Regex("بعد\\s+(\\d+)\\s*(?:ساعة|ساعات|hour)").find(norm)
+        // v1.0.28 (129): bounded English delay — "in N minutes/hours".
+        // Arabic takes precedence when both match (first match wins).
+        val enMinsMatch = Regex("in\\s+(\\d+)\\s*(?:minutes?|mins?)").find(norm)
+        val enHoursMatch = Regex("in\\s+(\\d+)\\s*(?:hours?|hrs?)").find(norm)
         when {
-            minsMatch != null -> delayMinutes = minsMatch.groupValues[1].toIntOrNull()?.coerceAtLeast(1)
-            hoursMatch != null -> delayMinutes = (hoursMatch.groupValues[1].toIntOrNull() ?: 1).coerceAtLeast(1) * 60
+            minsMatch != null -> delayMinutes = clampDelayMinutes(minsMatch.groupValues[1], 1L)
+            hoursMatch != null -> delayMinutes = clampDelayMinutes(hoursMatch.groupValues[1], 60L)
+            enMinsMatch != null -> delayMinutes = clampDelayMinutes(enMinsMatch.groupValues[1], 1L)
+            enHoursMatch != null -> delayMinutes = clampDelayMinutes(enHoursMatch.groupValues[1], 60L)
             norm.contains("بعد نصف ساعة") -> delayMinutes = 30
             norm.contains("بعد ربع ساعة") -> delayMinutes = 15
             norm.contains("بعد ساعة") -> delayMinutes = 60
             norm.contains("بعد ساعتين") -> delayMinutes = 120
             norm.contains("بعد دقيقة") -> delayMinutes = 1
+            norm.contains("in an hour") -> delayMinutes = 60
+            norm.contains("in a minute") -> delayMinutes = 1
         }
+        // v1.0.28 (128b): a NEGATIVE delay («بعد -5 دقائق») matches no
+        // branch above — the `\\d+` needs digits, not a minus sign —
+        // so delay stays null ("treat as no delay"). The title is
+        // fixed separately in extractTaskTitleRaw, which strips the
+        // whole negative phrase instead of mangling it.
 
         // استخراج وقت محدد: «7:30» أو «الساعة 8» أو «الساعة 19:00»
         var parsedHour: Int? = null
         var parsedMinute: Int? = null
+        // v1.0.28 (129): the am/pm marker captured with an English
+        // time, if any — used for the 12-hour adjustment below instead
+        // of the substring `contains("am"/"pm")`, which also matches
+        // unrelated words («I am…»).
+        var hourAmPm: String? = null
         if (delayMinutes == null) {
             val hhmmMatch = Regex("(?:الساعة\\s*)?(\\d{1,2}):(\\d{2})").find(norm)
             val hourOnlyMatch = Regex("الساعة\\s*(\\d{1,2})(?:\\s|$)").find(norm)
+            // v1.0.28 (129): bounded English clock — "at H[:MM] [am|pm]"
+            // ("tomorrow at H" matches here on its "at H"; the intent
+            // carries no date, so "tomorrow" is accepted as "at H" —
+            // see the limitation note in BUILD §3) and a bare "H am/pm"
+            // ("set alarm 7 am"). `\\b` is safe: «at»/«am»/«pm» are
+            // ASCII, and it keeps "at" from matching inside "cat".
+            val enAtMatch = Regex("\\bat\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?").find(norm)
+            val enAmPmMatch = Regex("\\b(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)").find(norm)
             if (hhmmMatch != null) {
                 parsedHour = hhmmMatch.groupValues[1].toIntOrNull()
                 parsedMinute = hhmmMatch.groupValues[2].toIntOrNull()
             } else if (hourOnlyMatch != null) {
                 parsedHour = hourOnlyMatch.groupValues[1].toIntOrNull()
                 parsedMinute = 0
+            } else if (enAtMatch != null) {
+                parsedHour = enAtMatch.groupValues[1].toIntOrNull()
+                parsedMinute = enAtMatch.groupValues[2].toIntOrNull() ?: 0
+                hourAmPm = enAtMatch.groupValues[3].ifBlank { null }
+            } else if (enAmPmMatch != null) {
+                parsedHour = enAmPmMatch.groupValues[1].toIntOrNull()
+                parsedMinute = enAmPmMatch.groupValues[2].toIntOrNull() ?: 0
+                hourAmPm = enAmPmMatch.groupValues[3]
             } else if (allowBareTrailingHour) {
                 // v1.0.27 (116): a trailing bare number in a batch
                 // clause is the hour («بالدواء 8» = at 8).
@@ -882,12 +955,19 @@ object ChatIntentRouter {
             }
 
             if (parsedHour != null) {
-                val isPm = norm.contains("مساء") || norm.contains("عصرا") || norm.contains("ليلا") || norm.contains("pm")
-                val isAm = norm.contains("صباحا") || norm.contains("فجرا") || norm.contains("am")
+                val isPm = hourAmPm == "pm" || norm.contains("مساء") || norm.contains("عصرا") || norm.contains("ليلا") || norm.contains("pm")
+                val isAm = hourAmPm == "am" || norm.contains("صباحا") || norm.contains("فجرا") || norm.contains("am")
                 if (isPm && parsedHour in 1..11) parsedHour += 12
                 if (isAm && parsedHour == 12) parsedHour = 0
-                parsedHour = parsedHour.takeIf { it in 0..23 }
-                parsedMinute = (parsedMinute ?: 0).takeIf { it in 0..59 }
+                // v1.0.28 (128e): an invalid clock time is not a time
+                // at all — drop BOTH halves together, never a
+                // half-parsed pair. («الساعة 25» used to leave minute
+                // 0 behind; «الساعة 7:99» used to keep hour 7 with
+                // minute null.)
+                if (parsedHour !in 0..23 || (parsedMinute ?: 0) !in 0..59) {
+                    parsedHour = null
+                    parsedMinute = null
+                }
             }
         }
         return Triple(delayMinutes, parsedHour, parsedMinute)
@@ -1013,8 +1093,32 @@ object ChatIntentRouter {
         }
         return lightCleanTitleBody(remainder)
             .replace(Regex("(?:بعد\\s+[\\d٠-٩]+\\s*(?:دقيقة|دقائق|ساعة|ساعات)|بعد\\s+(?:نصف ساعة|ربع ساعة|ساعة|ساعتين|دقيقة))"), "")
+            // v1.0.28 (128b): strip a NEGATIVE delay phrase whole
+            // («بعد -5 دقائق») — otherwise the clock strip below eats
+            // the «5» and the leading-«ب» strip eats the «ب» of «بعد»,
+            // leaving the mangled «عد -دقائق …».
+            .replace(Regex("بعد\\s+-\\s*[\\d٠-٩]+\\s*(?:دقيقة|دقائق|ساعة|ساعات)"), "")
+            // v1.0.28 (129): strip bounded English time phrases — the
+            // delay ("in N minutes/hours", "in an hour", "in a
+            // minute"), the clock ("[tomorrow] at H[:MM] [am|pm]") and
+            // a bare "H[:MM] am/pm". IGNORE_CASE: the remainder is RAW
+            // text, not the lowercased norm.
+            .replace(Regex("in\\s+[\\d٠-٩]+\\s*(?:minutes?|mins?|hours?|hrs?)", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("in\\s+(?:an\\s+hour|a\\s+minute)", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("(?:tomorrow\\s+)?at\\s+[\\d٠-٩]{1,2}(?::[\\d٠-٩]{2})?\\s*(?:am|pm)?", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("[\\d٠-٩]{1,2}(?::[\\d٠-٩]{2})?\\s*(?:am|pm)", RegexOption.IGNORE_CASE), "")
             .replace(Regex("(?:على\\s+|في\\s+)?(?:الساعة\\s*)?[\\d٠-٩]{1,2}(?::[\\d٠-٩]{2})?\\s*(?:صباحاً|صباحا|مساءً|مساء|فجراً|فجرا|عصراً|عصرا|ليلاً|ليلا)?"), "")
             .trim()
+            // v1.0.28 (128a): strip the leading «و» left when two delay
+            // phrases were joined by it («… بعد 10 دقائق وبعد 20 دقيقة
+            // …» → «و اشرب الماء»). Only «و» + whitespace — never an
+            // attached «و» (a title may genuinely start with a
+            // و-initial word such as «وليد»).
+            .replace(Regex("^و\\s+"), "")
+            // v1.0.28 (129): strip the English infinitive marker left
+            // after the delay phrase («in 10 minutes to drink water»
+            // → «to drink water» → «drink water»).
+            .replace(Regex("^to\\s+", RegexOption.IGNORE_CASE), "")
             .replace(Regex("^ب\\s*(?=\\S)"), "")
             .replace(Regex("\\s+"), " ")
             .trim()
