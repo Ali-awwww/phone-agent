@@ -44,6 +44,19 @@ class AgentPolicy {
         val patterns: List<Regex>
     )
 
+    // v1.0.27 (111/NB-3): the subscribe-only patterns, named so the
+    // gate can exempt exactly these two when the command is a free
+    // channel subscription (see findForbiddenCategory) — every other
+    // PURCHASES pattern still applies to the same command. They are
+    // declared before forbiddenRules because the rule list references
+    // them. `اشترك`/`اشتراك` live here, split out of the old combined
+    // buy-verb pattern below: the combined form could not be exempted
+    // without also exempting «شراء»/«اشترِ» in the same breath.
+    private val subscribeArPattern =
+        Regex("(?:^|\\s)(?:[بلوف])?(?:اشترك|اشتراك)(?:\\s|$)")
+    private val subscribeEnPattern =
+        Regex("\\bsubscribe\\b", RegexOption.IGNORE_CASE)
+
     private val forbiddenRules: List<ForbiddenRule> = listOf(
         ForbiddenRule(
             category = ForbiddenCategory.PASSWORDS,
@@ -105,7 +118,12 @@ class AgentPolicy {
         ForbiddenRule(
             category = ForbiddenCategory.PURCHASES,
             patterns = listOf(
-                Regex("(?:^|\\s)(?:[بلوف])?(?:(?:ال)?شراء|اشتري|اشتر|اشترك|اشتراك|شراء\\s*من|اطلب\\s*شراء)(?:\\s|$)"),
+                // v1.0.27 (111): the buy-verb pattern without «اشترك»/
+                // «اشتراك» — those live in subscribeArPattern above, so
+                // the channel exemption can skip them alone. («اشتر»
+                // cannot partially match «اشترك»: the trailing
+                // `(?:\s|$)` fails on the «ك», verified by probe.)
+                Regex("(?:^|\\s)(?:[بلوف])?(?:(?:ال)?شراء|اشتري|اشتر|شراء\\s*من|اطلب\\s*شراء)(?:\\s|$)"),
                 Regex("(?:اتمام|تاكيد)\\s*(?:ال)?(?:شراء|طلب)"),
                 Regex("عملي[ةه]\\s*شراء"),
                 // v1.0.26 (95): «اطلب» alone is ambiguous («اطلب
@@ -115,8 +133,12 @@ class AgentPolicy {
                 Regex("(?:^|\\s)اطلب\\s+(?:بيتزا|طعام|اكل|وجب[ةه]|سندويش|برجر|شاورما|قهو[ةه]|عصير|مشروب|حلويات|خبز|دواء|ادوي[ةه]|فطور|غداء|عشاء|من\\s+(?:ال)?(?:مطعم|متجر|صيدلي[ةه]|مخبز|مقهى|سوبرماركت|بقال[ةه]))"),
                 Regex("\\bpurchase\\b", RegexOption.IGNORE_CASE),
                 Regex("\\bbuy\\b", RegexOption.IGNORE_CASE),
-                Regex("\\bsubscribe\\b", RegexOption.IGNORE_CASE),
-                Regex("\\bplace\\s*order\\b", RegexOption.IGNORE_CASE)
+                Regex("\\bplace\\s*order\\b", RegexOption.IGNORE_CASE),
+                // v1.0.27 (111): the two subscribe-only patterns,
+                // referenced by name so findForbiddenCategory can exempt
+                // exactly these for a free channel subscription.
+                subscribeArPattern,
+                subscribeEnPattern
             )
         ),
         ForbiddenRule(
@@ -179,12 +201,21 @@ class AgentPolicy {
         val normalized = normalizeArabic(text)
         if (normalized.isBlank()) return null
         for (rule in forbiddenRules) {
-            // v1.0.26 (95/F1): a free channel subscription is not a
-            // purchase — «اشترك في القناة» must pass the gate, exactly as
-            // the accessibility guard exempts the same label. Without
-            // this, adding «اشترك» to PURCHASES above would newly refuse
-            // a free action the service layer deliberately allows.
+            // v1.0.27 (111/NB-3): a free channel subscription exempts
+            // ONLY the two subscribe patterns, not the whole PURCHASES
+            // rule — «اشترك في القناة واشترِ نتفليكس» must still refuse
+            // on the «اشترِ» half. The old code `continue`d the entire
+            // rule here, so a real purchase hid behind the exemption.
+            // (Reference equality is sound: the rule list holds the
+            // very same Regex instances declared above.)
             if (rule.category == ForbiddenCategory.PURCHASES && isFreeChannelSubscribe(normalized)) {
+                if (rule.patterns.any {
+                        it !== subscribeArPattern && it !== subscribeEnPattern &&
+                            it.containsMatchIn(normalized)
+                    }
+                ) {
+                    return rule.category
+                }
                 continue
             }
             if (rule.patterns.any { it.containsMatchIn(normalized) }) {
