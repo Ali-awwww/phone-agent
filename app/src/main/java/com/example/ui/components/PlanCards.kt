@@ -425,7 +425,13 @@ fun SensitiveStepApprovalDialog(
     fullPlan: AgentPlan?,
     nextStep: AgentPlanStep? = fullPlan?.steps?.firstOrNull { it.stepNumber > step.stepNumber },
     onApprove: () -> Unit,
-    onReject: () -> Unit
+    onReject: () -> Unit,
+    // v1.0.27 (117): graduated consent — shown only when the gate
+    // offered it for this step (low-risk class only). The plain
+    // confirm button below is the «مرة» (once) choice.
+    showGraduatedOptions: Boolean = false,
+    onApproveForSession: () -> Unit = {},
+    onApproveAlways: () -> Unit = {}
 ) {
     val resolvedNextStep = nextStep ?: fullPlan?.steps?.firstOrNull { it.stepNumber > step.stepNumber }
     AlertDialog(
@@ -527,6 +533,42 @@ fun SensitiveStepApprovalDialog(
                         )
                     }
                 }
+                // v1.0.27 (117): graduated consent for this low-risk
+                // repeated action — «مرة» is the confirm button below;
+                // these two grant more. Sensitive actions never reach
+                // this block (the gate offers it for OPEN_APP only).
+                if (showGraduatedOptions) {
+                    Text(
+                        text = "هذا الإجراء منخفض الخطر ويتكرر — يمكنك السماح به دون سؤال في كل مرة:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CyberTextSecondary
+                    )
+                    OutlinedButton(
+                        onClick = onApproveForSession,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("approve_session_button"),
+                        border = BorderStroke(1.dp, CyberElectricCyan.copy(alpha = 0.6f))
+                    ) {
+                        Text(text = "اسمح لهذه المحادثة", color = CyberElectricCyan)
+                    }
+                    OutlinedButton(
+                        onClick = onApproveAlways,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("approve_always_button"),
+                        border = BorderStroke(1.dp, CyberElectricCyan.copy(alpha = 0.6f))
+                    ) {
+                        Text(text = "اسمح دائماً", color = CyberElectricCyan)
+                    }
+                    Text(
+                        text = "يمكنك إلغاء المنح من زر التراجع في سجل الأفعال.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CyberTextSecondary
+                    )
+                }
             }
         },
         confirmButton = {
@@ -540,7 +582,10 @@ fun SensitiveStepApprovalDialog(
                     contentColor = CyberOnCyan
                 )
             ) {
-                Text(text = "موافق، نفّذ الآن", fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (showGraduatedOptions) "مرة واحدة" else "موافق، نفّذ الآن",
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {
