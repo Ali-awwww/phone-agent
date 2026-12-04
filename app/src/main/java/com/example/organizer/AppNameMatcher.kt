@@ -70,7 +70,20 @@ object AppNameMatcher {
         listOf("جي ميل", "جيميل", "بريد", "gmail") to listOf("gmail", "gm"),
         listOf("حاسبة", "الحاسبة", "اله حاسبة", "calculator") to listOf("calculator"),
         listOf("تقويم", "التقويم", "calendar") to listOf("calendar"),
-        listOf("معرض", "المعرض", "الصور", "gallery", "photos") to listOf("gallery", "photos")
+        listOf("معرض", "المعرض", "الصور", "gallery", "photos") to listOf("gallery", "photos"),
+        // v1.0.29 (fuzzy layer): Subway Surfers — «سبواي» is the common
+        // Arabic name; the game was unreachable by any spelling before
+        // (no alias, and its phonetic skeleton is too short to match).
+        listOf("سبواي", "سابواي", "سبوي", "سبواي سيرفرز", "سيرفرز", "subway", "subway surfers", "surfers") to listOf("subway", "surfers"),
+        listOf("كاندي كراش", "كاندي", "كاندي كراش ساغا", "candy", "candy crush") to listOf("candy", "crush"),
+        listOf("كلاش", "كلاش اوف كلانس", "كلاش أوف كلانس", "clash", "clash of clans") to listOf("clash"),
+        listOf("لودو", "لودو كينج", "ludo") to listOf("ludo"),
+        // v1.0.29 (fuzzy layer): adhkar — the phone agent holds no dhikr
+        // data of its own, so «أذكار الصباح» opens the app that does:
+        // Muslim Assistant (package segment «qabas», verified from its
+        // applicationId com.aistudio.qabas.kxmpzq). No dhikr text is
+        // stored here — the alias only routes to the app.
+        listOf("مساعد المسلم", "اذكار", "أذكار", "اذكار الصباح", "اذكار المساء", "اذكار النوم", "qabas") to listOf("qabas")
     )
 
     fun normalize(raw: String): String {
@@ -143,12 +156,66 @@ object AppNameMatcher {
                 'ل' -> out.append('l')
                 'م' -> out.append('m')
                 'ن' -> out.append('n')
-                'و' -> out.append('o')
+                // v1.0.29 (fuzzy layer): 'و' is a consonant 'w' here, not
+                // a vowel 'o' — the old mapping dropped it from the
+                // skeleton («سبواي» -> «sboai» -> skeleton «sb», too
+                // short to match anything). Now «سبواي» -> «sbway».
+                'و' -> out.append('w')
                 'ي' -> out.append('i')
                 in 'a'..'z', in '0'..'9' -> out.append(ch)
             }
         }
         return out.toString()
+    }
+
+    /**
+     * v1.0.29 (fuzzy layer): transliteration Latine -> Arabic — the
+     * reverse case (an Arabic app name typed in Latin letters, e.g.
+     * «sibaq» for «سباق المعلومات», «qabas» for «قبس»). Digraphs first
+     * (sh/kh/gh/th/dh/ph/ch), then single letters; Arabizi digits
+     * (3=ع, 7=ح, 2=ء, 5=خ, 8=غ, 6=ط, 9=ص). Best-effort: «h» maps to «ه»
+     * (the skeleton collapses ح/ه anyway) and the result is always
+     * compared with Levenshtein tolerance, never required exact.
+     */
+    fun transliterateLatinToArabic(input: String): String {
+        val lower = input.lowercase().trim()
+        if (lower.isEmpty() || containsArabic(lower)) return lower
+        val digraphs = mapOf(
+            "sh" to "ش", "kh" to "خ", "gh" to "غ", "th" to "ث",
+            "dh" to "ذ", "ph" to "ف", "ch" to "تش"
+        )
+        val singles = mapOf(
+            'a' to "ا", 'b' to "ب", 't' to "ت", 'j' to "ج",
+            'h' to "ه", 'd' to "د", 'r' to "ر", 'z' to "ز",
+            's' to "س", 'f' to "ف", 'q' to "ق", 'k' to "ك",
+            'l' to "ل", 'm' to "م", 'n' to "ن", 'w' to "و",
+            'y' to "ي", 'i' to "ي", 'o' to "و", 'u' to "و",
+            'e' to "ا", 'v' to "ف", 'p' to "ب", 'c' to "ك", 'g' to "ق",
+            '3' to "ع", '7' to "ح", '2' to "ء", '5' to "خ",
+            '8' to "غ", '6' to "ط", '9' to "ص"
+        )
+        val out = StringBuilder(lower.length)
+        var i = 0
+        while (i < lower.length) {
+            val ch = lower[i]
+            if (ch == ' ' || ch == '-' || ch == '_' || ch == '.') {
+                out.append(' ')
+                i++
+                continue
+            }
+            if (i + 1 < lower.length) {
+                val two = lower.substring(i, i + 2)
+                val mapped = digraphs[two]
+                if (mapped != null) {
+                    out.append(mapped)
+                    i += 2
+                    continue
+                }
+            }
+            out.append(singles[ch] ?: "")
+            i++
+        }
+        return out.toString().replace(Regex("\\s+"), " ").trim()
     }
 
     /**
@@ -160,6 +227,13 @@ object AppNameMatcher {
         } else {
             normalize(latinOrMixed)
         }
+        // v1.0.29 (§9.1ب): SYMMETRIC folding on both sides — the query
+        // and the label are folded the same way, so an English name still
+        // matches itself: w->o (a Latin «w» for و meets the «o» the old
+        // transliteration produced), g->k (Levantine ق pronounced «g»),
+        // Arabizi 3->a (ع), 7->h (ح), 2 dropped (ء). Collision rate
+        // (two different names folding to one skeleton) is measured in
+        // the harness battery — see Fuzzy1029Test.
         val mapped = latin
             .replace("ph", "f")
             .replace("sh", "s")
@@ -168,6 +242,11 @@ object AppNameMatcher {
             .replace('v', 'f')
             .replace('c', 'k')
             .replace('q', 'k')
+            .replace('g', 'k')
+            .replace('w', 'o')
+            .replace('3', 'a')
+            .replace('7', 'h')
+            .replace("2", "")
             .replace('z', 's')
             .replace(Regex("[^a-z0-9]"), "")
 
@@ -240,6 +319,13 @@ object AppNameMatcher {
         val compactNoAlQ = compactKey(noAlQuery)
         val queryHints = resolveAliasHints(stripped, compactQ)
         val queryTranslit = transliterateArabicToLatin(stripped)
+        // v1.0.29 (fuzzy layer): reverse transliteration, only when the
+        // query has no Arabic letters at all.
+        val queryLatinToArabic = if (!containsArabic(stripped)) {
+            transliterateLatinToArabic(stripped)
+        } else {
+            ""
+        }
         val querySkeleton = phoneticSkeleton(stripped)
         val querySkeletonNoLead = if (querySkeleton.length >= 4 && querySkeleton[0] in charArrayOf('a', 'e', 'i', 'o', 'u')) {
             querySkeleton.drop(1)
@@ -256,6 +342,7 @@ object AppNameMatcher {
                 compactNoAlQ = compactNoAlQ,
                 queryHints = queryHints,
                 queryTranslit = queryTranslit,
+                queryLatinToArabic = queryLatinToArabic,
                 querySkeleton = querySkeleton,
                 querySkeletonNoLead = querySkeletonNoLead
             )
@@ -292,13 +379,49 @@ object AppNameMatcher {
         }
     }
 
+    /**
+     * v1.0.29 (fuzzy layer + item 159): every name an app is known by —
+     * its label, the alias-dictionary triggers that resolve to it, and
+     * both transliterations of its label. The per-app report stores
+     * these so Gemini does not fail where the local layer succeeds.
+     */
+    fun aliasesForApp(app: InstalledAppInfo): List<String> {
+        val out = linkedSetOf<String>()
+        out.add(app.label)
+        val normLabel = normalize(app.label)
+        val compactLabel = compactKey(normLabel)
+        val pkgSegments = app.packageName.lowercase().split('.').filter { it.isNotBlank() }
+        for ((triggers, targets) in BILINGUAL_ALIASES) {
+            val hits = targets.any { target ->
+                val ct = compactKey(target)
+                compactLabel == ct || compactLabel.contains(ct) ||
+                    pkgSegments.any { it == ct || it.contains(ct) }
+            }
+            if (hits) out.addAll(triggers)
+        }
+        val latin = transliterateArabicToLatin(app.label)
+        if (latin.isNotBlank()) out.add(latin)
+        if (!containsArabic(app.label)) {
+            val arabic = transliterateLatinToArabic(app.label)
+            if (arabic.isNotBlank()) out.add(arabic)
+        }
+        return out.toList()
+    }
+
+    // v1.0.29 (§9.1ج): NO silent pick — on MultipleMatches this returns
+    // null so the caller ASKS instead of opening the wrong app (the old
+    // code took candidates.firstOrNull() silently: the highest score
+    // then the shortest label, which can be the wrong app). Callers
+    // that can ask (CommandsViewModel's open-app path) use match()
+    // directly and show the disambiguation; verification paths treat
+    // null as "not found".
     fun findBestMatch(
         rawQuery: String,
         installedApps: List<InstalledAppInfo>
     ): InstalledAppInfo? {
         return when (val res = match(rawQuery, installedApps)) {
             is AppMatchResult.SingleMatch -> res.app
-            is AppMatchResult.MultipleMatches -> res.candidates.firstOrNull()
+            is AppMatchResult.MultipleMatches -> null
             is AppMatchResult.NoMatch -> null
         }
     }
@@ -334,6 +457,30 @@ object AppNameMatcher {
                 }
             }
         }
+        // جولة الإصلاح v1.0.29 (QA F2): تحمّل خطأ إملائياً واحداً في
+        // اسم التطبيق أيضاً — نفس مطابقة المطابق (Levenshtein-1 على
+        // الصيغة المدمجة). بدونه كان تصحيح الفعل وحده بلا فائدة:
+        // «افتخ واتصاب» يُصحَّح فعلها إلى «افتح» ثم يفشل الدليل على
+        // «واتصاب» فيسقط الأمر إلى حديث صغير رغم أن المطابق نفسه
+        // كان سيحلّ «واتصاب» إلى «واتساب». وبنفس قاعدة «لا اختيار
+        // صامت عند الغموض»: يُقبل الرمز فقط إن كان على بُعد 1 من
+        // اسم واحد معروف بالضبط — فإن طابق اسمين («نير» من «نور»
+        // و«نار») فلا دليل ويبقى الأمر حديثاً صغيراً.
+        for (tok in cmdTokens) {
+            if (tok.length < 3) continue
+            val compactTok = compactKey(tok)
+            if (compactTok.length < 3) continue
+            val matches = knownAppNames.filter { label ->
+                val normLabel = normalize(label)
+                val compactLabel = compactKey(normLabel)
+                if (levenshteinDistance(compactTok, compactLabel) <= 1) return@filter true
+                normLabel.split(' ').filter { it.isNotBlank() }.any { word ->
+                    val compactWord = compactKey(word)
+                    compactWord.length >= 3 && levenshteinDistance(compactTok, compactWord) <= 1
+                }
+            }.distinct()
+            if (matches.size == 1) return true
+        }
         return false
     }
 
@@ -345,6 +492,7 @@ object AppNameMatcher {
         compactNoAlQ: String,
         queryHints: List<String>,
         queryTranslit: String,
+        queryLatinToArabic: String,
         querySkeleton: String,
         querySkeletonNoLead: String
     ): ScoredAppCandidate? {
@@ -409,6 +557,30 @@ object AppNameMatcher {
                 (querySkeletonNoLead.length >= 4 && labelSkeletonNoLead.startsWith(querySkeletonNoLead))
             ) {
                 return ScoredAppCandidate(app, 0.84f, "phonetic_prefix")
+            }
+        }
+
+        // 5b. v1.0.29 (fuzzy layer): Latin query against an Arabic label
+        // («sibaq» -> «سباق») — exact after transliteration, else
+        // Levenshtein-tolerant like step 6.
+        if (queryLatinToArabic.isNotBlank()) {
+            val compactLatinAr = compactKey(normalize(queryLatinToArabic))
+            if (compactLatinAr.isNotEmpty()) {
+                if (compactLatinAr == compactLabel) {
+                    return ScoredAppCandidate(app, 0.95f, "latin_translit_exact")
+                }
+                if (compactLatinAr.length >= 3 && compactLabel.length >= 3) {
+                    val maxLen = max(compactLatinAr.length, compactLabel.length)
+                    val allowed = when {
+                        maxLen <= 5 -> 1
+                        maxLen <= 9 -> 2
+                        else -> 3
+                    }
+                    val dist = levenshteinDistance(compactLatinAr, compactLabel)
+                    if (dist <= allowed) {
+                        return ScoredAppCandidate(app, 0.88f - dist * 0.06f, "latin_translit_typo")
+                    }
+                }
             }
         }
 
