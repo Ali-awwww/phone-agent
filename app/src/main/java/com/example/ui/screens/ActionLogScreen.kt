@@ -51,16 +51,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.local.ActionLogEntity
 import com.example.data.local.ActionStatus
-import com.example.ui.components.CyberPanelCard
+import com.example.ui.components.ApplePanelCard
 import com.example.ui.components.TrashBinContent
-import com.example.ui.theme.CyberBorderGlow
-import com.example.ui.theme.CyberElectricBlue
-import com.example.ui.theme.CyberElectricCyan
-import com.example.ui.theme.CyberOnCyan
-import com.example.ui.theme.CyberSurfaceElevated
-import com.example.ui.theme.CyberSurfaceNavy
-import com.example.ui.theme.CyberTextPrimary
-import com.example.ui.theme.CyberTextSecondary
+import com.example.ui.theme.AppleSeparator
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleCardSecondary
+import com.example.ui.theme.AppleCardSurface
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCancelledContainer
 import com.example.ui.theme.StatusCyanInfoContainer
@@ -104,7 +104,7 @@ fun ActionLogScreen(
                     text = if (showTrashSection) "سلة المهملات المحلية" else stringResource(R.string.logs_title),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                    color = CyberTextPrimary,
+                    color = AppleTextPrimary,
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 if (!showTrashSection && state.logs.isNotEmpty()) {
@@ -132,12 +132,12 @@ fun ActionLogScreen(
                         .testTag("tab_action_logs"),
                     shape = androidx.compose.foundation.shape.CircleShape,
                     colors = FilterChipDefaults.filterChipColors(
-                        containerColor = CyberSurfaceNavy,
-                        labelColor = CyberTextPrimary,
-                        selectedContainerColor = CyberElectricBlue,
-                        selectedLabelColor = CyberOnCyan
+                        containerColor = AppleCardSurface,
+                        labelColor = AppleTextPrimary,
+                        selectedContainerColor = AppleTeal,
+                        selectedLabelColor = AppleTextPrimary
                     ),
-                    border = BorderStroke(0.8.dp, if (!showTrashSection) CyberElectricCyan else CyberBorderGlow),
+                    border = BorderStroke(0.8.dp, if (!showTrashSection) AppleTeal else AppleSeparator),
                     leadingIcon = {
                         Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
@@ -155,12 +155,12 @@ fun ActionLogScreen(
                         .testTag("tab_trash_bin"),
                     shape = androidx.compose.foundation.shape.CircleShape,
                     colors = FilterChipDefaults.filterChipColors(
-                        containerColor = CyberSurfaceNavy,
-                        labelColor = CyberTextPrimary,
-                        selectedContainerColor = CyberElectricBlue,
-                        selectedLabelColor = CyberOnCyan
+                        containerColor = AppleCardSurface,
+                        labelColor = AppleTextPrimary,
+                        selectedContainerColor = AppleTeal,
+                        selectedLabelColor = AppleTextPrimary
                     ),
-                    border = BorderStroke(0.8.dp, if (showTrashSection) CyberElectricCyan else CyberBorderGlow),
+                    border = BorderStroke(0.8.dp, if (showTrashSection) AppleTeal else AppleSeparator),
                     leadingIcon = {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
@@ -171,9 +171,9 @@ fun ActionLogScreen(
             if (showClearLogsConfirmDialog) {
                 AlertDialog(
                     onDismissRequest = { showClearLogsConfirmDialog = false },
-                    containerColor = CyberSurfaceNavy,
+                    containerColor = AppleCardSurface,
                     titleContentColor = StatusCancelled,
-                    textContentColor = CyberTextPrimary,
+                    textContentColor = AppleTextPrimary,
                     title = {
                         Text(
                             text = "تأكيد مسح سجل التنفيذ",
@@ -210,9 +210,9 @@ fun ActionLogScreen(
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("cancel_clear_logs_button"),
-                            border = BorderStroke(1.dp, CyberBorderGlow)
+                            border = BorderStroke(1.dp, AppleSeparator)
                         ) {
-                            Text("إلغاء", color = CyberTextPrimary)
+                            Text("إلغاء", color = AppleTextPrimary)
                         }
                     }
                 )
@@ -226,12 +226,12 @@ fun ActionLogScreen(
                             onClick = { viewModel.setFilter(null) },
                             shape = androidx.compose.foundation.shape.CircleShape,
                             colors = FilterChipDefaults.filterChipColors(
-                                containerColor = CyberSurfaceNavy,
-                                labelColor = CyberTextPrimary,
-                                selectedContainerColor = CyberElectricBlue,
-                                selectedLabelColor = CyberOnCyan
+                                containerColor = AppleCardSurface,
+                                labelColor = AppleTextPrimary,
+                                selectedContainerColor = AppleTeal,
+                                selectedLabelColor = AppleTextPrimary
                             ),
-                            border = BorderStroke(0.8.dp, if (state.selectedFilter == null) CyberElectricCyan else CyberBorderGlow),
+                            border = BorderStroke(0.8.dp, if (state.selectedFilter == null) AppleTeal else AppleSeparator),
                             label = { Text("الكل") }
                         )
                     }
@@ -249,12 +249,12 @@ fun ActionLogScreen(
                             onClick = { viewModel.setFilter(status) },
                             shape = androidx.compose.foundation.shape.CircleShape,
                             colors = FilterChipDefaults.filterChipColors(
-                                containerColor = CyberSurfaceNavy,
-                                labelColor = CyberTextPrimary,
-                                selectedContainerColor = CyberElectricBlue,
-                                selectedLabelColor = CyberOnCyan
+                                containerColor = AppleCardSurface,
+                                labelColor = AppleTextPrimary,
+                                selectedContainerColor = AppleTeal,
+                                selectedLabelColor = AppleTextPrimary
                             ),
-                            border = BorderStroke(0.8.dp, if (selected) CyberElectricCyan else CyberBorderGlow),
+                            border = BorderStroke(0.8.dp, if (selected) AppleTeal else AppleSeparator),
                             label = { Text(status.labelAr) }
                         )
                     }
@@ -265,7 +265,7 @@ fun ActionLogScreen(
                 Surface(
                     shape = MaterialTheme.shapes.small,
                     color = StatusCyanInfoContainer,
-                    border = BorderStroke(1.dp, CyberElectricCyan)
+                    border = BorderStroke(1.dp, AppleTeal)
                 ) {
                     Row(
                         modifier = Modifier
@@ -277,11 +277,11 @@ fun ActionLogScreen(
                         Text(
                             msg,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = CyberTextPrimary,
+                            color = AppleTextPrimary,
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = { viewModel.clearFeedback() }) {
-                            Text("إغلاق", color = CyberElectricCyan)
+                            Text("إغلاق", color = AppleTeal)
                         }
                     }
                 }
@@ -315,13 +315,13 @@ fun ActionLogScreen(
                             imageVector = Icons.Rounded.History,
                             contentDescription = null,
                             modifier = Modifier.size(64.dp),
-                            tint = CyberElectricCyan.copy(alpha = 0.7f)
+                            tint = AppleTeal.copy(alpha = 0.7f)
                         )
                         Text(
                             text = stringResource(R.string.logs_empty),
                             style = MaterialTheme.typography.bodyLarge,
                             textAlign = TextAlign.Center,
-                            color = CyberTextSecondary
+                            color = AppleTextSecondary
                         )
                     }
                 }
@@ -346,11 +346,11 @@ fun ActionLogScreen(
                                     .height(48.dp)
                                     .testTag("load_more_logs_button"),
                                 shape = MaterialTheme.shapes.small,
-                                border = BorderStroke(1.dp, CyberElectricCyan)
+                                border = BorderStroke(1.dp, AppleTeal)
                             ) {
                                 Text(
                                     text = "تحميل المزيد (${state.logs.size} / ${state.totalCount})",
-                                    color = CyberElectricCyan,
+                                    color = AppleTeal,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
@@ -372,7 +372,7 @@ private fun ActionLogItemCard(
         ActionStatus.SUCCESS -> StatusSuccessContainer to StatusSuccess
         ActionStatus.PENDING_APPROVAL, ActionStatus.UNVERIFIED -> StatusPendingContainer to StatusPending
         ActionStatus.CANCELLED, ActionStatus.FAILED -> StatusCancelledContainer to StatusCancelled
-        ActionStatus.UNDONE -> CyberSurfaceElevated to CyberTextSecondary
+        ActionStatus.UNDONE -> AppleCardSecondary to AppleTextSecondary
     }
 
     val formattedTime = remember(log.timestamp) {
@@ -380,7 +380,7 @@ private fun ActionLogItemCard(
             .format(Date(log.timestamp))
     }
 
-    CyberPanelCard {
+    ApplePanelCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -396,7 +396,7 @@ private fun ActionLogItemCard(
                     text = log.title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = CyberTextPrimary,
+                    color = AppleTextPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(8.dp))
@@ -419,7 +419,7 @@ private fun ActionLogItemCard(
                 Text(
                     text = log.details,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = CyberTextSecondary
+                    color = AppleTextSecondary
                 )
             }
 
@@ -431,7 +431,7 @@ private fun ActionLogItemCard(
                 Text(
                     text = formattedTime,
                     style = MaterialTheme.typography.labelMedium,
-                    color = CyberTextSecondary,
+                    color = AppleTextSecondary,
                     modifier = Modifier.weight(1f, fill = false)
                 )
 
@@ -439,7 +439,7 @@ private fun ActionLogItemCard(
                     OutlinedButton(
                         onClick = onUndo,
                         shape = MaterialTheme.shapes.small,
-                        border = BorderStroke(1.dp, CyberElectricCyan),
+                        border = BorderStroke(1.dp, AppleTeal),
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("undo_action_${log.id}")
@@ -447,11 +447,11 @@ private fun ActionLogItemCard(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Undo,
                             contentDescription = null,
-                            tint = CyberElectricCyan,
+                            tint = AppleTeal,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.logs_undo), color = CyberElectricCyan)
+                        Text(stringResource(R.string.logs_undo), color = AppleTeal)
                     }
                 }
             }
