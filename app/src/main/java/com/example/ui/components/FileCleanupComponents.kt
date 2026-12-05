@@ -48,16 +48,16 @@ import androidx.compose.ui.unit.dp
 import com.example.files.FileCleanupBatch
 import com.example.files.TrashItemRecord
 import com.example.files.formatFileSize
-import com.example.ui.theme.CyberBgDeep
-import com.example.ui.theme.CyberBorderGlow
-import com.example.ui.theme.CyberElectricBlue
-import com.example.ui.theme.CyberElectricCyan
-import com.example.ui.theme.CyberOnCyan
-import com.example.ui.theme.CyberSoftCyan
-import com.example.ui.theme.CyberSurfaceElevated
-import com.example.ui.theme.CyberSurfaceNavy
-import com.example.ui.theme.CyberTextPrimary
-import com.example.ui.theme.CyberTextSecondary
+import com.example.ui.theme.AppleBgNavy
+import com.example.ui.theme.AppleSeparator
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTealSoft
+import com.example.ui.theme.AppleCardSecondary
+import com.example.ui.theme.AppleCardSurface
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCancelledContainer
 import com.example.ui.theme.StatusPending
@@ -71,13 +71,13 @@ fun FilePermissionExplanationDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CyberSurfaceNavy,
+        containerColor = AppleCardSurface,
         shape = RoundedCornerShape(22.dp),
         icon = {
             Icon(
                 imageVector = Icons.Rounded.FolderOpen,
                 contentDescription = null,
-                tint = CyberElectricCyan
+                tint = AppleTeal
             )
         },
         title = {
@@ -85,7 +85,7 @@ fun FilePermissionExplanationDialog(
                 text = "صلاحية فحص ملفات الهاتف",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = CyberTextPrimary
+                color = AppleTextPrimary
             )
         },
         text = {
@@ -96,7 +96,7 @@ fun FilePermissionExplanationDialog(
                 Text(
                     text = "لفحص تخزين الهاتف بالكامل والعثور على المجلدات الفارغة والملفات المؤقتة والمكررة والكبيرة، يحتاج الوكيل إلى إذن «الوصول إلى كل الملفات» (MANAGE_EXTERNAL_STORAGE).",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = CyberTextPrimary
+                    color = AppleTextPrimary
                 )
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -118,14 +118,14 @@ fun FilePermissionExplanationDialog(
                                 "• لن يُحذف أي عنصر دون موافقتك الصريحة على كل دفعة.\n" +
                                 "• المحذوفات تُنقل إلى سلة المهملات لمدة 7 أيام ويمكنك استعادتها.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = CyberTextPrimary
+                            color = AppleTextPrimary
                         )
                     }
                 }
                 Text(
                     text = "إذا رفضت الصلاحية، سيتابع الوكيل الفحص داخل المجلدات المتاحة بالتخزين المحدود (التنزيلات والمستندات والوسائط).",
                     style = MaterialTheme.typography.bodySmall,
-                    color = CyberTextSecondary
+                    color = AppleTextSecondary
                 )
             }
         },
@@ -137,8 +137,8 @@ fun FilePermissionExplanationDialog(
                     .testTag("grant_all_files_permission_button"),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = CyberElectricBlue,
-                    contentColor = CyberOnCyan
+                    containerColor = AppleTeal,
+                    contentColor = AppleTextPrimary
                 )
             ) {
                 Text("منح صلاحية كل الملفات", fontWeight = FontWeight.Bold)
@@ -151,9 +151,9 @@ fun FilePermissionExplanationDialog(
                     .height(48.dp)
                     .testTag("fallback_scoped_storage_button"),
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, CyberBorderGlow)
+                border = BorderStroke(1.dp, AppleSeparator)
             ) {
-                Text("متابعة بالتخزين المحدود", color = CyberTextPrimary)
+                Text("متابعة بالتخزين المحدود", color = AppleTextPrimary)
             }
         }
     )
@@ -173,7 +173,7 @@ fun FileCleanupBatchApprovalDialog(
 
     AlertDialog(
         onDismissRequest = onCancelBatch,
-        containerColor = CyberSurfaceNavy,
+        containerColor = AppleCardSurface,
         shape = RoundedCornerShape(22.dp),
         icon = {
             Icon(
@@ -188,12 +188,12 @@ fun FileCleanupBatchApprovalDialog(
                     text = "موافقة على حذف ${batch.titleAr}",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = CyberTextPrimary
+                    color = AppleTextPrimary
                 )
                 Text(
                     text = "عدد العناصر: ${batch.items.size} • الحجم الإجمالي: $totalSizeLabel",
                     style = MaterialTheme.typography.labelMedium,
-                    color = CyberSoftCyan
+                    color = AppleTealSoft
                 )
             }
         },
@@ -223,7 +223,7 @@ fun FileCleanupBatchApprovalDialog(
                         Text(
                             text = "ستُنقل العناصر الموافَق عليها إلى سلة المهملات لمدة 7 أيام، مع التحقق من فراغ المجلدات لحظة الحذف.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = CyberTextPrimary
+                            color = AppleTextPrimary
                         )
                     }
                 }
@@ -237,8 +237,8 @@ fun FileCleanupBatchApprovalDialog(
                     items(batch.items, key = { it.path }) { item ->
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = CyberSurfaceElevated,
-                            border = BorderStroke(0.75.dp, CyberBorderGlow.copy(alpha = 0.65f))
+                            color = AppleCardSecondary,
+                            border = BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.65f))
                         ) {
                             Column(
                                 modifier = Modifier
@@ -255,7 +255,7 @@ fun FileCleanupBatchApprovalDialog(
                                         text = item.name,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = CyberTextPrimary,
+                                        color = AppleTextPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
@@ -264,14 +264,14 @@ fun FileCleanupBatchApprovalDialog(
                                     Text(
                                         text = if (item.isDirectory) "مجلد فارغ" else formatFileSize(item.sizeBytes),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = CyberElectricCyan,
+                                        color = AppleTeal,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                                 Text(
                                     text = item.path,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = CyberTextSecondary
+                                    color = AppleTextSecondary
                                 )
                             }
                         }
@@ -301,9 +301,9 @@ fun FileCleanupBatchApprovalDialog(
                     .height(48.dp)
                     .testTag("cancel_file_batch_button"),
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, CyberBorderGlow)
+                border = BorderStroke(1.dp, AppleSeparator)
             ) {
-                Text("إلغاء الدفعة", color = CyberTextPrimary)
+                Text("إلغاء الدفعة", color = AppleTextPrimary)
             }
         }
     )
@@ -328,8 +328,8 @@ fun TrashBinContent(
     ) {
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = CyberSurfaceElevated,
-            border = BorderStroke(0.75.dp, CyberBorderGlow.copy(alpha = 0.65f))
+            color = AppleCardSecondary,
+            border = BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.65f))
         ) {
             Column(
                 modifier = Modifier
@@ -345,12 +345,12 @@ fun TrashBinContent(
                     },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = CyberElectricCyan
+                    color = AppleTeal
                 )
                 Text(
                     text = "تُحفظ العناصر المحذوفة محلياً لمدة 7 أيام مع إمكانية التراجع والاستعادة، ثم تُحذف نهائياً تلقائياً عند انتهاء المدة.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = CyberTextSecondary
+                    color = AppleTextSecondary
                 )
             }
         }
@@ -372,8 +372,8 @@ fun TrashBinContent(
                             .testTag("restore_all_trash_button"),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = CyberElectricBlue,
-                            contentColor = CyberOnCyan
+                            containerColor = AppleTeal,
+                            contentColor = AppleTextPrimary
                         )
                     ) {
                         Icon(
@@ -426,7 +426,7 @@ fun TrashBinContent(
             Text(
                 text = "لا توجد ملفات أو مجلدات في سلة المهملات.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = CyberTextSecondary,
+                color = AppleTextSecondary,
                 modifier = Modifier.padding(vertical = 8.dp)
             )
         } else {
@@ -440,8 +440,8 @@ fun TrashBinContent(
                     Surface(
                         modifier = Modifier.testTag("trash_item_card_${item.id}"),
                         shape = RoundedCornerShape(14.dp),
-                        color = CyberBgDeep,
-                        border = BorderStroke(0.8.dp, CyberBorderGlow.copy(alpha = 0.7f))
+                        color = AppleBgNavy,
+                        border = BorderStroke(0.8.dp, AppleSeparator.copy(alpha = 0.7f))
                     ) {
                         Column(
                             modifier = Modifier
@@ -458,7 +458,7 @@ fun TrashBinContent(
                                     text = item.name,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = CyberTextPrimary,
+                                    color = AppleTextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
@@ -474,7 +474,7 @@ fun TrashBinContent(
                             Text(
                                 text = "${if (item.isDirectory) "مجلد فارغ" else formatFileSize(item.sizeBytes)} • ${item.originalPath}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CyberTextSecondary
+                                color = AppleTextSecondary
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -488,8 +488,8 @@ fun TrashBinContent(
                                         .testTag("restore_trash_item_${item.id}"),
                                     shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = CyberElectricBlue,
-                                        contentColor = CyberOnCyan
+                                        containerColor = AppleTeal,
+                                        contentColor = AppleTextPrimary
                                     )
                                 ) {
                                     Icon(
@@ -542,13 +542,13 @@ fun FileTrashDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("file_trash_dialog"),
-        containerColor = CyberSurfaceNavy,
+        containerColor = AppleCardSurface,
         shape = RoundedCornerShape(22.dp),
         icon = {
             Icon(
                 imageVector = Icons.Rounded.DeleteSweep,
                 contentDescription = null,
-                tint = CyberElectricCyan
+                tint = AppleTeal
             )
         },
         title = {
@@ -556,7 +556,7 @@ fun FileTrashDialog(
                 text = "سلة المهملات المحلية (7 أيام)",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = CyberTextPrimary
+                color = AppleTextPrimary
             )
         },
         text = {
@@ -575,7 +575,7 @@ fun FileTrashDialog(
                     .height(48.dp)
                     .testTag("close_trash_dialog_button")
             ) {
-                Text("إغلاق", color = CyberElectricCyan, fontWeight = FontWeight.Bold)
+                Text("إغلاق", color = AppleTeal, fontWeight = FontWeight.Bold)
             }
         }
     )
