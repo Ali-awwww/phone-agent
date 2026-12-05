@@ -29,20 +29,22 @@ class GenericTaskEngineTest {
     }
 
     @Test
-    fun `agentic install tap is OFF by default pending Ali Q1 decision`() {
-        // أهم ادعاء أمان في هذا الإصدار: بلا إجابة علي على سؤال Q1 لا ينقر
-        // الوكيل زر «تثبيت» أبداً — علي يضغطه بيده والوكيل يراقب فقط.
-        assertFalse(GenericTaskConfig.AGENTIC_INSTALL_TAP_ENABLED)
+    fun `agentic install tap is ON per Ali Q4(a) decision`() {
+        // قرار علي 2026-12-04 (~15:30، Q4(a)): الوكيل ينقر زر «تثبيت»
+        // بنفسه بعد موافقة علي على التطبيق المحدد — والبوابة لكل تطبيق
+        // على حدة (isInstallTapAllowedFor) ترفض النقر لتطبيق غير
+        // الموافَق عليه. حوار الموافقة نفسه يبقى إلزامياً في الحالتين.
+        assertTrue(GenericTaskConfig.AGENTIC_INSTALL_TAP_ENABLED)
     }
 
     // ---- خطة التثبيت الحتمية ----
 
     @Test
-    fun `default install plan has manual tap step not agent tap`() {
+    fun `default install plan has agent tap step per Ali Q4(a) decision`() {
         val plan = buildInstallPlan(InstallTarget("واتساب", "com.whatsapp"))
         val text = plan.toDisplayTextAr()
-        assertTrue(text.contains("اضغط زر «تثبيت» بنفسك"))
-        assertFalse(text.contains("النقر على زر «تثبيت» في المتجر"))
+        assertTrue(text.contains("النقر على زر «تثبيت» في المتجر"))
+        assertFalse(text.contains("اضغط زر «تثبيت» بنفسك"))
         assertTrue(text.contains("الوكيل لا يشتري"))
         assertEquals(4, plan.steps.size)
     }
