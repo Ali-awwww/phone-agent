@@ -57,9 +57,10 @@ class Phase9AccessibilityUpdateChatTest {
     }
 
     @Test
-    fun testUpdateTimeoutIs30Seconds() {
-        // Requisite 3: GET https://apps-showcase.pages.dev/api/latest بمهلة 30 ثانية
-        assertEquals(30_000, AppUpdateManager.TIMEOUT_MS)
+    fun testUpdateTimeoutIs75Seconds() {
+        // البند 149 (v1.0.29): المهلة 30 ثانية ← 75 ثانية — الجلب على
+        // 2G+VPN عند علي كان يتجاوز 30 ثانية ويفشل.
+        assertEquals(75_000, AppUpdateManager.TIMEOUT_MS)
         assertEquals("https://apps-showcase.pages.dev/api/latest", AppUpdateManager.API_URL)
     }
 
