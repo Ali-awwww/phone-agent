@@ -262,6 +262,11 @@ class CommandExecutor(
             StepActionType.SET_BRIGHTNESS -> executeSetBrightness(step)
             StepActionType.OPEN_APP_INFO -> executeOpenAppInfo(step, installedApps)
             StepActionType.TAP_ELEMENT -> executeAccessibilityTap(step)
+            StepActionType.LONG_PRESS -> executeAccessibilityLongPress(step)
+            StepActionType.SWIPE -> executeAccessibilitySwipe(step)
+            StepActionType.OPEN_NOTIFICATIONS -> executeOpenNotifications()
+            StepActionType.PRESS_HOME -> executePressHome()
+            StepActionType.PRESS_BACK -> executePressBack()
             StepActionType.INPUT_TEXT -> executeAccessibilityInput(step)
             StepActionType.SCROLL_SCREEN -> executeAccessibilityScroll()
             StepActionType.READ_SCREEN_AND_SUMMARIZE -> executeReadAndSummarize(step)
@@ -307,6 +312,8 @@ class CommandExecutor(
                 }
             } else if (executed && step.actionType in listOf(
                     StepActionType.TAP_ELEMENT,
+                    StepActionType.LONG_PRESS,
+                    StepActionType.SWIPE,
                     StepActionType.SCROLL_SCREEN
                 ) && verification.sensitiveUiDetected
             ) {
@@ -602,7 +609,23 @@ class CommandExecutor(
         }
     }
 
-    private fun executeSendMessage(
+    /**
+     * إرسال رسالة (v1.0.30 — البند 141 كاملاً: نهاية-إلى-نهاية).
+     *
+     * سلوكان حسب مصدر الخطوة — وهذا التمييز مقصود وموثّق:
+     * - خطوة مخططة (بلا مستلم — `recipientAr` فارغ): سلوك 1.0.29 —
+     *   يُفتح تطبيق المراسلة بالنص مُعبّأً، وعلي هو من يختار المستلم
+     *   ويرسل بنفسه. الرسالة "فُتحت واجهة الرسالة — راجع وأرسل يدوياً".
+     * - خطوة بأداة (بها مستلم + موافقة صريحة على هذه الرسالة بالذات
+     *   — الموافقة تُفرض في `toolCallToStep` وتُفحص في `authorizeStep`
+     *   قبل الوصول إلى هنا): الوكيل يكمل التدفق بنفسه — يفتح واجهة
+     *   المراسلة، ينقر المحادثة باسم المستلم إن ظهرت كورقة مشاركة،
+     *   يكتب النص إن لم يكن مُعبّأً، ثم ينقر زر الإرسال. أي خطوة
+     *   فرعية تفشل تُبلَّغ بصراحة («فُتحت الواجهة لكن لم أجد زر
+     *   الإرسال — أرسلها بنفسك») بدل ادّعاء نجاح. حالة التسليم
+     *   تُقرأ بعدها في `ScreenVerifier` (علامات واتساب ونحوها).
+     */
+    private suspend fun executeSendMessage(
         step: AgentPlanStep,
         installedApps: List<InstalledAppInfo>
     ): Pair<Boolean, String> {
@@ -631,7 +654,37 @@ class CommandExecutor(
             } else {
                 "بمحتوى «${com.example.security.SensitiveDataScrubber.scrub(messageBody)}»"
             }
-            true to "فُتحت واجهة الرسالة $bodyDesc — راجع وأرسل يدوياً."
+            val recipient = step.recipientAr.trim()
+            if (recipient.isBlank()) {
+                return true to "فُتحت واجهة الرسالة $bodyDesc — راجع وأرسل يدوياً."
+            }
+            // End-to-end: the user approved THIS exact message, so the
+            // agent completes the flow itself — pick the chat, type,
+            // tap send — and reports honestly at the first failure.
+            val service = ScreenStateBridge.getService()
+                ?: return true to "فُتحت واجهة الرسالة $bodyDesc — تعذّر إكمال الإرسال لعدم توفر خدمة إمكانية الوصول؛ أرسلها بنفسك."
+            delay(1_200L)
+            val sheetSnapshot = service.captureCurrentScreen()
+            if (sheetSnapshot != null &&
+                sheetSnapshot.clickableLabels.any { it.contains(recipient, ignoreCase = true) }
+            ) {
+                service.findAndClickHumanLike(recipient)
+                delay(800L)
+            }
+            val afterPick = service.captureCurrentScreen()
+            if (afterPick != null &&
+                afterPick.visibleTexts.none { it.contains(messageBody.trim().take(40), ignoreCase = true) } &&
+                afterPick.editableHints.isNotEmpty()
+            ) {
+                service.findAndInputText(afterPick.editableHints.firstOrNull().orEmpty(), messageBody)
+                delay(500L)
+            }
+            val sent = service.findAndClickHumanLike("إرسال") ||
+                service.findAndClickHumanLike("Send")
+            if (!sent) {
+                return false to "فُتحت واجهة الرسالة $bodyDesc لكن لم أجد زر الإرسال — أرسلها بنفسك."
+            }
+            true to "نُفذ الإرسال $bodyDesc — أتحقق الآن من وصولها."
         } catch (e: Exception) {
             val scrubbedErr = com.example.security.SensitiveDataScrubber.scrubLogMessage(e.localizedMessage)
             false to "تعذر فتح تطبيق المراسلة: $scrubbedErr"
@@ -773,7 +826,16 @@ class CommandExecutor(
     private suspend fun executeAccessibilityTap(step: AgentPlanStep): Pair<Boolean, String> {
         val service = ScreenStateBridge.getService()
             ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        // v1.0.30 (R3): index-based tap — resolve the index against a
+        // FRESH tree and refuse when the label at that index no longer
+        // matches what the model saw (targetLabelAr). Coordinates come
+        // from the tree only, never from the model.
         val target = step.targetQueryOrText.ifBlank { step.titleAr }
+        if (target.startsWith("index:")) {
+            val index = target.removePrefix("index:").trim().toIntOrNull()
+                ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+            return executeIndexedGesture(step, service, index, longPress = false)
+        }
         val clicked = service.findAndClickHumanLike(target)
         val scrubbedTarget = com.example.security.SensitiveDataScrubber.scrub(target)
         return if (clicked) {
@@ -783,10 +845,159 @@ class CommandExecutor(
         }
     }
 
+    /**
+     * Index-based tap / long-press on a freshly captured tree (v1.0.30,
+     * R3). The element list is the SAME filtered list the model was
+     * shown (`indexedElements` — unnamed elements dropped), so index N
+     * means the same element on both sides. When the step carries the
+     * label the model saw (`targetLabelAr`), the fresh element's label
+     * must still match it — otherwise the screen changed under the
+     * model and the gesture is refused with an honest "screen changed,
+     * re-decide" instead of tapping the wrong element.
+     */
+    private suspend fun executeIndexedGesture(
+        step: AgentPlanStep,
+        service: com.example.service.PhoneAgentAccessibilityService,
+        index: Int,
+        longPress: Boolean
+    ): Pair<Boolean, String> {
+        val observation = service.captureDetailedScreenForGame()
+            ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        if (observation.snapshot.hasSensitiveSecurityField) {
+            return false to "توقف التنفيذ لحماية أمانك: الشاشة الحالية تحتوي على حقل كلمة مرور أو بصمة أو دفع."
+        }
+        val element = observation.indexedElements().getOrNull(index)
+            ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        val expectedLabel = step.targetLabelAr.trim()
+        val freshLabel = element.label.trim()
+        // v1.0.30 fix round (F2): exact / word-boundary match, blank
+        // fails closed — see StaleLabelCheck.kt. The old substring
+        // check let «تثبيت» match «إلغاء التثبيت».
+        if (!staleLabelMatches(expectedLabel, freshLabel)) {
+            return false to "تغيّرت الشاشة قبل النقر (العنصر $index صار «$freshLabel» بدل «$expectedLabel») — أعيد القرار من الشاشة الجديدة بدل النقر في المكان الخطأ."
+        }
+        val ok = if (longPress) {
+            service.performLongPressAt(element.centerXRatio, element.centerYRatio)
+        } else {
+            service.performTapAt(element.centerXRatio, element.centerYRatio)
+        }
+        val scrubbedLabel = com.example.security.SensitiveDataScrubber.scrub(element.label)
+        return if (ok) {
+            true to if (longPress) "تم الضغط المطوّل على «$scrubbedLabel»." else "تم الضغط على «$scrubbedLabel»."
+        } else {
+            false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        }
+    }
+
+    private suspend fun executeAccessibilityLongPress(step: AgentPlanStep): Pair<Boolean, String> {
+        val service = ScreenStateBridge.getService()
+            ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        val target = step.targetQueryOrText.ifBlank { step.titleAr }
+        if (target.startsWith("index:")) {
+            val index = target.removePrefix("index:").trim().toIntOrNull()
+                ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+            return executeIndexedGesture(step, service, index, longPress = true)
+        }
+        // Label-based long-press (planned steps): resolve the label to
+        // its bounds first, then long-press at its centre.
+        val bounds = service.findTargetBounds(target)
+            ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        val dm = service.resources.displayMetrics
+        val xRatio = (bounds.exactCenterX() / dm.widthPixels).coerceIn(0.02f, 0.98f)
+        val yRatio = (bounds.exactCenterY() / dm.heightPixels).coerceIn(0.02f, 0.98f)
+        val ok = service.performLongPressAt(xRatio, yRatio)
+        val scrubbedTarget = com.example.security.SensitiveDataScrubber.scrub(target)
+        return if (ok) {
+            true to "تم الضغط المطوّل على «$scrubbedTarget»."
+        } else {
+            false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        }
+    }
+
+    private suspend fun executeAccessibilitySwipe(step: AgentPlanStep): Pair<Boolean, String> {
+        val service = ScreenStateBridge.getService()
+            ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        val direction = step.targetQueryOrText.trim().lowercase()
+        val (sx, sy, ex, ey) = when (direction) {
+            "up", "أعلى", "اعلى", "فوق" -> floatArrayOf(0.5f, 0.78f, 0.5f, 0.28f)
+            "down", "أسفل", "اسفل", "تحت" -> floatArrayOf(0.5f, 0.28f, 0.5f, 0.78f)
+            "left", "يسار" -> floatArrayOf(0.78f, 0.5f, 0.28f, 0.5f)
+            "right", "يمين" -> floatArrayOf(0.28f, 0.5f, 0.78f, 0.5f)
+            else -> return false to "اتجاه تمرير غير مفهوم: «${step.targetQueryOrText}»."
+        }
+        val ok = service.performSwipe(sx, sy, ex, ey)
+        return if (ok) {
+            true to "تم التمرير ${step.targetQueryOrText}."
+        } else {
+            false to "تعذّر التمرير على الشاشة الحالية."
+        }
+    }
+
+    private fun executeOpenNotifications(): Pair<Boolean, String> {
+        val service = ScreenStateBridge.getService()
+            ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        return if (service.openNotifications()) {
+            true to "فُتحت ستارة الإشعارات."
+        } else {
+            false to "تعذّر فتح ستارة الإشعارات."
+        }
+    }
+
+    private fun executePressHome(): Pair<Boolean, String> {
+        val service = ScreenStateBridge.getService()
+            ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        return if (service.pressHome()) {
+            true to "تم الرجوع إلى الشاشة الرئيسية."
+        } else {
+            false to "تعذّر الرجوع إلى الشاشة الرئيسية."
+        }
+    }
+
+    private fun executePressBack(): Pair<Boolean, String> {
+        val service = ScreenStateBridge.getService()
+            ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        return if (service.navigateBack()) {
+            true to "تم الرجوع خطوة إلى الخلف."
+        } else {
+            false to "تعذّر الرجوع إلى الخلف."
+        }
+    }
+
     private fun executeAccessibilityInput(step: AgentPlanStep): Pair<Boolean, String> {
         val service = ScreenStateBridge.getService()
             ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
-        val text = step.targetQueryOrText
+        // v1.0.30: index-based input — resolve the element fresh (same
+        // R3 label check as taps) and type into its label; the text
+        // lives in inputTextAr, not in targetQueryOrText.
+        val target = step.targetQueryOrText
+        if (target.startsWith("index:")) {
+            val index = target.removePrefix("index:").trim().toIntOrNull()
+                ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+            val observation = service.captureDetailedScreenForGame()
+                ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+            if (observation.snapshot.hasSensitiveSecurityField) {
+                return false to "توقف التنفيذ لحماية أمانك: الشاشة الحالية تحتوي على حقل كلمة مرور أو بصمة أو دفع."
+            }
+            val element = observation.indexedElements().getOrNull(index)
+                ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+            val expectedLabel = step.targetLabelAr.trim()
+            val freshLabel = element.label.trim()
+            // v1.0.30 fix round (F2): exact / word-boundary match, blank
+            // fails closed — see StaleLabelCheck.kt.
+            if (!staleLabelMatches(expectedLabel, freshLabel)) {
+                return false to "تغيّرت الشاشة قبل الكتابة (العنصر $index صار «$freshLabel» بدل «$expectedLabel») — أعيد القرار من الشاشة الجديدة."
+            }
+            val text = step.inputTextAr.ifBlank { step.descriptionAr }
+            val ok = service.findAndInputText(element.label, text)
+            val isPrivacyOn = privacyPreferences?.isPrivacyModeEnabled() == true
+            val textDesc = if (isPrivacyOn) "نص محمي" else com.example.security.SensitiveDataScrubber.scrub(text)
+            return if (ok) {
+                true to "تم كتابة «$textDesc» في الحقل الفعلي."
+            } else {
+                false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+            }
+        }
+        val text = target
         val ok = service.findAndInputText(step.targetAppName, text)
         val isPrivacyOn = privacyPreferences?.isPrivacyModeEnabled() == true
         val textDesc = if (isPrivacyOn) "نص محمي" else com.example.security.SensitiveDataScrubber.scrub(text)
