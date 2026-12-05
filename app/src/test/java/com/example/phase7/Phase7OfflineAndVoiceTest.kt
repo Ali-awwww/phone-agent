@@ -198,6 +198,8 @@ class Phase7OfflineAndVoiceTest {
     private fun buildTestEnvironment(
         initialTier: NetworkTier = NetworkTier.OFFLINE,
         failGemini: Boolean = false,
+        // v1.0.31 (C2): يجعل رد Lite يتأخر — لاختبار إيقاف مهمة جارية.
+        blockLiteTextMs: Long = 0L,
         planCallCounter: AtomicInteger = AtomicInteger(0),
         liteCallCounter: AtomicInteger = AtomicInteger(0),
         flashCallCounter: AtomicInteger = AtomicInteger(0),
@@ -243,6 +245,7 @@ class Phase7OfflineAndVoiceTest {
             override suspend fun generateLiteGeneralArabicText(prompt: String): String {
                 liteCallCounter.incrementAndGet()
                 if (failGemini) throw RuntimeException("503 Unavailable")
+                if (blockLiteTextMs > 0) delay(blockLiteTextMs)
                 return "ملخص Lite"
             }
         }
@@ -967,5 +970,32 @@ class Phase7OfflineAndVoiceTest {
         composeRule.onNodeWithText("اقرأ المزيد").assertIsDisplayed()
         composeRule.onNodeWithTag("read_more_button_42").performClick()
         composeRule.onNodeWithText("عرض أقل").assertIsDisplayed()
+    }
+
+    // ==================== v1.0.31 (§7.3) — C2: إيقاف مهمة جارية ====================
+
+    @Test
+    fun `c2 - stopCurrentTask cancels a running Gemini reply, posts INSTANT_STOP, and no reply arrives after`() = runBlocking {
+        val (vm, _, _) = buildTestEnvironment(
+            initialTier = NetworkTier.WIFI,
+            blockLiteTextMs = 30_000L
+        )
+        // سؤال حواري يمر عبر Lite (يتأخر 30 ثانية في المحاكاة).
+        vm.analyzeAndPlanCommand("ما هو الطقس اليوم؟")
+        awaitCondition { vm.state.value.isAnyTaskRunning }
+
+        // إيقاف فوري — نفس الدالة التي يستدعيها زر الإيقاف في شريط الإدخال.
+        vm.stopCurrentTask()
+
+        awaitCondition {
+            chatHistoryRepo.messagesFlow.first().any { it.text.contains("تم إيقاف المهمة") }
+        }
+        // لا رد بعد الإيقاف: انتظر ثانيتين حقيقيتين — الرد المحاكي
+        // ("ملخص Lite") يجب ألا يظهر أبداً بعد إلغاء المهمة.
+        delay(2000)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        val texts = chatHistoryRepo.messagesFlow.first().map { it.text }
+        assertTrue(texts.none { it == "ملخص Lite" })
+        assertFalse(vm.state.value.isAnyTaskRunning)
     }
 }
