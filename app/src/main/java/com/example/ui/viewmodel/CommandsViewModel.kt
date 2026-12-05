@@ -133,6 +133,11 @@ import com.example.security.DisconnectionCategory
 import com.example.security.classifyModelError
 import com.example.security.getActiveProjectId
 import com.example.security.getEffectiveDebugSecret
+import com.example.tools.ScreenshotTreeStats
+import com.example.tools.ToolCallDecision
+import com.example.tools.shouldCaptureScreenshot
+import com.example.tools.toolCallToStep
+import com.example.tools.validateToolCall
 import com.example.verifier.LocalScreenSummarizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1630,6 +1635,9 @@ class CommandsViewModel(
                         nextStepAr = "عرض الخطوات المرقّمة ومراجعة أي إجراء حساس",
                         waitingAr = "انتظار استجابة النموذج (يمكنك الإيقاف في أي لحظة)"
                     )
+                    val foregroundPackage: String? =
+                        ScreenStateBridge.getService()?.captureCurrentScreen()?.packageName
+                            ?.takeIf { it.isNotBlank() }
                     val rawScreenSummary = if (privacyPreferences.isPrivacyModeEnabled()) {
                         ScreenStateBridge.getService()?.captureCurrentScreen()?.toMinimalPrivacyPromptText()
                             ?: "سياق مقتضب (وضع الخصوصية مفعّل)"
@@ -1660,17 +1668,24 @@ class CommandsViewModel(
                         }
                     }.trim()
 
-                    // v1.0.29 (159): تقرير مخزَّن للتطبيق المستهدف (من دخول
-                    // سابق) — يُدمج في الموجّه حتى يخطط Gemini من معرفة
-                    // بالشاشات لا من تخمين. بلا تقرير مخزَّن (الدخول الأول)
-                    // يعمل المسار الحي بلا تقرير، ويُبنى التقرير بعد فتح
-                    // التطبيق ليُستخدم في إعادة التخطيط.
+                    // v1.0.29 (159) + v1.0.30 (159 تلقائياً): تقرير التطبيق
+                    // المستهدف يُضمَّن في الموجّه حتى يخطط Gemini من معرفة
+                    // بالشاشات لا من تخمين. عندما يكون التطبيق المستهدف
+                    // في المقدمة أصلاً، يُبنى التقرير قبل التخطيط إن لم
+                    // يكن طازجاً (`ensureReportBeforeEntry`)؛ وإلا يُستخدم
+                    // المخزَّن من دخول سابق، أو تعمل الخطة بلا تقرير
+                    // ويُبنى التقرير بعد فتح التطبيق ليُستخدم في إعادة
+                    // التخطيط.
                     val targetReportText: String? = runCatching {
                         val match = AppNameMatcher.match(command, installed)
                         val target = (match as? AppMatchResult.SingleMatch)?.app
                         val targetPkg = target?.packageName
                         if (targetPkg.isNullOrBlank() || targetPkg == appContext.packageName) null
-                        else appReportStore?.getStoredReport(targetPkg)?.let { report ->
+                        else appReportStore?.ensureReportBeforeEntry(
+                            targetPkg,
+                            target.label,
+                            foregroundPackage
+                        )?.let { report ->
                             appReportStore.reportPromptText(report, target.label)
                         }
                     }.getOrNull()
@@ -4020,6 +4035,89 @@ class CommandsViewModel(
         }
     }
 
+    /**
+     * v1.0.30 (D1 — hybrid): tool-first replan after a failed or
+     * unverified step — ONE function call decided from the live screen
+     * (numbered tree + text-first screenshot only when the tree cannot
+     * disambiguate, D2), before falling back to the JSON replan.
+     *
+     * Returns the step plus the updated screenshot count, or null (with
+     * the count unchanged except for a screenshot already sent) to fall
+     * through to the JSON replan. The returned step is an ORDINARY
+     * step: the loop top runs it through the same `validateStep` +
+     * `authorizeStep` + `ScreenVerifier` as any planned step — the tool
+     * loop adds no bypass path. Guard refusals (R1 injection, R2/R7
+     * policy, stale-tree same-tap) return null, never a guessed step.
+     * The label the model saw is filled in (`targetLabelAr`) so the
+     * executor refuses the tap when the fresh tree no longer matches
+     * (R3). Tool turns count against the 3-replan cap in the caller.
+     */
+    private suspend fun tryToolStepAfterFailure(
+        goal: String,
+        completedStepsAr: List<String>,
+        failedStep: AgentPlanStep,
+        failureReasonAr: String,
+        appReportText: String,
+        nextStepNumber: Int,
+        screenshotsUsed: Int,
+        onStatusUpdate: (suspend (String) -> Unit)? = null
+    ): Pair<AgentPlanStep?, Int> {
+        val service = ScreenStateBridge.getService() ?: return null to screenshotsUsed
+        val observation = service.captureDetailedScreenForGame() ?: return null to screenshotsUsed
+        val snapshot = observation.snapshot
+        val indexedText = observation.toIndexedPromptText()
+        val liveSummary = buildString {
+            appendLine(snapshot.toCompactPromptText())
+            appendLine("الخطوة الفاشلة: ${failedStep.titleAr} — السبب: $failureReasonAr")
+            append(indexedText)
+        }
+        val stats = ScreenshotTreeStats(
+            clickableCount = observation.elements.count { it.isClickable },
+            namedNodeCount = observation.indexedElements().size,
+            visibleTextCount = snapshot.visibleTexts.size,
+            hasSensitiveField = snapshot.hasSensitiveSecurityField,
+            isWebViewOrGame = false
+        )
+        var used = screenshotsUsed
+        val screenshot = if (shouldCaptureScreenshot(stats, used, lastStepFailedVerification = true)) {
+            service.captureScreenshotForModel()?.also { used++ }
+        } else {
+            null
+        }
+        val meta = runCatching {
+            geminiRepository.decideNextToolCallWithMeta(
+                goal = goal,
+                completedStepsAr = completedStepsAr,
+                liveScreenSummary = liveSummary,
+                appReportText = appReportText,
+                screenshot = screenshot,
+                onStatusUpdate = onStatusUpdate
+            )
+        }.getOrNull() ?: return null to used
+        recordModelRouteUsage(meta, "أداة بعد فشل خطوة")
+        val call = meta.value ?: return null to used
+        val screenTexts = snapshot.visibleTexts + snapshot.clickableLabels
+        val decision = validateToolCall(call, screenTexts) { text ->
+            agentPolicy.findForbiddenCategory(text) != null
+        }
+        if (decision != ToolCallDecision.ALLOW) {
+            // R1/R2/R7: refused or blocked — never execute; fall back
+            // to the JSON replan, which re-decides from the same live
+            // screen.
+            return null to used
+        }
+        val step = toolCallToStep(call, nextStepNumber) ?: return null to used
+        if (com.example.executor.isSameFailedTap(step, failedStep)) return null to used
+        val label = when (call.name) {
+            "tap_element", "long_press_element", "input_text" -> {
+                val index = call.args["element_index"]?.toIntOrNull()
+                index?.let { observation.indexedElements().getOrNull(it)?.label.orEmpty() }.orEmpty()
+            }
+            else -> ""
+        }
+        return step.copy(targetLabelAr = label) to used
+    }
+
     fun executePlanStepByStep(singleStepOnly: Boolean = false) {
         val currentState = _state.value.uiState
         if (currentState !is CommandsUiState.PlanActive) return
@@ -4102,6 +4200,9 @@ class CommandsViewModel(
                 var index = 0
                 var replanCount = 0
                 var replansForCurrentStep = 0
+                // v1.0.30 (D2): screenshots sent in this task — cap 5
+                // (ScreenshotPrep.MAX_SCREENSHOTS_PER_TASK).
+                var screenshotsUsed = 0
                 val replannedStepNumbers = mutableSetOf<Int>()
                 var currentAppReportText: String? = null
                 var currentAppReportPackage: String? = null
@@ -4350,6 +4451,35 @@ class CommandsViewModel(
                             }
                         }
                         break
+                    }
+                    // v1.0.30 (D1): tool-first — one function call from
+                    // the live screen; on any refusal or null, fall
+                    // through to the JSON replan below. A tool step
+                    // counts against the 3-replan cap and, once
+                    // executed, against the 10-step cap like any step.
+                    val toolStepNumber = (steps.maxOfOrNull { it.stepNumber } ?: 0) + 1
+                    val (toolStep, usedAfterTool) = tryToolStepAfterFailure(
+                        goal = plan.originalCommand,
+                        completedStepsAr = succeededList,
+                        failedStep = step,
+                        failureReasonAr = outcome.verification.explanationAr,
+                        appReportText = currentAppReportText.orEmpty(),
+                        nextStepNumber = toolStepNumber,
+                        screenshotsUsed = screenshotsUsed,
+                        onStatusUpdate = { statusMsg ->
+                            _state.update { it.copy(statusNoticeAr = statusMsg, liveDoingNowAr = statusMsg) }
+                        }
+                    )
+                    screenshotsUsed = usedAfterTool
+                    if (toolStep != null) {
+                        replanCount++
+                        replansForCurrentStep++
+                        replannedStepNumbers += toolStepNumber
+                        steps.add(index + 1, toolStep)
+                        plan = plan.copy(steps = steps.toList())
+                        _state.update { it.copy(uiState = CommandsUiState.PlanActive(plan)) }
+                        index++
+                        continue
                     }
                     val liveSnapshot = ScreenStateBridge.getService()?.captureCurrentScreen()
                     val liveSummary = liveSnapshot?.toCompactPromptText()
