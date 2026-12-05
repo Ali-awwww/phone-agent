@@ -2,6 +2,7 @@ package com.example.executor
 
 import android.media.AudioManager
 import com.example.data.local.AgentTaskType
+import com.example.game.PlaySubMode
 import com.example.modes.AgentMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -80,19 +81,39 @@ class ChatIntentRouterTest {
     @Test
     fun `agent mode question gets chat answer not mode switch`() {
         assertTrue(route("ما هو الوضع العادي؟") is ChatRouteIntent.ConversationalChat)
-        assertTrue(route("ما هو وضع التعلم؟") is ChatRouteIntent.ConversationalChat)
-        assertTrue(route("اشرح وضع التعلم") is ChatRouteIntent.ConversationalChat)
+    }
+
+    // ---- v1.0.31 (D3/N8): أوضاع اللعب الفرعية تحل محل أوضاع
+    // التعلّم/التنظيف/السفر — «ما هو وضع المدرب؟» سؤال معلوماتي
+    // يبقى محادثة، و«بدل للمدرب» يبدّل الوضع الفرعي. ----
+
+    @Test
+    fun `play sub-mode question gets chat answer not sub-mode switch`() {
+        assertTrue(route("ما هو وضع المدرب؟") is ChatRouteIntent.ConversationalChat)
+        assertTrue(route("اشرح وضع المدرب") is ChatRouteIntent.ConversationalChat)
+        assertTrue(route("ما هو وضع مساعد اللعبة؟") is ChatRouteIntent.ConversationalChat)
     }
 
     @Test
-    fun `agent mode activation still works after question guard fix`() {
-        val on = route("فعل وضع التعلم") as? ChatRouteIntent.ActivateAgentMode
-        assertTrue(on != null)
-        assertEquals(AgentMode.LEARNING, on?.mode)
-        assertTrue(on?.enable == true)
-        val off = route("اوقف وضع التعلم") as? ChatRouteIntent.ActivateAgentMode
-        assertTrue(off != null)
-        assertFalse(off?.enable == true)
+    fun `play sub-mode activation routes to SelectPlaySubMode`() {
+        val coach = route("بدل للمدرب") as? ChatRouteIntent.SelectPlaySubMode
+        assertTrue(coach != null)
+        assertEquals(PlaySubMode.COACH, coach?.mode)
+        val assistant = route("مساعد اللعبة") as? ChatRouteIntent.SelectPlaySubMode
+        assertTrue(assistant != null)
+        assertEquals(PlaySubMode.GAME_ASSISTANT, assistant?.mode)
+        val slow = route("العب ببطء") as? ChatRouteIntent.SelectPlaySubMode
+        assertTrue(slow != null)
+        assertEquals(PlaySubMode.SLOW_PLAYER, slow?.mode)
+    }
+
+    @Test
+    fun `old agent mode activation phrases no longer switch modes`() {
+        // «فعّل وضع التعلم» لم يعد يطابق أي وضع — لا تفعيل،
+        // والمسار يعود إلى المحادثة (أو إلى قصد آخر) لا إلى
+        // ActivateAgentMode بتعلّم/تنظيف/سفر.
+        val intent = route("فعل وضع التعلم")
+        assertFalse(intent is ChatRouteIntent.ActivateAgentMode)
     }
 
     // ---- L715: سؤال وضع الرنين إجابة محادثة لا خطة رنين ----
