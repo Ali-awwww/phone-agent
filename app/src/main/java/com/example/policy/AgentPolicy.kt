@@ -621,7 +621,10 @@ class AgentPolicy {
     fun validateStep(step: AgentPlanStep): PolicyDecision {
         return validateAction(
             actionType = step.actionType,
-            targetText = step.targetQueryOrText,
+            // v1.0.30 (R7): index-based input keeps its text in
+            // inputTextAr — the policy must see it (password/OTP/PIN
+            // words in the typed text must trip the INPUT_TEXT rule).
+            targetText = step.targetQueryOrText + " " + step.inputTextAr,
             description = step.descriptionAr,
             targetAppName = step.targetAppName,
             expectedScreenHint = step.expectedScreenHint,
