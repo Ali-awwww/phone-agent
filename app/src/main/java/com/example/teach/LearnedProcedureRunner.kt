@@ -2,13 +2,16 @@
 //
 // طبقة فوق BugReportDriver لا بديل عنه: الخطوات المتعلَّمة
 // تُعاد حلّها حياً (هوية دلالية → عقدة حية → نقر في موضعها
-// الحالي)، وكل خطوة تُتحقق قبلها/بعدها. سلّم الاسترداد:
-//  (1) حلّ مباشر + نقر؛
-//  (2) تمرير وإعادة المحاولة (findAndClickHumanLike)؛
-//  (3) إن غابت العقدة بعدها → الإجراء «قديم» ويتوقف التشغيل،
-//      مع اسم الخطوة التي كسرته وعرض إعادة التعليم — لا نقر أعمى
-//      أبداً، ولا نقر بالإحداثيات المخزَّنة (لا إحداثيات مخزَّنة
-//      أصلاً).
+// الحالي)، وكل خطوة تُتحقق قبلها/بعدها.
+//
+// v1.0.31 (تشغيل متسامح، RESEARCH-1.0.31-LEARN §2.1): سلّم النقر
+//  (1) حلّ مباشر مع إعادة استطلاع 3 ثوانٍ (كل 500ms)؛
+//  (2) تمرير حقيقي وإعادة محاولة ≤3 (700ms استقرار بعد كل تمرير)؛
+//  (3) findAndClickHumanLike كمحاولة أخيرة (مع حارس الغموض)؛
+//  (4) الفشل يُسمّي الخطوة والتسمية والشاشة والسبب — لا «قديم»
+//      عام بعد اليوم. خطوات الانتظار تُتخطّى وتُكمل (لا تُفشل
+//      التشغيل)؛ خطوات النقر لا تُتخطّى أبداً. لا نقر أعمى، ولا
+//      نقر بالإحداثيات المخزَّنة (لا إحداثيات مخزَّنة أصلاً).
 //
 // الموافقة: إن ظهر حوار تأكيد تقرير الأخطاء أثناء التشغيل،
 // يتوقف المُشغِّل ويسأل علي (عبر onNeedsUserConfirmation،
@@ -33,7 +36,17 @@ class LearnedProcedureRunner {
         val failedStepAr: String = "",
         /** صار الإجراء قديماً (تغيّرت الواجهة) — يُقترح إعادة التعليم. */
         val stale: Boolean = false,
-        val stepsExecuted: Int = 0
+        val stepsExecuted: Int = 0,
+        /** فهرس الخطوة الفاشلة (صفري) — ‎-1 عند النجاح. */
+        val failedStepIndex: Int = -1,
+        /** التسمية المطلوبة التي لم تُوجد (أو كانت غامضة). */
+        val soughtLabel: String = "",
+        /** الشاشة التي كنّا فيها عند الفشل (أول نص ظاهر / الحزمة). */
+        val soughtScreenAr: String = "",
+        /** سبب الفشل — null عند النجاح أو رفض الموافقة. */
+        val reason: FailReason? = null,
+        /** فهارس خطوات الانتظار التي تُخطّيت (أُكمل بعدها بنجاح). */
+        val skippedWaits: List<Int> = emptyList()
     )
 
     /**
@@ -49,6 +62,8 @@ class LearnedProcedureRunner {
         onNeedsUserConfirmation: suspend (String) -> Boolean
     ): RunResult {
         var executed = 0
+        val skippedWaits = mutableListOf<Int>()
+        val dominantPackage = LearnedRunPolicy.dominantPackage(procedure.steps)
         for ((index, step) in procedure.steps.withIndex()) {
             val stepAr = "الخطوة ${index + 1}/${procedure.steps.size}: ${step.displayLabel()}"
             onProgress?.invoke(stepAr)
@@ -64,7 +79,10 @@ class LearnedProcedureRunner {
                     return RunResult(
                         success = false,
                         failedStepAr = "رفضتَ تأكيد تقرير الأخطاء (أو انتهت المهلة) — توقفت عند $stepAr.",
-                        stepsExecuted = executed
+                        stepsExecuted = executed,
+                        failedStepIndex = index,
+                        soughtLabel = step.displayLabel(),
+                        skippedWaits = skippedWaits
                     )
                 }
             }
@@ -74,28 +92,45 @@ class LearnedProcedureRunner {
                     if (step.screenHashAfter.isNotBlank() &&
                         !waitForScreen(service, step.screenHashAfter)
                     ) {
-                        return RunResult(
-                            success = false,
-                            failedStepAr = "لم تظهر الشاشة المتوقعة بعد $stepAr — الواجهة تغيّرت على ما يبدو.",
-                            stale = true,
-                            stepsExecuted = executed
+                        // v1.0.31 (P0-1): الانتظار يُتخطّى ويُكمل —
+                        // الشاشة قد تكون بطيئة أو تغيّرت قليلاً؛
+                        // الخطوة التالية هي الحكم الحقيقي.
+                        skippedWaits.add(index)
+                        onProgress?.invoke(
+                            "تخطيت انتظار الشاشة في الخطوة ${index + 1} — أكملت بعدها بنجاح."
                         )
                     }
                 }
                 LearnedAction.CLICK -> {
-                    if (!executeClickStep(service, step)) {
-                        return RunResult(
-                            success = false,
-                            failedStepAr = "لم أجد «${step.displayLabel()}» على الشاشة في $stepAr — الواجهة تغيّرت على ما يبدو.",
-                            stale = true,
-                            stepsExecuted = executed
-                        )
+                    when (val outcome = executeClickStep(service, step)) {
+                        is ClickOutcome.Success -> executed++
+                        is ClickOutcome.Failed -> {
+                            val reason = when {
+                                outcome.ambiguous -> FailReason.AMBIGUOUS
+                                LearnedRunPolicy.isSystemScreenStep(step, dominantPackage) ->
+                                    FailReason.SCREEN_CHANGED
+                                else -> FailReason.NOT_FOUND
+                            }
+                            val label = step.displayLabel()
+                            return RunResult(
+                                success = false,
+                                failedStepAr = "لم أجد «$label» على الشاشة في $stepAr — الواجهة تغيّرت على ما يبدو.",
+                                // الغموض لا يُعتّق الإجراء: لا شيء
+                                // تغيّر — نحتاج تعليماً أدق فقط.
+                                stale = reason != FailReason.AMBIGUOUS,
+                                stepsExecuted = executed,
+                                failedStepIndex = index,
+                                soughtLabel = label,
+                                soughtScreenAr = currentScreenAr(service),
+                                reason = reason,
+                                skippedWaits = skippedWaits
+                            )
+                        }
                     }
-                    executed++
                 }
             }
         }
-        return RunResult(success = true, stepsExecuted = executed)
+        return RunResult(success = true, stepsExecuted = executed, skippedWaits = skippedWaits)
     }
 
     /** حوار نوع التقرير + زر تأكيد ظاهران معاً = حوار موافقة. */
@@ -123,54 +158,102 @@ class LearnedProcedureRunner {
         return false
     }
 
+    private sealed interface ClickOutcome {
+        data object Success : ClickOutcome
+        data class Failed(val ambiguous: Boolean) : ClickOutcome
+    }
+
     /**
-     * سلّم النقر: (1) حلّ مباشر من العناصر الحية + نقر بموضعها
-     * الحالي؛ (2) تمرير وإعادة المحاولة؛ (3) فشل = قديم.
-     * بصمة «بعد» غير المتطابقة لا تُفشل وحدها (إشعار عابر قد
-     * يغيّر البنية) — الفشل الحقيقي هو غياب عقدة الخطوة التالية.
+     * سلّم النقر (v1.0.31): (1) إعادة استطلاع 3 ثوانٍ (كل 500ms)
+     * مع حلّ فريد في كل نبضة؛ (2) تمرير حقيقي وإعادة محاولة ≤3
+     * (700ms استقرار بعد كل تمرير)؛ (3) findAndClickHumanLike
+     * كمحاولة أخيرة. الغموض (عقدتان بنفس النتيجة) يفشل فوراً —
+     * لا نقر صامتاً أبداً. بصمة «بعد» غير المتطابقة لا تُفشل
+     * وحدها (إشعار عابر قد يغيّر البنية) — الفشل الحقيقي هو
+     * غياب عقدة الخطوة التالية.
      */
     private suspend fun executeClickStep(
         service: PhoneAgentAccessibilityService,
         step: LearnedStep
-    ): Boolean {
-        // (1) الحلّ المباشر.
-        val direct = findLiveElement(service, step)
-        if (direct != null) {
-            if (service.performTapAt(direct.centerXRatio, direct.centerYRatio)) {
-                delay(800L)
-                return true
+    ): ClickOutcome {
+        // (1) إعادة استطلاع 3 ثوانٍ — العنصر قد يظهر متأخراً
+        // (شاشة بطيئة، تحميل، رسوم متحركة).
+        val pollDeadline = System.currentTimeMillis() + 3_000L
+        while (System.currentTimeMillis() < pollDeadline) {
+            when (val resolved = resolveLiveBound(service, step)) {
+                is BoundResolution.Found -> {
+                    if (service.performTapAt(resolved.bound.centerXRatio, resolved.bound.centerYRatio)) {
+                        delay(800L)
+                        return ClickOutcome.Success
+                    }
+                    // النقر فشل تقنياً — أعد الاستطلاع حتى انتهاء المهلة.
+                }
+                is BoundResolution.Ambiguous -> return ClickOutcome.Failed(ambiguous = true)
+                is BoundResolution.NotFound -> { /* أعد الاستطلاع */ }
+            }
+            delay(500L)
+        }
+        // (2) تمرير حقيقي وإعادة محاولة ≤3.
+        repeat(3) {
+            service.scrollForward()
+            delay(700L)
+            when (val resolved = resolveLiveBound(service, step)) {
+                is BoundResolution.Found -> {
+                    if (service.performTapAt(resolved.bound.centerXRatio, resolved.bound.centerYRatio)) {
+                        delay(800L)
+                        return ClickOutcome.Success
+                    }
+                }
+                is BoundResolution.Ambiguous -> return ClickOutcome.Failed(ambiguous = true)
+                is BoundResolution.NotFound -> { /* تمرير آخر */ }
             }
         }
-        // (2) التمرير وإعادة المحاولة (يطابق بالنص/الوصف وينقر).
+        // (3) محاولة أخيرة عبر findAndClickHumanLike (مع حارس الغموض
+        // في الخدمة — تعادل أعلى نتيجتين يمنع النقر).
         val label = step.text.ifBlank { step.contentDescription }
         if (label.isNotBlank() && service.findAndClickHumanLike(label)) {
             delay(800L)
-            return true
+            return ClickOutcome.Success
         }
-        return false
+        return ClickOutcome.Failed(ambiguous = false)
     }
 
-    /** أفضل عنصر حي مطابق للخطوة — فريد فقط، وإلا null (غموض = توقف). */
-    private fun findLiveElement(
+    /** حلّ الخطوة ضد لقطة طازجة — يعيد العنصر الحي الفريد أو سبب الفشل. */
+    private fun resolveLiveBound(
         service: PhoneAgentAccessibilityService,
         step: LearnedStep
-    ): GameElementBound? {
-        val observation = service.captureDetailedScreenForGame() ?: return null
-        val scored = observation.elements.mapIndexed { index, element ->
-            index to LearnedStepMatcher.matchScore(
-                step,
-                NodeDescriptor(
-                    text = element.label,
-                    contentDescription = element.contentDescription,
-                    resourceId = element.resourceId,
-                    className = element.className
-                )
+    ): BoundResolution {
+        val observation = service.captureDetailedScreenForGame() ?: return BoundResolution.NotFound
+        val nodes = observation.elements.map { element ->
+            NodeDescriptor(
+                text = element.label,
+                contentDescription = element.contentDescription,
+                resourceId = element.resourceId,
+                className = element.className
             )
-        }.filter { it.second >= LearnedStepMatcher.MIN_MATCH_SCORE }
-            .sortedByDescending { it.second }
-        if (scored.isEmpty()) return null
-        // عقدتان بنفس أعلى نتيجة = غموض — لا نقر صامتاً أبداً.
-        if (scored.size > 1 && scored[0].second == scored[1].second) return null
-        return observation.elements[scored[0].first]
+        }
+        return when (val resolved = LearnedRunPolicy.resolveStep(step, nodes)) {
+            // القائمتان متوازيتان: فهرس العقدة هو فهرس العنصر.
+            is StepResolution.Found -> BoundResolution.Found(
+                observation.elements[nodes.indexOf(resolved.node)]
+            )
+            is StepResolution.Ambiguous -> BoundResolution.Ambiguous
+            is StepResolution.NotFound -> BoundResolution.NotFound
+        }
+    }
+
+    private sealed interface BoundResolution {
+        data class Found(val bound: GameElementBound) : BoundResolution
+        data object Ambiguous : BoundResolution
+        data object NotFound : BoundResolution
+    }
+
+    /** الشاشة الحالية عند الفشل: أول نص ظاهر، وإلا الحزمة. */
+    private fun currentScreenAr(service: PhoneAgentAccessibilityService): String {
+        val snapshot = service.captureCurrentScreen()
+        val firstText = snapshot?.visibleTexts?.firstOrNull { it.isNotBlank() }
+        if (!firstText.isNullOrBlank()) return firstText
+        val pkg = service.captureDetailedScreenForGame()?.snapshot?.packageName
+        return pkg.orEmpty()
     }
 }

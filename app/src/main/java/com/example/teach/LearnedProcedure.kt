@@ -16,6 +16,7 @@ package com.example.teach
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.Normalizer
 
 /** فعل خطوة متعلَّمة. النقر والانتظار فقط — لا كتابة نص أبداً. */
 enum class LearnedAction {
@@ -26,6 +27,34 @@ enum class LearnedAction {
 enum class ProcedureStatus {
     ACTIVE,
     STALE
+}
+
+/** سبب فشل تشغيل إجراء متعلَّم (v1.0.31 — تشغيل متسامح). */
+enum class FailReason {
+    NOT_FOUND,
+    AMBIGUOUS,
+    SCREEN_CHANGED,
+    TIMEOUT
+}
+
+/**
+ * تطبيع عربي للمطابقة (نفس القاعدة المشتركة في الخدمة و
+ * GenericTaskEngine وChatIntentRouter: NFKC + إزالة التطويل
+ * والحروف صفرية العرض والتشكيل + توحيد الألف/الياء + تقليم
+ * وأحرف صغيرة). نسخة محلية هنا لأن هذه النواة نقية ويجب أن
+ * تبقى بلا اعتماد على الخدمة.
+ */
+fun normalizeArabicForMatch(input: String): String {
+    return Normalizer.normalize(input, Normalizer.Form.NFKC)
+        .replace("\u0640", "")
+        .replace(Regex("[\\u200B-\\u200D\\uFEFF]"), "")
+        .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
+        .replace('أ', 'ا')
+        .replace('إ', 'ا')
+        .replace('آ', 'ا')
+        .replace('ى', 'ي')
+        .trim()
+        .lowercase()
 }
 
 /** وصف عقدة حية للمطابقة (من GameElementBound وقت التشغيل). */
@@ -45,7 +74,9 @@ data class LearnedStep(
     /** بصمة بنية الشاشة قبل الخطوة (structureHash — بلا تسميات). */
     val screenHashBefore: String = "",
     /** بصمة بنية الشاشة بعد الخطوة. */
-    val screenHashAfter: String = ""
+    val screenHashAfter: String = "",
+    /** حزمة التطبيق الذي سُجّلت فيه الخطوة (v1.0.31 — كشف الشاشة المتغيرة). */
+    val packageName: String = ""
 ) {
     /** التسمية التي تُعرض في التقرير (النص أولاً، ثم الوصف). */
     fun displayLabel(): String = text.ifBlank { contentDescription }.ifBlank { "عنصر بلا تسمية" }
@@ -58,6 +89,7 @@ data class LearnedStep(
         put("className", className)
         put("screenHashBefore", screenHashBefore)
         put("screenHashAfter", screenHashAfter)
+        put("packageName", packageName)
     }
 
     companion object {
@@ -69,7 +101,8 @@ data class LearnedStep(
             resourceId = obj.optString("resourceId"),
             className = obj.optString("className"),
             screenHashBefore = obj.optString("screenHashBefore"),
-            screenHashAfter = obj.optString("screenHashAfter")
+            screenHashAfter = obj.optString("screenHashAfter"),
+            packageName = obj.optString("packageName")
         )
     }
 }
@@ -81,7 +114,9 @@ data class LearnedProcedure(
     /** إصدار Android وقت التعليم (تغيّره يُنبّه قبل التشغيل). */
     val androidVersion: Int,
     val appVersion: String,
-    val status: ProcedureStatus = ProcedureStatus.ACTIVE
+    val status: ProcedureStatus = ProcedureStatus.ACTIVE,
+    /** تدفق تقرير أخطاء (يُحسب وقت الحفظ — يميّز زر «المسار الثابت»). */
+    val isBugReportFlow: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("name", name)
@@ -89,6 +124,7 @@ data class LearnedProcedure(
         put("androidVersion", androidVersion)
         put("appVersion", appVersion)
         put("status", status.name)
+        put("isBugReportFlow", isBugReportFlow)
         put("steps", JSONArray().apply { steps.forEach { put(it.toJson()) } })
     }
 
@@ -109,7 +145,8 @@ data class LearnedProcedure(
                     appVersion = obj.optString("appVersion"),
                     status = runCatching {
                         ProcedureStatus.valueOf(obj.optString("status"))
-                    }.getOrDefault(ProcedureStatus.ACTIVE)
+                    }.getOrDefault(ProcedureStatus.ACTIVE),
+                    isBugReportFlow = obj.optBoolean("isBugReportFlow", false)
                 )
             }.getOrNull()
         }
@@ -118,8 +155,10 @@ data class LearnedProcedure(
 
 /**
  * نقاط مطابقة هوية الخطوة بعقدة حية. النص أو الوصف المطابق
- * تماماً يكفي وحده (40)؛ معرّف المورد وحده لا يكفي (20) لأنه
- * يتغير بين إصدارات النظام؛ الصنف وحده لا يكفي (10).
+ * تماماً بعد التطبيع العربي يكفي وحده (40)؛ بادئة بعد التطبيع
+ * 30 (فبادئة + صنف = 40)؛ احتواء وحده 20 — لا يكفي عمداً
+ * (أخطر من أن يُنقر صامتاً)؛ معرّف مورد 20؛ صنف 10.
+ * (v1.0.31 — مطابقة ضبابية محافظة.)
  */
 object LearnedStepMatcher {
 
@@ -128,16 +167,27 @@ object LearnedStepMatcher {
     fun matchScore(step: LearnedStep, node: NodeDescriptor): Int {
         var score = 0
         if (step.text.isNotBlank()) {
-            if (step.text == node.text) score += 40
-            else if (node.text.contains(step.text)) score += 20
+            score += fieldScore(step.text, node.text)
         }
         if (step.contentDescription.isNotBlank()) {
-            if (step.contentDescription == node.contentDescription) score += 40
-            else if (node.contentDescription.contains(step.contentDescription)) score += 20
+            score += fieldScore(step.contentDescription, node.contentDescription)
         }
         if (step.resourceId.isNotBlank() && step.resourceId == node.resourceId) score += 20
         if (step.className.isNotBlank() && step.className == node.className) score += 10
         return score
+    }
+
+    /** مطابق تماماً بعد التطبيع 40؛ بادئة 30؛ يحتوي 20؛ غير ذلك 0. */
+    private fun fieldScore(stepValue: String, nodeValue: String): Int {
+        val expected = normalizeArabicForMatch(stepValue)
+        val actual = normalizeArabicForMatch(nodeValue)
+        if (expected.isBlank() || actual.isBlank()) return 0
+        return when {
+            actual == expected -> 40
+            actual.startsWith(expected) || expected.startsWith(actual) -> 30
+            actual.contains(expected) || expected.contains(actual) -> 20
+            else -> 0
+        }
     }
 
     /** أفضل عقدة مطابقة، أو null إن لم تبلغ أي عقدة الحد الأدنى. */

@@ -108,7 +108,10 @@ class DemonstrationRecorder(
                     resourceId = resourceId,
                     className = className,
                     screenHashBefore = lastHash,
-                    screenHashAfter = ""
+                    screenHashAfter = "",
+                    // v1.0.31 (P0-2): حزمة الخطوة — لكشف شاشة النظام
+                    // المتغيرة (مشاركة/إشعارات) عند التشغيل.
+                    packageName = event.packageName?.toString().orEmpty()
                 )
             )
         } finally {
@@ -137,7 +140,12 @@ class DemonstrationRecorder(
                 LearnedStep(
                     action = LearnedAction.WAIT_FOR_SCREEN,
                     screenHashBefore = lastHash,
-                    screenHashAfter = hash
+                    screenHashAfter = hash,
+                    // v1.0.31 (P0-2): حزمة الشاشة الجديدة (أو حزمة
+                    // آخر نقرة إن لم تُعرف).
+                    packageName = observation.snapshot.packageName
+                        .takeIf { it.isNotBlank() }
+                        ?: steps.lastOrNull()?.packageName.orEmpty()
                 )
             )
         }
