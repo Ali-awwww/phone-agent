@@ -241,3 +241,28 @@ internal object AppReportJson {
         }
     }
 }
+
+/**
+ * Pre-entry report decision (v1.0.30 — automatic learning on entry, 159).
+ *
+ * v1.0.29 built the report lazily AFTER the first OPEN_APP succeeded,
+ * so the FIRST plan for a new app ran without it. The remaining gap:
+ * when Ali is ALREADY inside the target app, the report can be crawled
+ * BEFORE planning — the tree is live and the service can see it.
+ * This pure decision says when that pre-entry crawl is worth doing:
+ * only when the foreground app IS the target and no fresh report is
+ * stored (missing or stale). Otherwise the stored report (or the
+ * post-entry crawl) is the path — no speculative crawling of apps Ali
+ * is not in, no battery spent on apps he never opens.
+ */
+fun shouldCrawlBeforeEntry(
+    foregroundPackage: String?,
+    targetPackage: String,
+    hasFreshReport: Boolean,
+    hasStaleReport: Boolean
+): Boolean {
+    if (foregroundPackage.isNullOrBlank()) return false
+    if (foregroundPackage != targetPackage) return false
+    if (hasFreshReport) return false
+    return true
+}
