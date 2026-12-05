@@ -369,7 +369,13 @@ private class FirebaseGeminiModelClient : GeminiModelClient {
      * `{"name": ..., "args": {...}}`, or "" when the model returned no
      * function call. Args are rebuilt from the SDK's JsonElement values
      * via their own JSON text (`toString()` is valid JSON for every
-     * JsonElement kind) — no kotlinx-serialization import needed.
+     * JsonElement kind). JsonElement lives in kotlinx-serialization-json,
+     * which the firebase-ai POM declares scope=runtime (non-transitive
+     * for compile) — so this module declares it directly, see
+     * app/build.gradle.kts (1.8.1, the version firebase-ai 18.1.0 was
+     * built against). No @Serializable types are used here, so the
+     * serialization Gradle plugin is NOT needed — only the runtime
+     * library for the JsonElement type.
      * Parallel calls are serialised by the caller: only the FIRST call
      * is returned; a second mutating call in the same turn is never
      * executed blind (research §1.3.4).
