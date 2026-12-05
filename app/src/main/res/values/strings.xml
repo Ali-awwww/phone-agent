@@ -87,10 +87,9 @@
     <string name="arrow_toggle_label">إظهار السهم أثناء التنفيذ</string>
 
     <!-- «شرح ذكي» (v1.0.29 — Gemini v1.1) -->
+    <!-- «شرح ذكي» (v1.0.31): زر واحد في شريط الإدخال يستخدم
+         الإدخال الرئيسي — بقي العنوان فقط؛ حُذفت البطاقة وحقلها. -->
     <string name="smart_explain_title">شرح ذكي</string>
-    <string name="smart_explain_subtitle">اسأل عن أي شيء وسيشرحه لك الوكيل ببساطة</string>
-    <string name="smart_explain_hint">ما الذي تريد شرحه؟</string>
-    <string name="smart_explain_button">اشرح</string>
 
     <!-- معرض التطبيقات -->
     <string name="our_apps_title">معرض تطبيقاتنا</string>
