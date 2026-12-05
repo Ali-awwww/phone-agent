@@ -16,6 +16,7 @@ import com.example.organizer.InstalledAppInfo
 import com.example.service.ScreenStateBridge
 import com.example.teach.LearnedProcedure
 import com.example.teach.LearnedProcedureRunner
+import com.example.teach.LearnedProcedureShortcut
 import com.example.teach.LearnedStep
 import com.example.testloop.TestLoopConfig
 import com.example.testloop.TestLoopRunner
@@ -276,6 +277,35 @@ class TestLoopViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { learnedProcedureDao.deleteById(id) }
             refreshProcedures()
+        }
+    }
+
+    /**
+     * v1.0.30: يطلب تثبيت اختصار شاشة رئيسية للإجراء (بطلب المستخدم
+     * الصريح من زر «أزراري» — النظام يعرض تأكيد التثبيت، ولا شيء
+     * يُثبَّت تلقائياً). الرسالة صادقة عن حدود النظام: الرفض من
+     * المشغّل لا يكشفه `requestPinShortcut`، فالنص يقول «اطلب» لا
+     * «تم» عند الفشل الصامت.
+     */
+    fun pinProcedureShortcut(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val entity = runCatching { learnedProcedureDao.getById(id) }.getOrNull()
+            if (entity == null) {
+                _state.update { it.copy(teachStatusAr = "الإجراء غير موجود.") }
+                return@launch
+            }
+            val ok = LearnedProcedureShortcut.pinProcedureShortcut(
+                appContext, entity.id, entity.name
+            )
+            _state.update {
+                it.copy(
+                    teachStatusAr = if (ok) {
+                        "طُلب تثبيت اختصار «${entity.name}» على الشاشة الرئيسية — أكّد التثبيت من النافذة التي ظهرت."
+                    } else {
+                        "تعذّر طلب تثبيت الاختصار — مشغّل هاتفك قد لا يدعم تثبيت الاختصارات."
+                    }
+                )
+            }
         }
     }
 
