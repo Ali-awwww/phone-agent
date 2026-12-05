@@ -65,6 +65,7 @@ val AppleSeparator = Color(0xFF38383A)         // iOS separator
 val AppleTextPrimary = Color(0xFFFFFFFF)       // iOS label
 val AppleTextSecondary = Color(0xFF98989F)     // iOS secondaryLabel
 val AppleTeal = Color(0xFF14B8A6)              // MA home teal accent — primary actions
+val AppleTealSoft = Color(0xFF2DD4BF)         // softer teal for small accent text
 val AppleBlue = Color(0xFF0A84FF)              // iOS systemBlue
 val AppleGreen = Color(0xFF30D158)             // iOS systemGreen
 val AppleOrange = Color(0xFFFF9F0A)            // iOS systemOrange
