@@ -157,6 +157,14 @@ class AppContainer(context: Context) {
      */
     var pendingShowHadith: Boolean = false
 
+    /**
+     * v1.0.30: إجراء متعلَّم يُشغَّل من اختصار شاشة رئيسية — تضعه
+     * MainActivity عندما يفتح التطبيق من اختصار «أزراري»، وتستهلكه
+     * PhoneAgentApp مرة واحدة (ينتقل لتبويب الاختبار ويشغّل الإجراء).
+     * (نفس نمط pendingWakeRequest أعلاه.)
+     */
+    var pendingRunProcedureId: Long? = null
+
     val memoryAndHabitPreferences by lazy {
         com.example.security.MemoryAndHabitPreferences(appContext)
     }
