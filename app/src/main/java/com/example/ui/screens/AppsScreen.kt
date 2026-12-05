@@ -69,21 +69,21 @@ import com.example.permissions.PermissionHelper
 import com.example.model.AppFolder
 import com.example.organizer.AppOrganizer
 import com.example.organizer.InstalledAppInfo
-import com.example.ui.components.CyberPanelCard
+import com.example.ui.components.ApplePanelCard
 import com.example.ui.components.GameAccessibilityGateDialog
 import com.example.ui.components.MarkdownText
 import com.example.ui.components.PlayFeatureInfoDialog
 import com.example.ui.components.PlayWithAgentPromoCard
-import com.example.ui.theme.CyberBgDeep
-import com.example.ui.theme.CyberBorderGlow
-import com.example.ui.theme.CyberElectricBlue
-import com.example.ui.theme.CyberElectricCyan
-import com.example.ui.theme.CyberOnCyan
-import com.example.ui.theme.CyberSoftCyan
-import com.example.ui.theme.CyberSurfaceElevated
-import com.example.ui.theme.CyberSurfaceNavy
-import com.example.ui.theme.CyberTextPrimary
-import com.example.ui.theme.CyberTextSecondary
+import com.example.ui.theme.AppleBgNavy
+import com.example.ui.theme.AppleSeparator
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTealSoft
+import com.example.ui.theme.AppleCardSecondary
+import com.example.ui.theme.AppleCardSurface
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCyanInfoContainer
 import com.example.ui.theme.StatusPending
@@ -126,12 +126,12 @@ fun AppsScreen(
                         text = stringResource(R.string.apps_title),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
-                        color = CyberTextPrimary
+                        color = AppleTextPrimary
                     )
                     Text(
                         text = "${state.filteredApps.size} تطبيق",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = CyberTextSecondary
+                        color = AppleTextSecondary
                     )
                 }
 
@@ -141,12 +141,12 @@ fun AppsScreen(
                     modifier = Modifier.testTag("toggle_hidden_apps"),
                     shape = androidx.compose.foundation.shape.CircleShape,
                     colors = FilterChipDefaults.filterChipColors(
-                        containerColor = CyberSurfaceNavy,
-                        labelColor = CyberTextPrimary,
-                        selectedContainerColor = CyberElectricBlue,
-                        selectedLabelColor = CyberOnCyan
+                        containerColor = AppleCardSurface,
+                        labelColor = AppleTextPrimary,
+                        selectedContainerColor = AppleTeal,
+                        selectedLabelColor = AppleTextPrimary
                     ),
-                    border = BorderStroke(0.8.dp, if (state.showHiddenApps) CyberElectricCyan else CyberBorderGlow),
+                    border = BorderStroke(0.8.dp, if (state.showHiddenApps) AppleTeal else AppleSeparator),
                     leadingIcon = {
                         Icon(
                             imageVector = if (state.showHiddenApps) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
@@ -169,15 +169,15 @@ fun AppsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("apps_search_input"),
-                placeholder = { Text(stringResource(R.string.apps_search_hint), color = CyberTextSecondary) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = CyberElectricCyan) },
+                placeholder = { Text(stringResource(R.string.apps_search_hint), color = AppleTextSecondary) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = AppleTeal) },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = CyberElectricCyan,
-                    unfocusedBorderColor = CyberBorderGlow.copy(alpha = 0.7f),
-                    focusedContainerColor = CyberSurfaceNavy,
-                    unfocusedContainerColor = CyberSurfaceNavy,
-                    focusedTextColor = CyberTextPrimary,
-                    unfocusedTextColor = CyberTextPrimary
+                    focusedBorderColor = AppleTeal,
+                    unfocusedBorderColor = AppleSeparator.copy(alpha = 0.7f),
+                    focusedContainerColor = AppleCardSurface,
+                    unfocusedContainerColor = AppleCardSurface,
+                    focusedTextColor = AppleTextPrimary,
+                    unfocusedTextColor = AppleTextPrimary
                 ),
                 singleLine = true,
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
@@ -192,14 +192,14 @@ fun AppsScreen(
                     .testTag("auto_categorize_button"),
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = CyberElectricBlue,
-                    contentColor = CyberOnCyan
+                    containerColor = AppleTeal,
+                    contentColor = AppleTextPrimary
                 )
             ) {
                 if (state.isAutoCategorizing) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
-                        color = CyberOnCyan,
+                        color = AppleTextPrimary,
                         strokeWidth = 2.dp
                     )
                     Spacer(Modifier.width(10.dp))
@@ -215,7 +215,7 @@ fun AppsScreen(
                 Surface(
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                     color = StatusCyanInfoContainer,
-                    border = BorderStroke(0.8.dp, CyberElectricCyan.copy(alpha = 0.65f))
+                    border = BorderStroke(0.8.dp, AppleTeal.copy(alpha = 0.65f))
                 ) {
                     Row(
                         modifier = Modifier
@@ -227,11 +227,11 @@ fun AppsScreen(
                         Text(
                             text = msg,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = CyberTextPrimary,
+                            color = AppleTextPrimary,
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = { viewModel.clearStatusMessage() }) {
-                            Text("حسناً", color = CyberElectricCyan)
+                            Text("حسناً", color = AppleTeal)
                         }
                     }
                 }
@@ -246,12 +246,12 @@ fun AppsScreen(
                         onClick = { viewModel.selectFolder(null) },
                         shape = androidx.compose.foundation.shape.CircleShape,
                         colors = FilterChipDefaults.filterChipColors(
-                            containerColor = CyberSurfaceNavy,
-                            labelColor = CyberTextPrimary,
-                            selectedContainerColor = CyberElectricBlue,
-                            selectedLabelColor = CyberOnCyan
+                            containerColor = AppleCardSurface,
+                            labelColor = AppleTextPrimary,
+                            selectedContainerColor = AppleTeal,
+                            selectedLabelColor = AppleTextPrimary
                         ),
-                        border = BorderStroke(0.8.dp, if (state.selectedFolder == null) CyberElectricCyan else CyberBorderGlow),
+                        border = BorderStroke(0.8.dp, if (state.selectedFolder == null) AppleTeal else AppleSeparator),
                         leadingIcon = {
                             Icon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
                         },
@@ -266,12 +266,12 @@ fun AppsScreen(
                         onClick = { viewModel.selectFolder(folder) },
                         shape = androidx.compose.foundation.shape.CircleShape,
                         colors = FilterChipDefaults.filterChipColors(
-                            containerColor = CyberSurfaceNavy,
-                            labelColor = CyberTextPrimary,
-                            selectedContainerColor = CyberElectricBlue,
-                            selectedLabelColor = CyberOnCyan
+                            containerColor = AppleCardSurface,
+                            labelColor = AppleTextPrimary,
+                            selectedContainerColor = AppleTeal,
+                            selectedLabelColor = AppleTextPrimary
                         ),
-                        border = BorderStroke(0.8.dp, if (selected) CyberElectricCyan else CyberBorderGlow),
+                        border = BorderStroke(0.8.dp, if (selected) AppleTeal else AppleSeparator),
                         leadingIcon = {
                             Icon(folder.icon, contentDescription = null, modifier = Modifier.size(18.dp))
                         },
@@ -287,7 +287,7 @@ fun AppsScreen(
                         .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = CyberElectricCyan)
+                    CircularProgressIndicator(color = AppleTeal)
                 }
             } else if (state.filteredApps.isEmpty()) {
                 Column(
@@ -309,7 +309,7 @@ fun AppsScreen(
                         Text(
                             text = "لا توجد تطبيقات مطابقة لبحثك في هذا المجلد.",
                             style = MaterialTheme.typography.bodyLarge,
-                            color = CyberTextSecondary
+                            color = AppleTextSecondary
                         )
                     }
                 }
@@ -362,9 +362,9 @@ fun AppsScreen(
     moveDialogApp?.let { app ->
         AlertDialog(
             onDismissRequest = { moveDialogApp = null },
-            containerColor = CyberSurfaceNavy,
+            containerColor = AppleCardSurface,
             shape = MaterialTheme.shapes.large,
-            title = { Text("نقل «${app.label}» إلى مجلد", color = CyberTextPrimary) },
+            title = { Text("نقل «${app.label}» إلى مجلد", color = AppleTextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     AppFolder.entries.forEach { folder ->
@@ -375,14 +375,14 @@ fun AppsScreen(
                             },
                             shape = MaterialTheme.shapes.small,
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = CyberSurfaceElevated,
-                                contentColor = CyberTextPrimary
+                                containerColor = AppleCardSecondary,
+                                contentColor = AppleTextPrimary
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
                         ) {
-                            Icon(folder.icon, contentDescription = null, tint = CyberElectricCyan)
+                            Icon(folder.icon, contentDescription = null, tint = AppleTeal)
                             Spacer(Modifier.width(8.dp))
                             Text(folder.titleAr)
                         }
@@ -392,7 +392,7 @@ fun AppsScreen(
             confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { moveDialogApp = null }) {
-                    Text("إغلاق", color = CyberElectricCyan)
+                    Text("إغلاق", color = AppleTeal)
                 }
             }
         )
@@ -413,10 +413,10 @@ fun AppsScreen(
         }
         AlertDialog(
             onDismissRequest = { viewModel.setSummarizeBlockedReason(null) },
-            containerColor = CyberSurfaceNavy,
+            containerColor = AppleCardSurface,
             shape = MaterialTheme.shapes.large,
-            title = { Text(title, color = CyberTextPrimary) },
-            text = { Text(message, color = CyberTextPrimary) },
+            title = { Text(title, color = AppleTextPrimary) },
+            text = { Text(message, color = AppleTextPrimary) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -428,14 +428,14 @@ fun AppsScreen(
                         PermissionHelper.openPermissionSettings(context, type)
                     },
                     shape = MaterialTheme.shapes.small,
-                    colors = ButtonDefaults.buttonColors(containerColor = CyberElectricCyan, contentColor = CyberOnCyan)
+                    colors = ButtonDefaults.buttonColors(containerColor = AppleTeal, contentColor = AppleTextPrimary)
                 ) {
                     Text(buttonText, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { viewModel.setSummarizeBlockedReason(null) }) {
-                    Text("إلغاء", color = CyberElectricCyan)
+                    Text("إلغاء", color = AppleTeal)
                 }
             }
         )
@@ -444,33 +444,33 @@ fun AppsScreen(
     if (state.summarizingAppName != null) {
         AlertDialog(
             onDismissRequest = { viewModel.cancelSummarizing() },
-            containerColor = CyberSurfaceNavy,
+            containerColor = AppleCardSurface,
             shape = MaterialTheme.shapes.large,
-            title = { Text("جاري استكشاف وتلخيص «${state.summarizingAppName}»", color = CyberTextPrimary) },
+            title = { Text("جاري استكشاف وتلخيص «${state.summarizingAppName}»", color = AppleTextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        CircularProgressIndicator(color = CyberElectricCyan)
+                        CircularProgressIndicator(color = AppleTeal)
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = state.summarizingStep ?: "يفتح الوكيل التطبيق ويقرأ شاشته عبر Gemini لتلخيص محتواه بأمان...",
-                                color = CyberTextPrimary,
+                                color = AppleTextPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = "الزمن المنقضي: ${state.summarizingElapsedSeconds} ثانية",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = CyberTextSecondary
+                                color = AppleTextSecondary
                             )
                         }
                     }
                     Text(
                         text = "قد يستغرق التشغيل الكامل نحو دقيقتين، يمكنك الإلغاء في أي وقت.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = CyberSoftCyan
+                        color = AppleTealSoft
                     )
                 }
             },
@@ -489,13 +489,13 @@ fun AppsScreen(
     state.appSummaryResult?.let { (appName, summary) ->
         AlertDialog(
             onDismissRequest = { viewModel.dismissSummaryDialog() },
-            containerColor = CyberSurfaceNavy,
+            containerColor = AppleCardSurface,
             shape = MaterialTheme.shapes.large,
-            icon = { Icon(Icons.Rounded.Summarize, contentDescription = null, tint = CyberElectricCyan) },
-            title = { Text("ملخص تطبيق «$appName»", color = CyberTextPrimary) },
+            icon = { Icon(Icons.Rounded.Summarize, contentDescription = null, tint = AppleTeal) },
+            title = { Text("ملخص تطبيق «$appName»", color = AppleTextPrimary) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    MarkdownText(text = summary, color = CyberTextPrimary)
+                    MarkdownText(text = summary, color = AppleTextPrimary)
                 }
             },
             confirmButton = {
@@ -503,8 +503,8 @@ fun AppsScreen(
                     onClick = { viewModel.dismissSummaryDialog() },
                     shape = MaterialTheme.shapes.small,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = CyberElectricCyan,
-                        contentColor = CyberOnCyan
+                        containerColor = AppleTeal,
+                        contentColor = AppleTextPrimary
                     )
                 ) {
                     Text("تم", fontWeight = FontWeight.Bold)
@@ -552,7 +552,7 @@ private fun AppItemCard(
     onMoveClick: () -> Unit,
     onToggleHide: () -> Unit
 ) {
-    CyberPanelCard {
+    ApplePanelCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -575,7 +575,7 @@ private fun AppItemCard(
                         text = app.label,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = CyberTextPrimary,
+                        color = AppleTextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -586,12 +586,12 @@ private fun AppItemCard(
                         Surface(
                             shape = MaterialTheme.shapes.small,
                             color = StatusCyanInfoContainer,
-                            border = BorderStroke(1.dp, CyberElectricCyan.copy(alpha = 0.5f))
+                            border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.5f))
                         ) {
                             Text(
                                 text = app.folder.titleAr,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = CyberElectricCyan,
+                                color = AppleTeal,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
@@ -612,13 +612,13 @@ private fun AppItemCard(
                         if (app.isHidden) {
                             Surface(
                                 shape = MaterialTheme.shapes.small,
-                                color = CyberSurfaceElevated,
-                                border = BorderStroke(1.dp, CyberBorderGlow)
+                                color = AppleCardSecondary,
+                                border = BorderStroke(1.dp, AppleSeparator)
                             ) {
                                 Text(
                                     text = "مخفي",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = CyberTextSecondary,
+                                    color = AppleTextSecondary,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
                             }
@@ -630,13 +630,13 @@ private fun AppItemCard(
             if (!app.lastSummary.isNullOrBlank()) {
                 Surface(
                     shape = MaterialTheme.shapes.small,
-                    color = CyberBgDeep,
-                    border = BorderStroke(1.dp, CyberBorderGlow)
+                    color = AppleBgNavy,
+                    border = BorderStroke(1.dp, AppleSeparator)
                 ) {
                     Text(
                         text = app.lastSummary,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = CyberTextSecondary,
+                        color = AppleTextSecondary,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -654,8 +654,8 @@ private fun AppItemCard(
                     onClick = onOpen,
                     shape = MaterialTheme.shapes.small,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = CyberElectricBlue,
-                        contentColor = CyberOnCyan
+                        containerColor = AppleTeal,
+                        contentColor = AppleTextPrimary
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -671,8 +671,8 @@ private fun AppItemCard(
                     onClick = onTryAndSummarize,
                     shape = MaterialTheme.shapes.small,
                     colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = CyberSurfaceElevated,
-                        contentColor = CyberElectricCyan
+                        containerColor = AppleCardSecondary,
+                        contentColor = AppleTeal
                     ),
                     modifier = Modifier
                         .weight(1.3f)
@@ -692,20 +692,20 @@ private fun AppItemCard(
                 OutlinedButton(
                     onClick = onMoveClick,
                     shape = MaterialTheme.shapes.small,
-                    border = BorderStroke(1.dp, CyberBorderGlow),
+                    border = BorderStroke(1.dp, AppleSeparator),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
                 ) {
-                    Icon(Icons.Rounded.DriveFileMove, contentDescription = null, modifier = Modifier.size(18.dp), tint = CyberTextPrimary)
+                    Icon(Icons.Rounded.DriveFileMove, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppleTextPrimary)
                     Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.apps_move_folder), maxLines = 1, overflow = TextOverflow.Ellipsis, color = CyberTextPrimary)
+                    Text(stringResource(R.string.apps_move_folder), maxLines = 1, overflow = TextOverflow.Ellipsis, color = AppleTextPrimary)
                 }
 
                 OutlinedButton(
                     onClick = onToggleHide,
                     shape = MaterialTheme.shapes.small,
-                    border = BorderStroke(1.dp, CyberBorderGlow),
+                    border = BorderStroke(1.dp, AppleSeparator),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -714,13 +714,13 @@ private fun AppItemCard(
                         imageVector = if (app.isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
-                        tint = CyberTextPrimary
+                        tint = AppleTextPrimary
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
                         if (app.isHidden) stringResource(R.string.apps_unhide) else stringResource(R.string.apps_hide),
                         maxLines = 1,
-                        color = CyberTextPrimary
+                        color = AppleTextPrimary
                     )
                 }
             }
@@ -739,21 +739,21 @@ private fun AppDrawableIcon(packageName: String, icon: ImageBitmap?, label: Stri
             modifier = Modifier
                 .size(50.dp)
                 .clip(squircle)
-                .border(0.75.dp, CyberBorderGlow, squircle)
+                .border(0.75.dp, AppleSeparator, squircle)
         )
     } else {
         Box(
             modifier = Modifier
                 .size(50.dp)
                 .clip(squircle)
-                .background(CyberSurfaceElevated)
-                .border(0.75.dp, CyberBorderGlow, squircle),
+                .background(AppleCardSecondary)
+                .border(0.75.dp, AppleSeparator, squircle),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Rounded.Apps,
                 contentDescription = "أيقونة $label",
-                tint = CyberElectricCyan
+                tint = AppleTeal
             )
         }
     }
