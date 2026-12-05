@@ -133,8 +133,12 @@ import com.example.security.DisconnectionCategory
 import com.example.security.classifyModelError
 import com.example.security.getActiveProjectId
 import com.example.security.getEffectiveDebugSecret
-import com.example.tools.ScreenshotTreeStats
 import com.example.tools.ToolCallDecision
+import com.example.tools.blockedScreenMessage
+import com.example.tools.buildScreenshotTreeStats
+import com.example.tools.isMiniChatParseFailure
+import com.example.tools.isOwnPackageObservation
+import com.example.tools.resolveMiniChatReplyLine
 import com.example.tools.shouldCaptureScreenshot
 import com.example.tools.toolCallToStep
 import com.example.tools.validateToolCall
@@ -255,6 +259,8 @@ data class CommandsScreenState(
     val networkTier: NetworkTier = NetworkTier.NORMAL,
     val queuedCommandsCount: Int = 0,
     val activeAgentMode: AgentMode = AgentMode.NORMAL,
+    // v1.0.31 (N3): الوضع الفرعي داخل وضع اللعب.
+    val playSubMode: com.example.game.PlaySubMode = com.example.game.PlaySubMode.DEFAULT,
     val gameGateBlockedState: Pair<String, String>? = null,
     val lastUndoableTrashRecords: List<TrashItemRecord> = emptyList(),
     val updateInfo: com.example.update.AppUpdateInfo? = null,
@@ -309,6 +315,14 @@ class CommandsViewModel(
     // نفسه (NightPreferences)، بلا تغيير في منشئ ViewModel.
     private val executionArrowPreferences: com.example.overlay.ExecutionArrowPreferences =
         com.example.overlay.ExecutionArrowPreferences(appContext),
+    // v1.0.31 (§7.1.2): علم «ظهر تحذير الأمان مرة واحدة» — يُبنى
+    // داخلياً بالنمط نفسه، بلا تغيير في منشئ ViewModel.
+    private val chatUiPreferences: com.example.ui.ChatUiPreferences =
+        com.example.ui.ChatUiPreferences(appContext),
+    // v1.0.31 (N2): تفضيلات وضع اللعب الفرعي — تُبنى داخلياً
+    // بالنمط نفسه، بلا تغيير في منشئ ViewModel.
+    private val playSubModePreferences: com.example.game.PlaySubModePreferences =
+        com.example.game.PlaySubModePreferences(appContext),
     private val habitLearningEngine: HabitLearningEngine = HabitLearningEngine(
         appContext = appContext,
         userMemoryRepository = userMemoryRepository,
@@ -408,6 +422,13 @@ class CommandsViewModel(
     // طلب وارد إلى متصله (0 إن لم تُنفَّذ خطة).
     private var lastPlanStepsExecuted: Int = 0
     private var gameLoopJob: Job? = null
+
+    // v1.0.31 (P0-3): the mini-chat screenshot budget — the 5-shot cap
+    // (ScreenshotPrep.MAX_SCREENSHOTS_PER_TASK) shared with the plan
+    // loop in spirit, scoped here per foreground-package session: the
+    // counter resets when the foreground package changes.
+    private var miniChatScreenshotsUsed: Int = 0
+    private var miniChatScreenshotPackage: String? = null
     private var geminiTimerJob: Job? = null
     private var approvalDeferred: CompletableDeferred<Boolean>? = null
     // v1.0.27 (117): the scope chosen on the approval dialog (ONCE by
@@ -435,8 +456,7 @@ class CommandsViewModel(
 
     private fun startGeminiProgressTimer(
         doingNowAr: String,
-        nextStepAr: String,
-        waitingAr: String
+        nextStepAr: String
     ) {
         geminiTimerJob?.cancel()
         val timeoutSec = _state.value.geminiTimeoutSeconds
@@ -444,7 +464,7 @@ class CommandsViewModel(
             it.copy(
                 liveDoingNowAr = doingNowAr,
                 liveNextStepAr = nextStepAr,
-                liveWaitingForUserAr = waitingAr,
+                liveWaitingForUserAr = "",
                 geminiElapsedSeconds = 1
             )
         }
@@ -688,6 +708,30 @@ class CommandsViewModel(
         viewModelScope.launch {
             memoryAndHabitPreferences.activeAgentMode.collect { mode ->
                 _state.update { it.copy(activeAgentMode = mode) }
+            }
+        }
+        viewModelScope.launch {
+            playSubModePreferences.playSubMode.collect { mode ->
+                _state.update { it.copy(playSubMode = mode) }
+            }
+        }
+        // v1.0.31 (§7.1.2): التحذير كرسالة دردشة مرة واحدة عند أول
+        // فتح للمحادثة وهي فارغة. يُقرأ العدد من Room (first() ينتظر
+        // القيمة الحقيقية — لا من قائمة الشاشة التي تبدأ فارغة).
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val count = chatHistoryRepository.messagesCountFlow.first()
+                if (com.example.ui.ChatUiPolicy.shouldPostSafetyWarningOnce(
+                        alreadyShown = chatUiPreferences.isSafetyWarningShown(),
+                        existingMessageCount = count
+                    )
+                ) {
+                    chatHistoryRepository.addAgentMessage(
+                        com.example.ui.ChatUiPolicy.SAFETY_WARNING_TEXT_AR,
+                        ChatMessageType.TEXT
+                    )
+                    chatUiPreferences.markSafetyWarningShown()
+                }
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -1232,7 +1276,7 @@ class CommandsViewModel(
                     uiState = CommandsUiState.Planning,
                     activeError = null,
                     isErrorDetailsExpanded = false,
-                    statusNoticeAr = "جارٍ تحليل التسجيل الصوتي... ${AgentPromptRules.WAIT_THINKING_NOTICE_AR}",
+                    statusNoticeAr = "جارٍ تحليل التسجيل الصوتي...",
                     executionTruthReportAr = null
                 )
             }
@@ -1275,7 +1319,6 @@ class CommandsViewModel(
                 startGeminiProgressTimer(
                     doingNowAr = "أحلّل التسجيل الصوتي وأحوّله إلى خطة واضحة...",
                     nextStepAr = "عرض نص الأمر وخطة التنفيذ لمراجعتك",
-                    waitingAr = "انتظار استجابة النموذج (يمكنك الإيقاف في أي لحظة)"
                 )
                 val installed = ensureInstalledAppsLoaded()
                 val appLabels = installed.map { it.label }
@@ -1544,7 +1587,7 @@ class CommandsViewModel(
                 isBusyWorking = true,
                 activeError = null,
                 isErrorDetailsExpanded = false,
-                statusNoticeAr = "يفكر الوكيل ويتحقق من الشاشة الحقيقية... ${AgentPromptRules.WAIT_THINKING_NOTICE_AR}",
+                statusNoticeAr = "يفكر الوكيل ويتحقق من الشاشة الحقيقية...",
                 executionTruthReportAr = null
             )
         }
@@ -1627,18 +1670,22 @@ class CommandsViewModel(
                     _state.update {
                         it.copy(
                             uiState = CommandsUiState.Planning,
-                            statusNoticeAr = "أجهّز لك خطة التنفيذ خطوة بخطوة... ${AgentPromptRules.WAIT_THINKING_NOTICE_AR}"
+                            statusNoticeAr = "أجهّز لك خطة التنفيذ خطوة بخطوة..."
                         )
                     }
                     startGeminiProgressTimer(
                         doingNowAr = "أفحص طلبك وأجهّز خطة العمل عبر Gemini...",
                         nextStepAr = "عرض الخطوات المرقّمة ومراجعة أي إجراء حساس",
-                        waitingAr = "انتظار استجابة النموذج (يمكنك الإيقاف في أي لحظة)"
-                    )
+                            )
                     val foregroundPackage: String? =
                         ScreenStateBridge.getService()?.captureCurrentScreen()?.packageName
                             ?.takeIf { it.isNotBlank() }
-                    val rawScreenSummary = if (privacyPreferences.isPrivacyModeEnabled()) {
+                    val rawScreenSummary = if (foregroundPackage == appContext.packageName) {
+                        // v1.0.31 (P0-4): the captured tree is the agent's
+                        // own overlay — never send its labels to Gemini
+                        // as "the screen".
+                        "الشاشة الحالية هي شاشة وكيل الهاتف نفسه — لا عناصر تطبيق آخر ظاهرة."
+                    } else if (privacyPreferences.isPrivacyModeEnabled()) {
                         ScreenStateBridge.getService()?.captureCurrentScreen()?.toMinimalPrivacyPromptText()
                             ?: "سياق مقتضب (وضع الخصوصية مفعّل)"
                     } else {
@@ -1784,6 +1831,7 @@ class CommandsViewModel(
             is ChatRouteIntent.LocalInstallApp -> handleLocalInstallApp(route)
             is ChatRouteIntent.LocalGameTask -> handleLocalGameTask(route, installedApps)
             is ChatRouteIntent.ActivateAgentMode -> handleActivateAgentMode(route, installedApps)
+            is ChatRouteIntent.SelectPlaySubMode -> selectPlaySubMode(route.mode, announceInMiniChat = false)
             is ChatRouteIntent.ConversationalChat -> handleConversationalChat(
                 userMessage = route.message,
                 retryCommand = rawCommand ?: route.message,
@@ -2574,6 +2622,17 @@ class CommandsViewModel(
                                 liveDoingNowAr = progressAr
                             )
                         }
+                    },
+                    // v1.0.31 (A4): السهم إلى الزر قبل النقر عليه.
+                    onBeforeTap = { label ->
+                        if (executionArrowPreferences.isEnabled()) {
+                            val rect = service.findTargetBounds(label)
+                            floatingControlManager.pointExecutionArrowAt(
+                                target = rect,
+                                stepAr = "يضغط «$label»…"
+                            )
+                            delay(400L)
+                        }
                     }
                 )
                 actionLogRepository.logAction(
@@ -3168,7 +3227,6 @@ class CommandsViewModel(
                 startGeminiProgressTimer(
                     doingNowAr = "أحلّل عناصر شاشة «$appLabel» وألخّصها...",
                     nextStepAr = "عرض ملخص العناصر الفعلية في الدردشة",
-                    waitingAr = "انتظار استجابة النموذج"
                 )
                 val capturedLines = AgentPromptRules.enrichScreenReadLines(snapshot.toCompactPromptText())
                 val explainMeta = geminiRepository.summarizeAppScreensWithMeta(
@@ -3657,7 +3715,6 @@ class CommandsViewModel(
             startGeminiProgressTimer(
                 doingNowAr = "أصيغ الرد المناسب لسؤالك...",
                 nextStepAr = "عرض الرد في المحادثة",
-                waitingAr = "انتظار استجابة النموذج (يمكنك الإيقاف في أي لحظة)"
             )
             val modelTier = ChatIntentRouter.classifyModelTier(userMessage, appLabels)
             // v1.0.29 (§9.1د/§9.2): Gemini used to receive the RAW text —
@@ -3806,6 +3863,32 @@ class CommandsViewModel(
             return
         }
 
+        // v1.0.31 (N4): حارس اللعبة السريعة + استثناء «مساعد اللعبة»
+        // من حلقة اللعب (عمله عبر مهام مسمّاة خارج المباراة).
+        when (com.example.game.PlayModeGates.decideGameplayLoopEntry(_state.value.playSubMode, app.packageName)) {
+            com.example.game.GameplayLoopDecision.DECLINE_FAST_GAME -> {
+                _state.update { it.copy(showAppPickerForGameplay = false) }
+                viewModelScope.launch {
+                    chatHistoryRepository.addAgentMessage(
+                        com.example.game.PlayModeGates.fastGameDeclineAr(app.label),
+                        ChatMessageType.TEXT
+                    )
+                }
+                return
+            }
+            com.example.game.GameplayLoopDecision.DECLINE_ASSISTANT_NO_LOOP -> {
+                _state.update { it.copy(showAppPickerForGameplay = false) }
+                viewModelScope.launch {
+                    chatHistoryRepository.addAgentMessage(
+                        com.example.game.PlayModeGates.assistantInMatchDeclineAr(),
+                        ChatMessageType.TEXT
+                    )
+                }
+                return
+            }
+            com.example.game.GameplayLoopDecision.ENTER -> { /* متابعة */ }
+        }
+
         val effectiveGoal = "$chatGoal — التطبيق المختار: ${app.label}"
         _state.update { it.copy(showAppPickerForGameplay = false) }
         val launched = launchAppFromChat(app.packageName, app.label)
@@ -3817,6 +3900,17 @@ class CommandsViewModel(
     }
 
     private fun startGameplayLoop(goalText: String, skipIntroMessage: Boolean = false) {
+        // v1.0.31 (N4): «مساعد اللعبة» لا يدخل حلقة اللعب أبداً
+        // (المحرك يرفضه أيضاً عند بدء الحلقة — دفاع مزدوج).
+        if (_state.value.playSubMode == com.example.game.PlaySubMode.GAME_ASSISTANT) {
+            viewModelScope.launch {
+                chatHistoryRepository.addAgentMessage(
+                    com.example.game.PlayModeGates.assistantInMatchDeclineAr(),
+                    ChatMessageType.TEXT
+                )
+            }
+            return
+        }
         activeTaskJob?.cancel()
         executionJob?.cancel()
         gameLoopJob?.cancel()
@@ -3829,7 +3923,7 @@ class CommandsViewModel(
                     isGameplayRunning = true,
                     isPaused = false,
                     isHandedOver = false,
-                    statusNoticeAr = "يتولّى الوكيل اللعب الآن... ${AgentPromptRules.WAIT_THINKING_NOTICE_AR}",
+                    statusNoticeAr = "يتولّى الوكيل اللعب الآن...",
                     liveDoingNowAr = "أراقب شاشة اللعب وأحلّل الخطوة التالية...",
                     liveNextStepAr = "تحديد الحركة المناسبة على الشاشة",
                     liveWaitingForUserAr = "يمكنك الإيقاف أو تولّي اللعب بنفسك في أي لحظة",
@@ -3837,7 +3931,7 @@ class CommandsViewModel(
                 )
             }
             if (!skipIntroMessage) {
-                val startMsg = "تولّى الوكيل اللعب: سأراقب الشاشة الحقيقية وأتفاعل كالإنسان خطوة بخطوة. تذكّر أنني أحتاج بضع ثوانٍ للتفكير قبل كل حركة، ويمكنك إيقافي أو إكماله بنفسك في أي لحظة."
+                val startMsg = "تولّيت اللعب الآن. يمكنك إيقافي أو إكمالي بنفسك في أي لحظة."
                 chatHistoryRepository.addAgentMessage(startMsg, ChatMessageType.GAME_STATUS)
                 speakIfEnabled(startMsg)
             }
@@ -3855,7 +3949,11 @@ class CommandsViewModel(
                         }
                         chatHistoryRepository.addAgentMessage(updateMsg, ChatMessageType.GAME_STATUS)
                     },
-                    callbacks = buildFloatingControlCallbacks()
+                    callbacks = buildFloatingControlCallbacks(),
+                    // v1.0.31 (N6): الوضع الفرعي يُقرأ حياً في كل دورة؛
+                    // والسهم مفعّل حسب تفضيل علي (افتراضياً مفعّل).
+                    subModeProvider = { _state.value.playSubMode },
+                    arrowEnabledProvider = { executionArrowPreferences.isEnabled() }
                 )
                 val truthReport = buildTruthReport(
                     succeeded = if (result.stepsExecuted > 0) {
@@ -4052,6 +4150,35 @@ class CommandsViewModel(
      * executor refuses the tap when the fresh tree no longer matches
      * (R3). Tool turns count against the 3-replan cap in the caller.
      */
+    /**
+     * v1.0.31 (P0-2): is the foreground a game? Any one leg suffices —
+     * GameAccessGate (system CATEGORY_GAME / FLAG_IS_GAME is the
+     * catcher; the keyword list misses games like Bounty Rush), or the
+     * foreground tree has zero named nodes (a graphics surface cannot
+     * ground a text decision), or the stored report for this package
+     * already recorded an EMPTY_TREE screen. The label is best-effort
+     * (PackageManager, blank when unknown) — the category leg does not
+     * need it.
+     */
+    private fun isGameForeground(
+        observation: com.example.service.GameScreenObservation,
+        appReportText: String = ""
+    ): Boolean {
+        val pkg = observation.snapshot.packageName
+        if (pkg.isBlank()) return false
+        if (GameAccessGate.isGameApp(appContext, pkg, labelForPackage(pkg))) return true
+        if (observation.indexedElements().isEmpty()) return true
+        if (appReportText.contains("EMPTY_TREE")) return true
+        return false
+    }
+
+    private fun labelForPackage(packageName: String): String {
+        return runCatching {
+            appContext.packageManager.getApplicationInfo(packageName, 0)
+                .loadLabel(appContext.packageManager)?.toString().orEmpty()
+        }.getOrDefault("")
+    }
+
     private suspend fun tryToolStepAfterFailure(
         goal: String,
         completedStepsAr: List<String>,
@@ -4065,25 +4192,47 @@ class CommandsViewModel(
         val service = ScreenStateBridge.getService() ?: return null to screenshotsUsed
         val observation = service.captureDetailedScreenForGame() ?: return null to screenshotsUsed
         val snapshot = observation.snapshot
-        val indexedText = observation.toIndexedPromptText()
+        // v1.0.31 (P0-4): an observation from the agent's own package is
+        // the overlay, not the app — treat it as an EMPTY foreground:
+        // drop its text from the prompt and score it as an empty tree,
+        // so the screenshot / honest-stop path fires instead of Gemini
+        // reading the chat bar as "the screen".
+        val isOwnOverlay = isOwnPackageObservation(snapshot.packageName, appContext.packageName)
+        val effectiveObservation = if (isOwnOverlay) {
+            observation.copy(
+                snapshot = snapshot.copy(visibleTexts = emptyList(), clickableLabels = emptyList()),
+                elements = emptyList()
+            )
+        } else {
+            observation
+        }
+        val indexedText = effectiveObservation.toIndexedPromptText()
         val liveSummary = buildString {
-            appendLine(snapshot.toCompactPromptText())
+            if (isOwnOverlay) {
+                appendLine("الشاشة الحالية هي شاشة وكيل الهاتف نفسه — لا عناصر تطبيق آخر ظاهرة.")
+            } else {
+                appendLine(snapshot.toCompactPromptText())
+            }
             appendLine("الخطوة الفاشلة: ${failedStep.titleAr} — السبب: $failureReasonAr")
             append(indexedText)
         }
-        val stats = ScreenshotTreeStats(
-            clickableCount = observation.elements.count { it.isClickable },
-            namedNodeCount = observation.indexedElements().size,
-            visibleTextCount = snapshot.visibleTexts.size,
-            hasSensitiveField = snapshot.hasSensitiveSecurityField,
-            isWebViewOrGame = false
-        )
+        // v1.0.31 (P0-2): the game flag is computed, not hardcoded —
+        // GameAccessGate (CATEGORY_GAME is the catcher for games the
+        // keyword list misses), or a tree with zero named nodes, or a
+        // stored report that already recorded an EMPTY_TREE screen.
+        val isGame = isGameForeground(effectiveObservation, appReportText)
+        val stats = buildScreenshotTreeStats(effectiveObservation, isGame)
         var used = screenshotsUsed
         val screenshot = if (shouldCaptureScreenshot(stats, used, lastStepFailedVerification = true)) {
             service.captureScreenshotForModel()?.also { used++ }
         } else {
             null
         }
+        // v1.0.31 (P0-4): when the screenshot was taken because the tree
+        // is empty or the foreground is a game, the pixels ARE the
+        // screen — the model must not defer to the (empty) tree.
+        val screenshotIsPrimary = screenshot != null &&
+            (stats.isWebViewOrGame || (stats.clickableCount == 0 && stats.namedNodeCount == 0))
         val meta = runCatching {
             geminiRepository.decideNextToolCallWithMeta(
                 goal = goal,
@@ -4091,12 +4240,14 @@ class CommandsViewModel(
                 liveScreenSummary = liveSummary,
                 appReportText = appReportText,
                 screenshot = screenshot,
+                screenshotIsPrimary = screenshotIsPrimary,
                 onStatusUpdate = onStatusUpdate
             )
         }.getOrNull() ?: return null to used
         recordModelRouteUsage(meta, "أداة بعد فشل خطوة")
         val call = meta.value ?: return null to used
-        val screenTexts = snapshot.visibleTexts + snapshot.clickableLabels
+        val screenTexts = effectiveObservation.snapshot.visibleTexts +
+            effectiveObservation.snapshot.clickableLabels
         val decision = validateToolCall(call, screenTexts) { text ->
             agentPolicy.findForbiddenCategory(text) != null
         }
@@ -4130,7 +4281,7 @@ class CommandsViewModel(
                     isExecuting = true,
                     isPaused = false,
                     isHandedOver = false,
-                    statusNoticeAr = "بدأت تنفيذ الخطة خطوة بخطوة... ${AgentPromptRules.WAIT_THINKING_NOTICE_AR}",
+                    statusNoticeAr = "بدأت تنفيذ الخطة خطوة بخطوة...",
                     liveDoingNowAr = "أجهّز تنفيذ الخطوة الأولى من الخطة...",
                     liveNextStepAr = currentState.plan.steps.firstOrNull()?.titleAr ?: "",
                     liveWaitingForUserAr = "",
@@ -4228,7 +4379,7 @@ class CommandsViewModel(
                     val stepNotice = "الخطوة ${step.stepNumber}/${steps.size}: ${step.titleAr}"
                     _state.update {
                         it.copy(
-                            statusNoticeAr = "$stepNotice — ${AgentPromptRules.WAIT_THINKING_NOTICE_AR}",
+                            statusNoticeAr = stepNotice,
                             liveDoingNowAr = "أنفّذ الخطوة ${step.stepNumber}/${steps.size}: ${step.titleAr}",
                             liveNextStepAr = upcomingStep?.let { next ->
                                 "الخطوة ${next.stepNumber}: ${next.titleAr}"
@@ -4350,8 +4501,30 @@ class CommandsViewModel(
                     // الوكيل (400ms ليراه قبل أن يتحرك). غياب الهدف
                     // أو غياب إذن التراكب لا يوقف التنفيذ أبداً.
                     if (executionArrowPreferences.isEnabled()) {
-                        val targetRect = ScreenStateBridge.getService()
-                            ?.findTargetBounds(step.targetQueryOrText)
+                        val service = ScreenStateBridge.getService()
+                        // v1.0.31 (A1): خطوة «index:N» تُحلّ من لقطة
+                        // طازجة (القائمة المرقّمة التي رآها النموذج)،
+                        // لا من تسمية — فـ findTargetBounds لا يعرف
+                        // «index:». عند F9 يجب أن يستدعي مسار النقر
+                        // بالإحداثيات pointExecutionArrowAt أولاً.
+                        val targetRect = if (step.targetQueryOrText.trim().lowercase().startsWith("index:")) {
+                            val observation = service?.captureDetailedScreenForGame()
+                            val bound = com.example.game.PlayModeGates.resolveIndexElement(
+                                observation, step.targetQueryOrText
+                            )
+                            if (bound != null) {
+                                val dm = appContext.resources.displayMetrics
+                                val r = com.example.game.PlayModeGates.coordinateRectForTap(
+                                    bound.centerXRatio, bound.centerYRatio,
+                                    dm.widthPixels, dm.heightPixels, 48
+                                )
+                                android.graphics.Rect(r.left, r.top, r.right, r.bottom)
+                            } else {
+                                null
+                            }
+                        } else {
+                            service?.findTargetBounds(step.targetQueryOrText)
+                        }
                         floatingControlManager.pointExecutionArrowAt(
                             target = targetRect,
                             stepAr = "الخطوة ${step.stepNumber}: ${step.titleAr}"
@@ -4482,8 +4655,14 @@ class CommandsViewModel(
                         continue
                     }
                     val liveSnapshot = ScreenStateBridge.getService()?.captureCurrentScreen()
-                    val liveSummary = liveSnapshot?.toCompactPromptText()
-                        ?: "تعذّر قراءة الشاشة الحالية."
+                    val liveSummary = when {
+                        liveSnapshot == null -> "تعذّر قراءة الشاشة الحالية."
+                        // v1.0.31 (P0-4): an own-package tree is the
+                        // overlay, not the app — never quote its labels.
+                        isOwnPackageObservation(liveSnapshot.packageName, appContext.packageName) ->
+                            "الشاشة الحالية هي شاشة وكيل الهاتف نفسه — لا عناصر تطبيق آخر ظاهرة."
+                        else -> liveSnapshot.toCompactPromptText()
+                    }
                     val replanMeta = runCatching {
                         geminiRepository.replanNextStepWithMeta(
                             goal = plan.originalCommand,
@@ -4580,7 +4759,7 @@ class CommandsViewModel(
         val statusText = if (paused) {
             "متوقف مؤقتاً — اضغط «استئناف» للمتابعة أو «أكمل بنفسي»"
         } else {
-            "استئناف العمل... ${AgentPromptRules.WAIT_THINKING_NOTICE_AR}"
+            "استئناف العمل..."
         }
         _state.update { it.copy(isPaused = paused, isHandedOver = false, statusNoticeAr = statusText) }
         viewModelScope.launch {
@@ -4618,7 +4797,7 @@ class CommandsViewModel(
 
     fun resumeFromHandOver() {
         executionController.setHandedOver(false)
-        val statusText = "تم استئناف عمل الوكيل... ${AgentPromptRules.WAIT_THINKING_NOTICE_AR}"
+        val statusText = "تم استئناف عمل الوكيل..."
         _state.update {
             it.copy(
                 isPaused = false,
@@ -4635,6 +4814,36 @@ class CommandsViewModel(
                 actionType = "AGENT_RESUME"
             )
         }
+    }
+
+    /**
+     * v1.0.31 (A3): السهم إلى هدف توجيه شريط الدردشة المصغّر قبل
+     * النقر — تسمية (findTargetBounds) أو إحداثيات (مستطيل حول
+     * النقطة) أو بلا هدف (تسمية فقط). غياب الهدف أو إذن التراكب
+     * لا يوقف التنفيذ أبداً.
+     */
+    private suspend fun pointArrowAtMiniChatTarget(
+        directive: com.example.data.ai.GeminiRepository.MiniChatDirectiveResult
+    ) {
+        if (!executionArrowPreferences.isEnabled()) return
+        val service = ScreenStateBridge.getService() ?: return
+        val targetRect: android.graphics.Rect? = when {
+            directive.targetText.isNotBlank() -> service.findTargetBounds(directive.targetText)
+            directive.x in 0f..1f && directive.y in 0f..1f &&
+                (directive.x != 0f || directive.y != 0f) -> {
+                val dm = appContext.resources.displayMetrics
+                val r = com.example.game.PlayModeGates.coordinateRectForTap(
+                    directive.x, directive.y, dm.widthPixels, dm.heightPixels, 48
+                )
+                android.graphics.Rect(r.left, r.top, r.right, r.bottom)
+            }
+            else -> null
+        }
+        floatingControlManager.pointExecutionArrowAt(
+            target = targetRect,
+            stepAr = directive.targetText.ifBlank { "الهدف" }
+        )
+        delay(400L)
     }
 
     fun submitMiniChatCommand(rawCommand: String) {
@@ -4721,7 +4930,7 @@ class CommandsViewModel(
                         ScreenStateBridge.setScreenReadActive(false)
                     }
                 }
-                if (observation == null || observation.isNearEmptyTree()) {
+                if (observation == null) {
                     val emptyTreeMsg = "لا أرى أزرار اللعبة — صف لي مكان الزر"
                     val scrubbedCmd = com.example.security.SensitiveDataScrubber.scrub(command)
                     val detailsMsg = if (privacyPreferences.isPrivacyModeEnabled()) {
@@ -4745,20 +4954,136 @@ class CommandsViewModel(
                     return@launch
                 }
 
-                val screenSummary = observation.toPromptSummary()
+                // v1.0.31 (P0-3/P0-4/P0-5): after P0-1 the observation is
+                // the GAME's tree, so isNearEmptyTree() now fires honestly
+                // for games — and an own-package tree is the overlay, so
+                // it counts as empty too. First attempt ONE screenshot
+                // (shared 5-shot budget, per foreground-package session)
+                // and let Gemini read the pixels; only when the capture
+                // itself comes back null is the screen honestly blocked.
+                val isOwnOverlayMiniChat =
+                    isOwnPackageObservation(observation.snapshot.packageName, appContext.packageName)
+                val emptyForeground = observation.isNearEmptyTree() || isOwnOverlayMiniChat
+                var miniChatScreenshot: android.graphics.Bitmap? = null
+                var miniChatShotAttempted = false
+                if (emptyForeground) {
+                    if (observation.snapshot.packageName != miniChatScreenshotPackage) {
+                        miniChatScreenshotsUsed = 0
+                        miniChatScreenshotPackage = observation.snapshot.packageName
+                    }
+                    val emptyStatsObservation = if (isOwnOverlayMiniChat) {
+                        observation.copy(
+                            snapshot = observation.snapshot.copy(
+                                visibleTexts = emptyList(),
+                                clickableLabels = emptyList()
+                            ),
+                            elements = emptyList()
+                        )
+                    } else {
+                        observation
+                    }
+                    val miniStats = buildScreenshotTreeStats(
+                        emptyStatsObservation,
+                        isGameForeground(observation)
+                    )
+                    if (shouldCaptureScreenshot(miniStats, miniChatScreenshotsUsed, lastStepFailedVerification = false)) {
+                        miniChatShotAttempted = true
+                        miniChatScreenshot = withContext(Dispatchers.Main) {
+                            service.captureScreenshotForModel()
+                        }
+                        if (miniChatScreenshot != null) miniChatScreenshotsUsed++
+                    }
+                    if (miniChatScreenshot == null && miniChatShotAttempted) {
+                        // P0-5: the capture was attempted and nothing came
+                        // back — blocked screen (FLAG_SECURE black frame
+                        // or capture failure). Stop: no loop, no second
+                        // take of a black frame.
+                        val blockedMsg = blockedScreenMessage(
+                            labelForPackage(observation.snapshot.packageName)
+                        )
+                        val scrubbedCmd = com.example.security.SensitiveDataScrubber.scrub(command)
+                        val blockedDetails = if (privacyPreferences.isPrivacyModeEnabled()) {
+                            blockedMsg
+                        } else {
+                            "$scrubbedCmd | $blockedMsg"
+                        }
+                        actionLogRepository.logAction(
+                            title = "شاشة محجوبة في شريط الدردشة",
+                            details = blockedDetails,
+                            status = ActionStatus.FAILED,
+                            actionType = "SCREEN_BLOCKED_SECURE"
+                        )
+                        recordConversationTurn(command, blockedMsg)
+                        chatHistoryRepository.addAgentMessage(blockedMsg, ChatMessageType.TEXT)
+                        _state.update {
+                            it.copy(isBusyWorking = false, statusNoticeAr = "", lastSpokenReply = blockedMsg)
+                        }
+                        speakIfEnabled(blockedMsg)
+                        floatingControlManager.showMiniChatReply(blockedMsg)
+                        return@launch
+                    }
+                    if (miniChatScreenshot == null) {
+                        // No capture attempted (budget spent) — the old
+                        // honest line: the agent cannot see buttons.
+                        val emptyTreeMsg = "لا أرى أزرار اللعبة — صف لي مكان الزر"
+                        val scrubbedCmd = com.example.security.SensitiveDataScrubber.scrub(command)
+                        val detailsMsg = if (privacyPreferences.isPrivacyModeEnabled()) {
+                            emptyTreeMsg
+                        } else {
+                            "$scrubbedCmd | $emptyTreeMsg"
+                        }
+                        actionLogRepository.logAction(
+                            title = "شاشة غير مقروءة في شريط الدردشة",
+                            details = detailsMsg,
+                            status = ActionStatus.FAILED,
+                            actionType = "MINI_CHAT_NEAR_EMPTY_TREE"
+                        )
+                        recordConversationTurn(command, emptyTreeMsg)
+                        chatHistoryRepository.addAgentMessage(emptyTreeMsg, ChatMessageType.TEXT)
+                        _state.update {
+                            it.copy(isBusyWorking = false, statusNoticeAr = "", lastSpokenReply = emptyTreeMsg)
+                        }
+                        speakIfEnabled(emptyTreeMsg)
+                        floatingControlManager.showMiniChatReply(emptyTreeMsg)
+                        return@launch
+                    }
+                }
+
+                // P0-4: when the tree is the overlay, its labels never
+                // reach the model — the screenshot IS the screen.
+                val screenSummary = if (isOwnOverlayMiniChat) {
+                    ""
+                } else {
+                    observation.toPromptSummary()
+                }
                 val meta = geminiRepository.analyzeMiniChatDirective(
                     userCommand = command,
-                    screenSummary = AgentPromptRules.enrichGameContextSummary(screenSummary),
+                    screenSummary = AgentPromptRules.enrichGameContextSummary(
+                        screenSummary,
+                        // v1.0.31 (N9): تعليم الوضع الفرعي في كل دورة.
+                        subModeInstruction = _state.value.playSubMode.promptInstructionAr
+                    ),
                     history = ConversationMemory.formatHistory(conversationTurns),
-                    wasGameplayRunning = wasGameplay
+                    wasGameplayRunning = wasGameplay,
+                    screenshot = miniChatScreenshot
                 )
                 recordModelRouteUsage(meta, command)
                 val directive = meta.value
 
-                if (directive.shouldAct) {
+                // v1.0.31 (N5): «مدرب» لا يتصرّف أبداً — يُجبر التوجيه
+                // على عدم الفعل حتى لو طلبه النموذج؛ الرد (النصيحة)
+                // يُنشر كالعادة أدناه.
+                val effectiveDirective = if (_state.value.playSubMode == com.example.game.PlaySubMode.COACH) {
+                    directive.copy(shouldAct = false)
+                } else {
+                    directive
+                }
+                if (effectiveDirective.shouldAct) {
+                    // v1.0.31 (A3): السهم إلى الهدف قبل النقر.
+                    pointArrowAtMiniChatTarget(effectiveDirective)
                     val gateOutcome = generalGameEngine.executeMiniChatDirectiveWithGate(
                         service = service,
-                        directive = directive,
+                        directive = effectiveDirective,
                         observation = observation
                     )
                     if (!gateOutcome.executed) {
@@ -4819,10 +5144,17 @@ class CommandsViewModel(
                     }
                 }
 
-                val replyLine = directive.replyOneLineAr.ifBlank {
-                    if (directive.shouldAct) "تم تنفيذ توجيهك على الشاشة." else "لم أستطع تنفيذ الضغط"
-                }
-                val isParseFailure = !directive.shouldAct && replyLine == "لم أستطع تنفيذ الضغط"
+                // v1.0.31 fix round (QA B2): the reply fallback MUST use
+                // the EFFECTIVE gate — in COACH mode the raw shouldAct is
+                // true while the gate executed nothing; using it here
+                // published a false «تم تنفيذ توجيهك على الشاشة.».
+                // replyOneLineAr is identical on both (the effective
+                // directive is a copy differing only in shouldAct).
+                val replyLine = resolveMiniChatReplyLine(
+                    directive.replyOneLineAr,
+                    effectiveDirective.shouldAct
+                )
+                val isParseFailure = isMiniChatParseFailure(effectiveDirective.shouldAct, replyLine)
                 if (isParseFailure) {
                     val scrubbedCmd = com.example.security.SensitiveDataScrubber.scrub(command)
                     val detailsMsg = if (privacyPreferences.isPrivacyModeEnabled()) {
@@ -5189,6 +5521,10 @@ class CommandsViewModel(
             override fun onApproveSensitiveAction(approved: Boolean) {
                 resolveApproval(approved)
             }
+
+            override fun onPlaySubModeSelected(mode: com.example.game.PlaySubMode) {
+                selectPlaySubMode(mode, announceInMiniChat = true)
+            }
         }
     }
 
@@ -5280,8 +5616,8 @@ class CommandsViewModel(
     private fun speakIfEnabled(text: String) {
         if (_state.value.voiceConversationMode && text.isNotBlank()) {
             val tier = _state.value.networkTier
-            val isTravelBrief = _state.value.activeAgentMode == AgentMode.TRAVEL
-            val maxChars = if (tier == NetworkTier.WEAK_E_2G || tier == NetworkTier.OFFLINE || isTravelBrief) {
+            // v1.0.31 (D6): فرع السفر حُذف — بقي سقف الشبكة الضعيفة وحده.
+            val maxChars = if (tier == NetworkTier.WEAK_E_2G || tier == NetworkTier.OFFLINE) {
                 VoiceAssistantManager.WEAK_NETWORK_SPEECH_MAX_CHARS
             } else {
                 VoiceAssistantManager.DEFAULT_SPEECH_MAX_CHARS
@@ -5635,7 +5971,6 @@ class CommandsViewModel(
                 startGeminiProgressTimer(
                     doingNowAr = "ألخّص إنجازات يومك ومهامك...",
                     nextStepAr = "عرض ملخص اليوم في المحادثة",
-                    waitingAr = "انتظار النموذج الخفيف (Lite)"
                 )
                 val meta = geminiRepository.summarizeDayWithLite(digest)
                 recordModelRouteUsage(meta, userCommand)
@@ -5703,11 +6038,14 @@ class CommandsViewModel(
             )
         }
 
+        // v1.0.31 (D5): بقي فرع الوضع العادي وحده — التعلّم والتنظيف
+        // والسفر حُذفت. لا قدرة حُذفت معها: الشرح والتنظيف والسفر
+        // تعيش في الوضع العادي (شرح ذكي، إدارة الملفات، المحادثة).
         when (targetMode) {
             AgentMode.NORMAL -> {
                 val reply = "تم إيقاف الوضع الخاص والعودة إلى «${AgentMode.NORMAL.titleAr}»."
                 actionLogRepository.logAction(
-                    title = "تفعيل الوضع العادي",
+                    title = "العودة إلى الوضع العادي",
                     details = reply,
                     status = ActionStatus.SUCCESS,
                     actionType = "AGENT_MODE_NORMAL"
@@ -5717,153 +6055,28 @@ class CommandsViewModel(
                 _state.update { it.copy(lastSpokenReply = reply) }
                 speakIfEnabled(reply)
             }
+        }
+    }
 
-            AgentMode.LEARNING -> {
-                val studyKeywords = listOf(
-                    "docs", "notes", "keep", "pdf", "translate", "dict", "wiki", "khan",
-                    "coursera", "udemy", "duolingo", "classroom", "quizlet", "quran", "book",
-                    "ملاحظات", "ترجمة", "قاموس", "قران", "قرآن", "كتب", "تعلم", "مذاكرة", "دراسة"
+
+
+    /**
+     * v1.0.31 (N3): تبديل الوضع الفرعي داخل وضع اللعب.
+     * يحفظ التفضيل ويحدّث الحالة؛ وعند الإعلان في شريط الدردشة
+     * المصغّر يرسل سطر تأكيد قصيراً واحداً.
+     */
+    fun selectPlaySubMode(
+        mode: com.example.game.PlaySubMode,
+        announceInMiniChat: Boolean = false
+    ) {
+        playSubModePreferences.setPlaySubMode(mode)
+        _state.update { it.copy(playSubMode = mode) }
+        floatingControlManager.setPlaySubMode(mode)
+        if (announceInMiniChat) {
+            viewModelScope.launch {
+                floatingControlManager.showMiniChatReply(
+                    com.example.game.PlayModeGates.switchConfirmAr(mode)
                 )
-                val studyApps = installedApps.filter { app ->
-                    !app.isHidden && (
-                        app.folder == AppFolder.WORK ||
-                            app.folder == AppFolder.TOOLS ||
-                            studyKeywords.any { kw ->
-                                app.label.lowercase().contains(kw) || app.packageName.lowercase().contains(kw)
-                            }
-                        )
-                }.take(12)
-
-                val reply = buildString {
-                    appendLine("🎓 تم تفعيل «${AgentMode.LEARNING.titleAr}» (${AgentMode.LEARNING.toolName}):")
-                    appendLine("• أصبحت ردود الوكيل الآن منظّمة بخطوات تعليمية واضحة ومختصرة للمذاكرة والبحث.")
-                    appendLine("• يمكنك قول «ذكّرني بعد 25 دقيقة بالمذاكرة» لبدء جلسة تركيز.")
-                    if (studyApps.isNotEmpty()) {
-                        append("• أبرز تطبيقات الدراسة والأدوات المتاحة أدناه:")
-                    } else {
-                        append("• اسألني أي سؤال دراسي أو اطلب تلخيص شاشة درس الآن.")
-                    }
-                }.trim()
-
-                actionLogRepository.logAction(
-                    title = "تفعيل وضع التعلّم",
-                    details = "تطبيقات دراسة مرشّحة: ${studyApps.size}",
-                    status = ActionStatus.SUCCESS,
-                    actionType = "AGENT_MODE_LEARNING"
-                )
-                recordConversationTurn(route.rawCommand, reply)
-                if (studyApps.isNotEmpty()) {
-                    val jsonArr = JSONArray().apply {
-                        studyApps.forEach { app ->
-                            put(
-                                JSONObject().apply {
-                                    put("packageName", app.packageName)
-                                    put("label", app.label)
-                                    put("folderAr", app.folder.titleAr)
-                                }
-                            )
-                        }
-                    }
-                    chatHistoryRepository.addAgentMessage(
-                        text = reply,
-                        type = ChatMessageType.APPS_LIST,
-                        payloadJson = jsonArr.toString()
-                    )
-                } else {
-                    chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
-                }
-                _state.update { it.copy(lastSpokenReply = reply) }
-                speakIfEnabled(reply)
-            }
-
-            AgentMode.CLEANING -> {
-                runCatching { phoneFileManager.purgeExpiredTrash() }
-                val activeTrash = runCatching { phoneFileManager.listTrashItems() }.getOrDefault(emptyList())
-                val unusedAppsCount = installedApps.count { it.isUnused && !it.isHidden }
-                val reply = buildString {
-                    appendLine("🧹 تم تفعيل «${AgentMode.CLEANING.titleAr}» (${AgentMode.CLEANING.toolName}):")
-                    appendLine("• التطبيقات غير المستخدمة منذ 30 يوماً: $unusedAppsCount تطبيق.")
-                    appendLine("• عناصر سلة المهملات المحفوظة (7 أيام): ${activeTrash.size} عنصر.")
-                    append("• أبدأ الآن بفحص المجلدات الفارغة والملفات الزائدة مع طلب موافقتك قبل أي نقل للسلة.")
-                }.trim()
-
-                actionLogRepository.logAction(
-                    title = "تفعيل وضع التنظيف",
-                    details = "تطبيقات غير مستخدمة: $unusedAppsCount | سلة المهملات: ${activeTrash.size}",
-                    status = ActionStatus.SUCCESS,
-                    actionType = "AGENT_MODE_CLEANING"
-                )
-                recordConversationTurn(route.rawCommand, reply)
-                chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
-                _state.update { it.copy(trashItems = activeTrash, lastSpokenReply = reply) }
-                handleFileManagement("فحص وتنظيف الهاتف والمجلدات الفارغة", route.rawCommand)
-            }
-
-            AgentMode.TRAVEL -> {
-                val travelKeywords = listOf(
-                    "maps", "waze", "uber", "careem", "bolt", "indrive", "booking", "airbnb",
-                    "flight", "skyscanner", "weather", "translate", "whatsapp", "telegram",
-                    "خرائط", "خريطة", "اوبر", "كريم", "سفر", "طيران", "طقس", "ترجمة", "واتساب", "تليجرام"
-                )
-                val travelApps = installedApps.filter { app ->
-                    !app.isHidden && (
-                        app.folder == AppFolder.COMMUNICATION ||
-                            travelKeywords.any { kw ->
-                                app.label.lowercase().contains(kw) || app.packageName.lowercase().contains(kw)
-                            }
-                        )
-                }.take(12)
-
-                val pendingTasksCount = runCatching {
-                    chatHistoryRepository.getActiveTasks().count { !it.isCompleted && !it.isCancelled }
-                }.getOrDefault(0)
-                val netTier = networkConnectivityMonitor.refreshNow()
-                val netDesc = when (netTier) {
-                    NetworkTier.OFFLINE -> "غير متصل (الأوامر المحلية جاهزة)"
-                    NetworkTier.WEAK_E_2G -> "ضعيف E/2G (ردود سريعة ومختصرة)"
-                    NetworkTier.NORMAL -> "متصل"
-                }
-
-                val reply = buildString {
-                    appendLine("✈️ تم تفعيل «${AgentMode.TRAVEL.titleAr}» (${AgentMode.TRAVEL.toolName}):")
-                    appendLine("• حالة الشبكة الآن: $netDesc — الردود الصوتية ستبقى قصيرة ومركّزة أثناء التنقل.")
-                    appendLine("• المهام والتذكيرات النشطة: $pendingTasksCount.")
-                    if (travelApps.isNotEmpty()) {
-                        append("• أبرز تطبيقات الخرائط والتنقل والتواصل جاهزة بالأسفل:")
-                    } else {
-                        append("• يمكنك قول «افتح الخرائط» أو «شغّل الواي فاي» فوراً دون الحاجة للشبكة.")
-                    }
-                }.trim()
-
-                actionLogRepository.logAction(
-                    title = "تفعيل وضع السفر",
-                    details = "تطبيقات تنقل وتواصل: ${travelApps.size} | مهام نشطة: $pendingTasksCount | الشبكة: ${netTier.name}",
-                    status = ActionStatus.SUCCESS,
-                    actionType = "AGENT_MODE_TRAVEL"
-                )
-                recordConversationTurn(route.rawCommand, reply)
-                if (travelApps.isNotEmpty()) {
-                    val jsonArr = JSONArray().apply {
-                        travelApps.forEach { app ->
-                            put(
-                                JSONObject().apply {
-                                    put("packageName", app.packageName)
-                                    put("label", app.label)
-                                    put("folderAr", app.folder.titleAr)
-                                }
-                            )
-                        }
-                    }
-                    chatHistoryRepository.addAgentMessage(
-                        text = reply,
-                        type = ChatMessageType.APPS_LIST,
-                        payloadJson = jsonArr.toString()
-                    )
-                } else {
-                    chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
-                }
-                _state.update { it.copy(lastSpokenReply = reply) }
-                speakIfEnabled(reply)
             }
         }
     }

@@ -68,7 +68,6 @@ data class TestLoopUiState(
     val watchDurationMs: Long = TestLoopConfig.DEFAULT_WATCH_MS,
     val phase: TestLoopPhase = TestLoopPhase.IDLE,
     val progressText: String? = null,
-    val elapsedSeconds: Int = 0,
     val latestReport: TestReport? = null,
     /** تقرير بانتظار تأكيد أخذ تقرير الأخطاء (يُعرض في الحوار). */
     val pendingConfirmationReport: TestReport? = null,
@@ -82,7 +81,9 @@ data class TestLoopUiState(
     /** سؤال موافقة بانتظار الإجابة أثناء تشغيل إجراء متعلَّم. */
     val pendingTeachConfirmationAr: String? = null,
     /** آخر إجراء صار قديماً أثناء التشغيل (يُعرض مع زر إعادة التعليم). */
-    val staleProcedureId: Long? = null
+    val staleProcedureId: Long? = null,
+    /** نتيجة آخر تشغيل فاشل (تسمّي الخطوة والسبب — لعرضها في البطاقة). */
+    val lastFailedRun: LearnedProcedureRunner.RunResult? = null
 ) {
     val filteredApps: List<InstalledAppInfo>
         get() = allApps.filter { app ->
@@ -104,6 +105,13 @@ class TestLoopViewModel(
 
     private val _state = MutableStateFlow(TestLoopUiState())
     val state: StateFlow<TestLoopUiState> = _state.asStateFlow()
+
+    // v1.0.31 (P0-3): ثواني الاختبار في تدفق مستقل — تقرؤه شاشة
+    // الاختبار (القسم 1) وحدها؛ فلا يعيد كل نبضة رسم قسم التعلّم.
+    // (حكم هـ: هذا يحسّن الأداء، لكنه لا يُدَّعى إصلاحاً لما رآه
+    // علي حتى يعيد QA إنتاج العرض بالتقسيم الثلاثي.)
+    private val _elapsedSeconds = MutableStateFlow(0)
+    val elapsedSeconds: StateFlow<Int> = _elapsedSeconds.asStateFlow()
 
     private var testJob: Job? = null
     private var elapsedTimerJob: Job? = null
@@ -180,7 +188,9 @@ class TestLoopViewModel(
                     stopTeaching()
                     break
                 }
-                _state.update { it.copy(teachRecordedSteps = count) }
+                if (count != _state.value.teachRecordedSteps) {
+                    _state.update { it.copy(teachRecordedSteps = count) }
+                }
             }
         }
     }
@@ -230,7 +240,13 @@ class TestLoopViewModel(
                     steps = steps,
                     createdAtMs = System.currentTimeMillis(),
                     androidVersion = Build.VERSION.SDK_INT,
-                    appVersion = BuildConfig.VERSION_NAME
+                    appVersion = BuildConfig.VERSION_NAME,
+                    // v1.0.31 (P0-2): تدفق تقرير أخطاء؟ — يميّز زر
+                    // «المسار الثابت» في بطاقة الفشل.
+                    isBugReportFlow = com.example.teach.LearnedRunPolicy.isBugReportFlow(
+                        steps,
+                        com.example.testloop.BugReportDriver.TAKE_BUG_REPORT_LABELS
+                    )
                 )
                 // جولة الإصلاح v1.0.29 (REVIEW §A بند 3): الاسم
                 // فريد — حفظ الاسم نفسه مرتين كان يصنع صفين (زرين
@@ -310,7 +326,7 @@ class TestLoopViewModel(
     }
 
     fun dismissStaleNotice() {
-        _state.update { it.copy(staleProcedureId = null) }
+        _state.update { it.copy(staleProcedureId = null, lastFailedRun = null) }
     }
 
     /**
@@ -339,20 +355,21 @@ class TestLoopViewModel(
                 }
                 return@launch
             }
-            if (procedure.androidVersion != 0 &&
+            // v1.0.31 (P0-4): ملاحظة إصدار Android مدمجة في تحديث
+            // التشغيل الواحد — لا تحديثان متتاليان.
+            val versionNote = if (procedure.androidVersion != 0 &&
                 procedure.androidVersion != Build.VERSION.SDK_INT
             ) {
-                _state.update {
-                    it.copy(
-                        teachStatusAr = "ملاحظة: تعلّم هذا الإجراء على Android ${procedure.androidVersion} وأنت الآن على Android ${Build.VERSION.SDK_INT} — قد تكون الواجهة تغيّرت."
-                    )
-                }
+                " (ملاحظة: تعلّم على Android ${procedure.androidVersion} وأنت الآن على Android ${Build.VERSION.SDK_INT} — قد تكون الواجهة تغيّرت.)"
+            } else {
+                ""
             }
             _state.update {
                 it.copy(
                     teachPhase = TeachPhase.RUNNING,
                     staleProcedureId = null,
-                    teachStatusAr = "أشغّل «${procedure.name}»…"
+                    lastFailedRun = null,
+                    teachStatusAr = "أشغّل «${procedure.name}»…$versionNote"
                 )
             }
             try {
@@ -367,6 +384,38 @@ class TestLoopViewModel(
                     }
                 )
                 when {
+                    result.success -> {
+                        // v1.0.31 (P0-4): النجاح يعيد الإجراء إلى ACTIVE —
+                        // إجراء صار قديماً مرة ثم نجح بعد تحديث الواجهة
+                        // لا يبقى موسوماً «قديماً» إلى الأبد.
+                        runCatching { learnedProcedureDao.updateStatus(id, "ACTIVE") }
+                        refreshProcedures()
+                        _state.update {
+                            it.copy(
+                                teachPhase = TeachPhase.IDLE,
+                                lastFailedRun = null,
+                                teachStatusAr = buildString {
+                                    append("اكتمل «${procedure.name}» — ${result.stepsExecuted} خطوة.")
+                                    if (result.skippedWaits.isNotEmpty()) {
+                                        append(" (تخطيت انتظار الشاشة في ${result.skippedWaits.size} خطوة — أكملت بعدها بنجاح.)")
+                                    }
+                                    append(" اختر الشخص في شاشة المشاركة بنفسك.")
+                                }
+                            )
+                        }
+                    }
+                    result.reason == com.example.teach.FailReason.AMBIGUOUS -> {
+                        // الغموض لا يُعتّق الإجراء: الواجهة لم تتغيّر —
+                        // نحتاج تعليماً أدق فقط؛ البطاقة تسمّي الخطوة.
+                        _state.update {
+                            it.copy(
+                                teachPhase = TeachPhase.IDLE,
+                                lastFailedRun = result,
+                                staleProcedureId = id,
+                                teachStatusAr = "تعذّر «${procedure.name}»: ${result.failedStepAr}"
+                            )
+                        }
+                    }
                     result.stale -> {
                         runCatching {
                             learnedProcedureDao.updateStatus(id, "STALE")
@@ -375,22 +424,20 @@ class TestLoopViewModel(
                         _state.update {
                             it.copy(
                                 teachPhase = TeachPhase.IDLE,
+                                lastFailedRun = result,
                                 staleProcedureId = id,
                                 teachStatusAr = "صار الإجراء «${procedure.name}» قديماً: ${result.failedStepAr}"
                             )
                         }
                     }
-                    result.success -> {
+                    else -> {
                         _state.update {
                             it.copy(
                                 teachPhase = TeachPhase.IDLE,
-                                teachStatusAr = "اكتمل «${procedure.name}» — ${result.stepsExecuted} خطوة. اختر الشخص في شاشة المشاركة بنفسك."
+                                lastFailedRun = result,
+                                staleProcedureId = id,
+                                teachStatusAr = result.failedStepAr
                             )
-                        }
-                    }
-                    else -> {
-                        _state.update {
-                            it.copy(teachPhase = TeachPhase.IDLE, teachStatusAr = result.failedStepAr)
                         }
                     }
                 }
@@ -453,7 +500,7 @@ class TestLoopViewModel(
      * الإجراء القديم حين يتعذّر تشغيله. لا يختار الشخص في شاشة
      * المشاركة أبداً — ذلك يدوي دائماً.
      */
-    fun useFixedBugReportPath() {
+    fun useFixedBugReportPath(procedureId: Long? = null) {
         viewModelScope.launch {
             val service = ScreenStateBridge.getService()
             if (service == null) {
@@ -462,7 +509,14 @@ class TestLoopViewModel(
                 }
                 return@launch
             }
-            _state.update { it.copy(teachStatusAr = "أستخدم المسار الثابت لأخذ تقرير الأخطاء…") }
+            // v1.0.31 (P0-4): البطاقة تُمسح عند بدء المسار الثابت.
+            _state.update {
+                it.copy(
+                    staleProcedureId = null,
+                    lastFailedRun = null,
+                    teachStatusAr = "أستخدم المسار الثابت لأخذ تقرير الأخطاء…"
+                )
+            }
             val attempt = runCatching {
                 com.example.testloop.BugReportDriver(appContext).takeBugReport(
                     service = service,
@@ -471,6 +525,11 @@ class TestLoopViewModel(
                     }
                 )
             }.getOrNull()
+            if (attempt?.shareOpened == true && procedureId != null) {
+                // المسار الثابت نجح — الإجراء الذي استدعاه يعود ACTIVE.
+                runCatching { learnedProcedureDao.updateStatus(procedureId, "ACTIVE") }
+                refreshProcedures()
+            }
             _state.update {
                 it.copy(
                     teachStatusAr = when {
@@ -506,11 +565,11 @@ class TestLoopViewModel(
             _state.value.phase == TestLoopPhase.AWAITING_BUG_REPORT_CONFIRMATION
         ) return
         val target = resolveTarget() ?: return
+        _elapsedSeconds.value = 0
         _state.update {
             it.copy(
                 phase = TestLoopPhase.RUNNING,
                 progressText = "جارٍ فتح «${target.label}»…",
-                elapsedSeconds = 0,
                 latestReport = null,
                 pendingConfirmationReport = null,
                 statusMessage = null
@@ -519,7 +578,7 @@ class TestLoopViewModel(
         elapsedTimerJob = viewModelScope.launch {
             while (true) {
                 delay(1000L)
-                _state.update { it.copy(elapsedSeconds = it.elapsedSeconds + 1) }
+                _elapsedSeconds.value++
             }
         }
         testJob = viewModelScope.launch {
@@ -551,7 +610,6 @@ class TestLoopViewModel(
                         it.copy(
                             phase = TestLoopPhase.DONE,
                             progressText = null,
-                            elapsedSeconds = 0,
                             latestReport = report
                         )
                     }
