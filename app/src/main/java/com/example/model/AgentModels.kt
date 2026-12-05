@@ -56,7 +56,19 @@ enum class StepActionType {
     SCROLL_SCREEN,
     READ_SCREEN_AND_SUMMARIZE,
     WAIT_AND_VERIFY,
-    SPEAK_ANSWER;
+    SPEAK_ANSWER,
+    /**
+     * v1.0.30 (real tool-calling): the full action set the function
+     * calls can issue. LONG_PRESS = long-press one tree element by
+     * index; SWIPE = swipe in a direction; OPEN_NOTIFICATIONS =
+     * notifications shade; PRESS_HOME / PRESS_BACK = system keys.
+     * All five execute through the same gates as the older actions.
+     */
+    LONG_PRESS,
+    SWIPE,
+    OPEN_NOTIFICATIONS,
+    PRESS_HOME,
+    PRESS_BACK;
 
     companion object {
         fun fromString(value: String?): StepActionType {
@@ -102,7 +114,29 @@ data class AgentPlanStep(
     val status: StepStatus = StepStatus.PENDING,
     val verificationStatus: StepVerificationStatus = StepVerificationStatus.AWAITING_VERIFICATION,
     val verificationResultAr: String? = null,
-    val verifiedAppPackage: String? = null
+    val verifiedAppPackage: String? = null,
+    /**
+     * v1.0.30 (141): the message recipient for a SEND_MESSAGE step, as
+     * the user named them. Empty for planned (JSON) steps — those keep
+     * the 1.0.29 behaviour (open the message UI, the user picks the
+     * recipient and sends). Tool-called steps carry the recipient, so
+     * the executor can send end-to-end and verify delivery.
+     */
+    val recipientAr: String = "",
+    /**
+     * v1.0.30 (R3): the label of the tree element the model saw when it
+     * chose an index-based tap/long-press. The executor re-captures the
+     * tree fresh and refuses the tap when the label at that index no
+     * longer matches — a stale tree never taps the wrong element.
+     */
+    val targetLabelAr: String = "",
+    /**
+     * v1.0.30: the text to type for an index-based INPUT_TEXT tool
+     * call. (Planned steps keep the old convention: the text lives in
+     * `targetQueryOrText`; tool calls carry `index:N` there instead,
+     * so the text needs its own field.)
+     */
+    val inputTextAr: String = ""
 )
 
 data class AgentPlan(
