@@ -1988,7 +1988,6 @@ private fun CollapsibleSection(
 }
 
 @Composable
-@Composable
 private fun UndoLastTrashBanner(
     count: Int,
     onUndo: () -> Unit,
