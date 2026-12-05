@@ -45,7 +45,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.teach.FailReason
 import com.example.teach.LearnedProcedure
+import com.example.teach.LearnedRunPolicy
 import com.example.testloop.BugReportStatus
 import com.example.testloop.TestLoopConfig
 import com.example.testloop.TestOutcome
@@ -76,6 +78,9 @@ import com.example.ui.viewmodel.TestLoopViewModel
 @Composable
 fun TestLoopScreen(viewModel: TestLoopViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // v1.0.31 (P0-3): ثواني الاختبار في تدفق مستقل — نص المؤقّت
+    // وحده يعيد الرسم، لا قسم التعلّم كله.
+    val elapsedSeconds by viewModel.elapsedSeconds.collectAsStateWithLifecycle()
     val isBusy = state.phase == TestLoopPhase.RUNNING ||
         state.phase == TestLoopPhase.AWAITING_BUG_REPORT_CONFIRMATION
     val isTeaching = state.teachPhase == TeachPhase.RECORDING ||
@@ -267,7 +272,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = (state.progressText ?: "") +
-                                            " — مرّ ${state.elapsedSeconds} ث",
+                                            " — مرّ ${elapsedSeconds} ث",
                                         color = AppleTextSecondary,
                                         fontSize = 13.sp,
                                         softWrap = true
@@ -501,59 +506,107 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                             }
                         }
 
-                        // تنبيه الإجراء القديم: إعادة تعليم أو المسار الثابت.
+                        // v1.0.31 (P0-2): بطاقة الفشل تسمّي الخطوة الفاشلة
+                        // والشاشة والسبب — لا «قديم» عاماً بعد اليوم.
+                        // زر «المسار الثابت» يظهر فقط لتدفق تقرير أخطاء؛
+                        // والشاشة المتغيرة (مشاركة) لا زر إعادة تعليم لها.
                         state.staleProcedureId?.let { staleId ->
+                            val failedRun = state.lastFailedRun
+                            val procedure = state.procedures
+                                .firstOrNull { it.id == staleId }
+                                ?.let { runCatching { LearnedProcedure.fromJson(it.stepsJson) }.getOrNull() }
+                            val totalSteps = procedure?.steps?.size ?: 0
+                            val isBugReportFlow = procedure?.isBugReportFlow == true
+                            val title = if (failedRun != null && totalSteps > 0) {
+                                LearnedRunPolicy.staleCardTitle(
+                                    failedStepIndex = failedRun.failedStepIndex,
+                                    totalSteps = totalSteps,
+                                    soughtLabel = failedRun.soughtLabel
+                                )
+                            } else {
+                                stringResource(R.string.testloop_teach_stale_title)
+                            }
+                            val body = failedRun?.reason?.let { reason ->
+                                LearnedRunPolicy.staleCardBody(
+                                    reason = reason,
+                                    soughtScreenAr = failedRun.soughtScreenAr,
+                                    soughtLabel = failedRun.soughtLabel
+                                )
+                            }
                             AppleCard {
                                 Column(
                                     modifier = Modifier.padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = stringResource(R.string.testloop_teach_stale_title),
+                                        text = title,
                                         color = AppleTextPrimary,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         softWrap = true
                                     )
+                                    body?.let {
+                                        Text(
+                                            text = it,
+                                            color = AppleTextSecondary,
+                                            fontSize = 13.sp,
+                                            softWrap = true
+                                        )
+                                    }
                                     // زرّان بعرض كامل فوق بعضهما — جنباً إلى جنب
                                     // يتجاوزان 312dp المتاحة بعرض 360dp.
                                     Column(
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Button(
-                                            onClick = {
-                                                viewModel.dismissStaleNotice()
-                                                viewModel.startTeaching()
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = AppleTeal,
-                                                contentColor = androidx.compose.ui.graphics.Color.White
-                                            )
-                                        ) {
-                                            Text(
-                                                stringResource(R.string.testloop_teach_reteach),
-                                                softWrap = true
-                                            )
-                                        }
-                                        OutlinedButton(
-                                            onClick = {
-                                                viewModel.dismissStaleNotice()
-                                                viewModel.useFixedBugReportPath()
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            border = BorderStroke(
-                                                1.dp,
-                                                AppleSeparator.copy(alpha = 0.3f)
-                                            ),
-                                            colors = ButtonDefaults.outlinedButtonColors(
-                                                contentColor = AppleTextSecondary
-                                            )
-                                        ) {
-                                            Text(
-                                                stringResource(R.string.testloop_teach_fixed_path),
-                                                softWrap = true
-                                            )
+                                        if (failedRun?.reason == FailReason.SCREEN_CHANGED) {
+                                            Button(
+                                                onClick = { viewModel.dismissStaleNotice() },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = AppleTeal,
+                                                    contentColor = androidx.compose.ui.graphics.Color.White
+                                                )
+                                            ) {
+                                                Text("فهمت", softWrap = true)
+                                            }
+                                        } else {
+                                            Button(
+                                                onClick = {
+                                                    viewModel.dismissStaleNotice()
+                                                    viewModel.startTeaching()
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = AppleTeal,
+                                                    contentColor = androidx.compose.ui.graphics.Color.White
+                                                )
+                                            ) {
+                                                Text(
+                                                    stringResource(R.string.testloop_teach_reteach),
+                                                    softWrap = true
+                                                )
+                                            }
+                                            if (isBugReportFlow) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        viewModel.dismissStaleNotice()
+                                                        viewModel.useFixedBugReportPath(staleId)
+                                                    },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    border = BorderStroke(
+                                                        1.dp,
+                                                        AppleSeparator.copy(alpha = 0.3f)
+                                                    ),
+                                                    colors = ButtonDefaults.outlinedButtonColors(
+                                                        contentColor = AppleTextSecondary
+                                                    )
+                                                ) {
+                                                    Text(
+                                                        stringResource(R.string.testloop_teach_fixed_path),
+                                                        softWrap = true
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }

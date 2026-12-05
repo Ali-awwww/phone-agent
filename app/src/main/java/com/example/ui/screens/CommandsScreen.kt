@@ -84,7 +84,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,7 +104,6 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ChatMessageType
-import com.example.modes.AgentMode
 import com.example.network.NetworkTier
 import com.example.permissions.AgentPermissionType
 import com.example.permissions.PermissionHelper
@@ -205,12 +203,15 @@ fun CommandsScreen(
     // v1.0.29 (36): حوار حديث اليوم — من إشعار الصباح.
     val hadithDialog by viewModel.hadithDialog.collectAsStateWithLifecycle()
     var showClearChatConfirmDialog by remember { mutableStateOf(false) }
-    // v1.0.29 («شرح ذكي»): موضوع الشرح في بطاقة «شرح ذكي».
-    var explainTopic by remember { mutableStateOf("") }
 
-    // حاويات قابلة للطي (v1.0.19): مطوية افتراضياً لتتسع منطقة المحادثة وتظهر عدة رسائل دفعة واحدة
-    var isStatusSectionExpanded by rememberSaveable { mutableStateOf(false) }
-    var isModesSectionExpanded by rememberSaveable { mutableStateOf(false) }
+    // حاوية «الحالة» (v1.0.31، حكم ب): حاوية واحدة مطوية افتراضياً
+    // (remember عادي — لا حاجة لحفظ الطي بين الجلسات)؛ لا حاوية أوضاع
+    // في الدردشة بعد حذف الأوضاع (الأوضاع الفرعية تعيش في شريط
+    // الدردشة المصغّر ومنتقي ما قبل اللعب فقط).
+    var isStatusSectionExpanded by remember { mutableStateOf(false) }
+
+    // حاوية «اقتراحات جاهزة» (v1.0.31 §7.1.6): مطوية افتراضياً.
+    var isQuickPresetsExpanded by remember { mutableStateOf(false) }
 
     // منع تكدّس فقاعات الأخطاء المتكررة المتطابقة من السجلات القديمة
     val displayMessages = remember(messages) {
@@ -576,24 +577,6 @@ fun CommandsScreen(
             }
 
 
-            // 3) حاوية «الأوضاع الذكية» (v1.0.19): مطوية افتراضياً لتتسع المحادثة
-            CollapsibleSection(
-                title = "الأوضاع الذكية",
-                summary = state.activeAgentMode.titleAr,
-                expanded = isModesSectionExpanded,
-                onToggleExpanded = { isModesSectionExpanded = !isModesSectionExpanded },
-                testTag = "smart_modes_section"
-            ) {
-                AgentModeSelectorBar(
-                    activeMode = state.activeAgentMode,
-                    enabled = !isAnyTaskRunning,
-                    onSelectMode = { mode ->
-                        val nextMode = if (state.activeAgentMode == mode) AgentMode.NORMAL else mode
-                        viewModel.selectAgentMode(nextMode)
-                    },
-                    onResetMode = { viewModel.selectAgentMode(AgentMode.NORMAL) }
-                )
-            }
 
             // 4) منطقة فقاعات الدردشة + الخطة النشطة + فقاعة التنفيذ الحي ضمن التدفق الطبيعي
             LazyColumn(
@@ -619,7 +602,7 @@ fun CommandsScreen(
                                     color = AppleTextPrimary
                                 )
                                 Text(
-                                    text = "جميع الميزات مجانية 100%: الدردشة النصية والصوتية، عرض ألعابك وتطبيقاتك وتشغيلها، قراءة شاشتك الحقيقية، إدارة المهام والتذكيرات والمنبهات، وتنفيذ الأوامر خطوة بخطوة. تذكّر أن الوكيل ليس لحظياً ويحتاج بضع ثوانٍ للتفكير في كل خطوة.",
+                                    text = "جميع الميزات مجانية 100%: الدردشة النصية والصوتية، عرض ألعابك وتطبيقاتك وتشغيلها، قراءة شاشتك الحقيقية، إدارة المهام والتذكيرات والمنبهات، وتنفيذ الأوامر خطوة بخطوة.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = AppleTextSecondary,
                                     softWrap = true
@@ -701,7 +684,7 @@ fun CommandsScreen(
                             statusText = state.statusNoticeAr.ifBlank {
                                 if (isHandedOver) "سلّمتك التحكم — اضغط «استئناف الوكيل» متى أردت المتابعة."
                                 else if (isPaused) "المهمة متوقفة مؤقتاً — بانتظارك"
-                                else AgentPromptRules.WAIT_THINKING_NOTICE_AR
+                                else ""
                             },
                             isPaused = isPaused,
                             isHandedOver = isHandedOver,
@@ -733,104 +716,14 @@ fun CommandsScreen(
                 )
             }
 
-            // v1.0.29 («شرح ذكي» — Gemini v1.1): بطاقة شرح — اكتب
-            // أي موضوع فيشرحه Gemini ببساطة (خلاصة + خطوات + مثال).
-            // الجواب يأتي كرد محادثة عادي عبر المسار الحواري نفسه.
-            AppleCard(
-                modifier = Modifier.testTag("smart_explain_card")
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = AppleTeal,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Text(
-                                text = stringResource(R.string.smart_explain_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = AppleTextPrimary,
-                                softWrap = true
-                            )
-                            Text(
-                                text = stringResource(R.string.smart_explain_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AppleTextSecondary,
-                                softWrap = true
-                            )
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = explainTopic,
-                            onValueChange = { explainTopic = it },
-                            placeholder = {
-                                Text(
-                                    text = stringResource(R.string.smart_explain_hint),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = AppleTextSecondary,
-                                    softWrap = true
-                                )
-                            },
-                            singleLine = true,
-                            enabled = !isAnyTaskRunning,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .testTag("smart_explain_input"),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = AppleTextPrimary,
-                                unfocusedTextColor = AppleTextPrimary,
-                                focusedBorderColor = AppleTeal,
-                                unfocusedBorderColor = AppleSeparator
-                            )
-                        )
-                        Button(
-                            onClick = {
-                                viewModel.explainSmart(explainTopic)
-                                explainTopic = ""
-                            },
-                            enabled = !isAnyTaskRunning && explainTopic.isNotBlank(),
-                            modifier = Modifier.testTag("smart_explain_button"),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = AppleTeal,
-                                contentColor = Color.White,
-                                disabledContainerColor = AppleCardSecondary,
-                                disabledContentColor = AppleTextSecondary
-                            )
-                        ) {
-                            Text(
-                                text = stringResource(R.string.smart_explain_button),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                softWrap = true
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 5) حاوية كبسولات الأوامر الجاهزة بأسلوب iPhone
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("quick_presets_container"),
-                shape = RoundedCornerShape(18.dp),
-                color = AppleCardSurface,
-                border = BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.6f))
+            // 5) حاوية «اقتراحات جاهزة» (v1.0.31 §7.1.6): مطوية
+            // افتراضياً — نفس الأوامر العشر ونفس النقر، بلا زحام.
+            CollapsibleSection(
+                title = "اقتراحات جاهزة",
+                summary = "${quickSuggestions.size} أوامر جاهزة",
+                expanded = isQuickPresetsExpanded,
+                onToggleExpanded = { isQuickPresetsExpanded = !isQuickPresetsExpanded },
+                testTag = "quick_presets_container"
             ) {
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -956,30 +849,78 @@ fun CommandsScreen(
                             shape = RoundedCornerShape(20.dp)
                         )
 
-                        Surface(
-                            shape = CircleShape,
-                            color = if (state.inputText.isNotBlank() && !isAnyTaskRunning) {
-                                AppleTeal
-                            } else {
-                                AppleCardSecondary
-                            }
+                        // v1.0.31 (§7.1.5): زر «شرح ذكي» واحد في شريط
+                        // الإدخال يستخدم الإدخال الرئيسي (لا حقل خاص به).
+                        Button(
+                            onClick = { viewModel.explainSmart(state.inputText) },
+                            enabled = state.inputText.isNotBlank() && !isAnyTaskRunning,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("smart_explain_button"),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AppleCardSecondary,
+                                contentColor = AppleTeal,
+                                disabledContainerColor = AppleCardSecondary,
+                                disabledContentColor = AppleTextSecondary
+                            )
                         ) {
-                            IconButton(
-                                onClick = { viewModel.analyzeAndPlanCommand() },
-                                enabled = state.inputText.isNotBlank() && !isAnyTaskRunning,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("chat_send_button")
+                            Text(
+                                text = stringResource(R.string.smart_explain_title),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        // v1.0.31 (§7.3.1): أثناء تنفيذ أي مهمة يتحول زر
+                        // الإرسال إلى زر إيقاف — هو الإيقاف الوحيد الظاهر.
+                        if (isAnyTaskRunning) {
+                            Surface(
+                                shape = CircleShape,
+                                color = StatusCancelledContainer
                             ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = "إرسال",
-                                    tint = if (state.inputText.isNotBlank() && !isAnyTaskRunning) {
-                                        AppleTextPrimary
-                                    } else {
-                                        AppleTextSecondary
-                                    }
-                                )
+                                IconButton(
+                                    onClick = { viewModel.stopCurrentTask() },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("stop_active_task_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Stop,
+                                        contentDescription = "إيقاف المهمة",
+                                        tint = StatusCancelled
+                                    )
+                                }
+                            }
+                        } else {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (state.inputText.isNotBlank()) {
+                                    AppleTeal
+                                } else {
+                                    AppleCardSecondary
+                                }
+                            ) {
+                                IconButton(
+                                    onClick = { viewModel.analyzeAndPlanCommand() },
+                                    enabled = state.inputText.isNotBlank(),
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("chat_send_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                                        contentDescription = "إرسال",
+                                        tint = if (state.inputText.isNotBlank()) {
+                                            AppleTextPrimary
+                                        } else {
+                                            AppleTextSecondary
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -1181,7 +1122,9 @@ fun CommandsScreen(
             onDismiss = { viewModel.dismissAppPickerForGameplay() },
             onAppSelected = { app ->
                 viewModel.selectAppForGameplay(app)
-            }
+            },
+            playSubMode = state.playSubMode,
+            onSelectPlaySubMode = { mode -> viewModel.selectPlaySubMode(mode) }
         )
     }
 
@@ -2045,139 +1988,6 @@ private fun CollapsibleSection(
 }
 
 @Composable
-private fun AgentModeSelectorBar(
-    activeMode: AgentMode,
-    enabled: Boolean,
-    onSelectMode: (AgentMode) -> Unit,
-    onResetMode: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("agent_mode_selector_bar"),
-        shape = RoundedCornerShape(14.dp),
-        color = AppleCardSurface,
-        border = BorderStroke(
-            0.8.dp,
-            if (activeMode != AgentMode.NORMAL) AppleTeal.copy(alpha = 0.7f) else AppleSeparator.copy(alpha = 0.55f)
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "الأوضاع الذكية:",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = AppleTextSecondary,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Surface(
-                    modifier = Modifier.testTag("active_mode_badge"),
-                    shape = CircleShape,
-                    color = if (activeMode == AgentMode.NORMAL) AppleCardSecondary else StatusCyanInfoContainer,
-                    border = BorderStroke(
-                        0.75.dp,
-                        if (activeMode == AgentMode.NORMAL) AppleSeparator else AppleTeal.copy(alpha = 0.7f)
-                    )
-                ) {
-                    Text(
-                        text = activeMode.titleAr,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (activeMode == AgentMode.NORMAL) AppleTextSecondary else AppleTeal,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-            }
-
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items(AgentMode.selectableModes, key = { it.name }) { mode ->
-                    val selected = activeMode == mode
-                    val icon = when (mode) {
-                        AgentMode.LEARNING -> Icons.Rounded.School
-                        AgentMode.CLEANING -> Icons.Rounded.CleaningServices
-                        AgentMode.TRAVEL -> Icons.Rounded.FlightTakeoff
-                        AgentMode.NORMAL -> Icons.Rounded.School
-                    }
-                    val tag = when (mode) {
-                        AgentMode.LEARNING -> "mode_chip_learning"
-                        AgentMode.CLEANING -> "mode_chip_cleaning"
-                        AgentMode.TRAVEL -> "mode_chip_travel"
-                        AgentMode.NORMAL -> "mode_chip_normal"
-                    }
-                    FilterChip(
-                        selected = selected,
-                        enabled = enabled,
-                        onClick = { onSelectMode(mode) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag(tag),
-                        shape = CircleShape,
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = AppleCardSecondary,
-                            labelColor = AppleTextPrimary,
-                            selectedContainerColor = AppleTeal,
-                            selectedLabelColor = AppleTextPrimary
-                        ),
-                        border = BorderStroke(
-                            0.8.dp,
-                            if (selected) AppleTeal else AppleSeparator.copy(alpha = 0.65f)
-                        ),
-                        leadingIcon = {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = mode.titleAr,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    )
-                }
-
-                if (activeMode != AgentMode.NORMAL) {
-                    item(key = "reset_mode") {
-                        OutlinedButton(
-                            onClick = onResetMode,
-                            enabled = enabled,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("mode_reset_button"),
-                            shape = CircleShape,
-                            border = BorderStroke(0.8.dp, AppleSeparator)
-                        ) {
-                            Text(
-                                text = "الوضع العادي",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AppleTextSecondary
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun UndoLastTrashBanner(
     count: Int,
