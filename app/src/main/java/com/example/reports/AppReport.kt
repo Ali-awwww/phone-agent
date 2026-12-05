@@ -62,7 +62,10 @@ data class AppReport(
     /** قديم (تغيّر الإصدار أو رُصد تناقض بنيوي أثناء مهمة) — يُعاد بناؤه. */
     val isStale: Boolean = false,
     /** بُني جزئياً (بلغ سقف الشاشات/الوقت أثناء الزحف) — يُقال بصراحة. */
-    val partial: Boolean = false
+    val partial: Boolean = false,
+    /** v1.0.31 (P0-6): لعبة — شاشاتها رسومية بلا عناصر نصية. افتراضي
+     * فتبقى كل الإنشاءات القائمة صالحة؛ يُضبط وقت الزحف. */
+    val isGame: Boolean = false
 ) {
     fun toJson(): String = AppReportJson.encode(this)
 
@@ -117,6 +120,7 @@ fun AppReport.toPromptText(appLabel: String): String {
     if (screens.isEmpty()) return ""
     return buildString {
         appendLine("تقرير التطبيق «$appLabel» ($packageName، إصدار $versionName) — بُني ${if (partial) "جزئياً " else ""}تلقائياً من شاشاته:")
+        if (isGame) appendLine("هذه لعبة — شاشاتها رسومية بلا عناصر نصية، اعتمد على لقطة الشاشة.")
         for (screen in screens) {
             val terminal = screen.terminalRule?.let { " [شاشة طرفية: $it — لا تنقر فيها]" } ?: ""
             appendLine("- شاشة «${screen.purposeAr}»$terminal")
@@ -146,6 +150,7 @@ internal object AppReportJson {
         root.put("builtAtMs", report.builtAtMs)
         root.put("isStale", report.isStale)
         root.put("partial", report.partial)
+        root.put("isGame", report.isGame)
         val screensArr = JSONArray()
         for (s in report.screens) {
             val so = JSONObject()
@@ -234,7 +239,8 @@ internal object AppReportJson {
                 edges = edges,
                 builtAtMs = root.optLong("builtAtMs"),
                 isStale = root.optBoolean("isStale"),
-                partial = root.optBoolean("partial")
+                partial = root.optBoolean("partial"),
+                isGame = root.optBoolean("isGame")
             )
         } catch (_: Exception) {
             null

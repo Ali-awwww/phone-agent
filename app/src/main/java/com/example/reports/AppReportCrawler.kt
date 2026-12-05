@@ -2,6 +2,7 @@ package com.example.reports
 
 import com.example.executor.detectStopConditionFromTexts
 import com.example.executor.normalizeForTaskMatch
+import com.example.game.GameAccessGate
 import com.example.service.GameScreenObservation
 import com.example.service.PhoneAgentAccessibilityService
 import kotlinx.coroutines.delay
@@ -61,6 +62,12 @@ class AppReportCrawler {
         val startedAtMs = System.currentTimeMillis()
         var iterations = 0
         var partial = false
+        // v1.0.31 (P0-6): هل الهدف لعبة؟ يُضبط في التقرير ويوقف الزحف
+        // مبكراً على أول شاشة EMPTY_TREE (شاشات اللعبة الرسومية لن
+        // تنبت عقداً أبداً — لا تحرق 20 شاشة × 850ms استقراراً عليها).
+        val isGame = runCatching {
+            GameAccessGate.isGameApp(service.applicationContext, packageName)
+        }.getOrDefault(false)
 
         onProgress?.invoke("أستكشف «$packageName» لبناء تقريره…")
         while (iterations < MAX_CRAWL_ITERATIONS) {
@@ -126,6 +133,13 @@ class AppReportCrawler {
                 )
             }
             if (terminalRule != null) {
+                // v1.0.31 (P0-6): أول شاشة في لعبة فارغة رسومياً — توقف
+                // مبكراً وسجّل التقرير جزئياً مع ملاحظة اللعبة، بدل حرق
+                // سقف الشاشات/الوقت على شجيرات لن تنبت عقداً.
+                if (isGame && terminalRule == "EMPTY_TREE" && screens.size == 1) {
+                    partial = true
+                    break
+                }
                 // شاشة طرفية: لا نقر فيها — رجوع ومحاولة مسار آخر.
                 if (!service.navigateBack()) break
                 delay(AppReportLimits.SETTLE_MS)
@@ -169,7 +183,8 @@ class AppReportCrawler {
             screens = screens.values.toList(),
             edges = edges,
             builtAtMs = System.currentTimeMillis(),
-            partial = partial
+            partial = partial,
+            isGame = isGame
         )
     }
 
