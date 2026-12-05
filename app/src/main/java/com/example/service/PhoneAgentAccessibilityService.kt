@@ -626,7 +626,7 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
     /**
      * v1.0.31 (P0-1): the root of the FOREGROUND app's window — never
      * the agent's own overlay. Enumerates `windows`, skips own-package
-     * and `TYPE_APPLICATION_OVERLAY` windows (see
+     * and every non-application window (see
      * `selectForegroundWindow`), prefers the last known foreground
      * package, and returns null when nothing qualifies (the caller then
      * falls back to `rootInActiveWindow`). Roots that are not chosen are
@@ -641,7 +641,7 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
             roots += root
             candidates += ForegroundWindow(
                 packageName = root?.packageName?.toString().orEmpty(),
-                isOverlay = win.type == AccessibilityWindowInfo.TYPE_APPLICATION_OVERLAY
+                isOverlay = win.type != AccessibilityWindowInfo.TYPE_APPLICATION
             )
         }
         val picked = selectForegroundWindow(

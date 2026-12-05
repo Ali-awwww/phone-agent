@@ -13,7 +13,7 @@ package com.example.service
  * Rules (in order):
  * 1. Drop the agent's own windows (package == the applicationId
  *    `com.aistudio.phoneagent.wakeel` — NOT the `com.example` code
- *    namespace) and every `TYPE_APPLICATION_OVERLAY` window.
+ *    namespace) and every non-application window.
  * 2. Prefer the window whose package matches the last known foreground
  *    package (tracked from window-state events by the service).
  * 3. Otherwise take the first remaining window (topmost).
