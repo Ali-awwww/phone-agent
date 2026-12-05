@@ -36,6 +36,7 @@ import com.example.files.PhoneFileManager
 import com.example.files.ScannedFileItem
 import com.example.files.TrashItemRecord
 import com.example.game.GameAccessGate
+import com.example.game.PlaySubMode
 import com.example.game.GeneralGameEngine
 import com.example.habits.HabitLearningEngine
 import com.example.model.AgentPlanStep
@@ -571,23 +572,20 @@ class Phase8GameGateModesTrashTest {
     // ==================== (ب) الأوضاع كأدوات (بدون وضع الطفل/الضيف نهائياً) ====================
 
     @Test
-    fun `item b - ToolRegistry registers learning, cleaning, and travel modes and contains NO child or guest mode`() {
+    fun `item b - ToolRegistry registers NO agent modes and contains NO child or guest mode`() {
+        // v1.0.31 (D1/D2): التعلّم/التنظيف/السفر حُذفت كأدوات —
+        // AgentMode بقي فيه الوضع العادي وحده، ولا أداة أوضاع مسجّلة.
         val allTools = ToolRegistry.getAllTools()
-        val learning = ToolRegistry.getTool("learning_mode")
-        val cleaning = ToolRegistry.getTool("cleaning_mode")
-        val travel = ToolRegistry.getTool("travel_mode")
-
-        assertNotNull(learning)
-        assertNotNull(cleaning)
-        assertNotNull(travel)
-        assertEquals("MODES", learning?.category)
-        assertEquals("MODES", cleaning?.category)
-        assertEquals("MODES", travel?.category)
+        assertNull(ToolRegistry.getTool("learning_mode"))
+        assertNull(ToolRegistry.getTool("cleaning_mode"))
+        assertNull(ToolRegistry.getTool("travel_mode"))
+        assertEquals(listOf(AgentMode.NORMAL), AgentMode.entries)
+        assertNull(AgentMode.fromToolName("learning_mode"))
 
         val promptDesc = ToolRegistry.getRegistryPromptDescription()
-        assertTrue(promptDesc.contains("learning_mode"))
-        assertTrue(promptDesc.contains("cleaning_mode"))
-        assertTrue(promptDesc.contains("travel_mode"))
+        assertFalse(promptDesc.contains("learning_mode"))
+        assertFalse(promptDesc.contains("cleaning_mode"))
+        assertFalse(promptDesc.contains("travel_mode"))
 
         // Verify Child/Guest mode is completely absent
         assertTrue(AgentMode.entries.none {
@@ -602,74 +600,58 @@ class Phase8GameGateModesTrashTest {
                 it.titleAr.contains("طفل") ||
                 it.titleAr.contains("ضيف")
         })
+        // PlaySubMode is NOT a tool: three sub-modes, no toolName.
+        assertEquals(3, PlaySubMode.entries.size)
+        assertEquals(PlaySubMode.SLOW_PLAYER, PlaySubMode.DEFAULT)
     }
 
     @Test
-    fun `item b - ChatIntentRouter routes Arabic voice and text mode phrases to ActivateAgentMode and ToolRegistry resolves them`() {
-        val learnRoute = ChatIntentRouter.classifyIntent("فعّل وضع التعلّم")
-        assertTrue(learnRoute is ChatRouteIntent.ActivateAgentMode)
-        assertEquals(AgentMode.LEARNING, (learnRoute as ChatRouteIntent.ActivateAgentMode).mode)
-        assertTrue(learnRoute.enable)
-        assertEquals(ModelRouteTier.FLASH, ChatIntentRouter.classifyModelTier("فعّل وضع التعلّم"))
-        assertEquals("learning_mode", ToolRegistry.resolveIntent("فعّل وضع التعلّم").toolName)
+    fun `item b - ChatIntentRouter routes Arabic voice and text sub-mode phrases to SelectPlaySubMode and ToolRegistry resolves them`() {
+        val coachRoute = ChatIntentRouter.classifyIntent("بدل للمدرب")
+        assertTrue(coachRoute is ChatRouteIntent.SelectPlaySubMode)
+        assertEquals(PlaySubMode.COACH, (coachRoute as ChatRouteIntent.SelectPlaySubMode).mode)
+        assertEquals(ModelRouteTier.FLASH, ChatIntentRouter.classifyModelTier("بدل للمدرب"))
+        assertEquals("play_sub_mode", ToolRegistry.resolveIntent("بدل للمدرب").toolName)
 
-        val cleanRoute = ChatIntentRouter.classifyIntent("وضع التنظيف")
-        assertTrue(cleanRoute is ChatRouteIntent.ActivateAgentMode)
-        assertEquals(AgentMode.CLEANING, (cleanRoute as ChatRouteIntent.ActivateAgentMode).mode)
-        assertEquals("cleaning_mode", ToolRegistry.resolveIntent("وضع التنظيف").toolName)
+        val assistantRoute = ChatIntentRouter.classifyIntent("مساعد اللعبة")
+        assertTrue(assistantRoute is ChatRouteIntent.SelectPlaySubMode)
+        assertEquals(PlaySubMode.GAME_ASSISTANT, (assistantRoute as ChatRouteIntent.SelectPlaySubMode).mode)
+        assertEquals("play_sub_mode", ToolRegistry.resolveIntent("مساعد اللعبة").toolName)
 
-        val travelRoute = ChatIntentRouter.classifyIntent("شغل وضع السفر")
-        assertTrue(travelRoute is ChatRouteIntent.ActivateAgentMode)
-        assertEquals(AgentMode.TRAVEL, (travelRoute as ChatRouteIntent.ActivateAgentMode).mode)
-        assertEquals("travel_mode", ToolRegistry.resolveIntent("وضع السفر").toolName)
+        val slowRoute = ChatIntentRouter.classifyIntent("العب ببطء")
+        assertTrue(slowRoute is ChatRouteIntent.SelectPlaySubMode)
+        assertEquals(PlaySubMode.SLOW_PLAYER, (slowRoute as ChatRouteIntent.SelectPlaySubMode).mode)
 
-        val disableRoute = ChatIntentRouter.classifyIntent("أوقف وضع التعلّم")
-        assertTrue(disableRoute is ChatRouteIntent.ActivateAgentMode)
-        assertFalse((disableRoute as ChatRouteIntent.ActivateAgentMode).enable)
+        // Old mode phrases no longer switch modes.
+        val oldRoute = ChatIntentRouter.classifyIntent("فعّل وضع التعلّم")
+        assertFalse(oldRoute is ChatRouteIntent.ActivateAgentMode)
 
+        // «الوضع العادي» still returns to NORMAL (voice path kept).
         val normalRoute = ChatIntentRouter.classifyIntent("الوضع العادي")
         assertTrue(normalRoute is ChatRouteIntent.ActivateAgentMode)
         assertEquals(AgentMode.NORMAL, (normalRoute as ChatRouteIntent.ActivateAgentMode).mode)
     }
 
     @Test
-    fun `item b - CommandsViewModel activates learning, cleaning, travel modes via voice or text and wires real behavior`() = runBlocking {
+    fun `item b - CommandsViewModel switches play sub-modes via voice or text and persists them`() = runBlocking {
         val env = buildTestEnv()
-        registerFakeLauncherApp("com.google.android.apps.docs", "Google Docs")
-        registerFakeLauncherApp("com.google.android.apps.maps", "Google Maps")
-        env.commandsVm.refreshInstalledAppsCache(forceRefresh = true)
-        delay(150)
 
-        // 1) Learning mode via command
-        env.commandsVm.analyzeAndPlanCommand("فعّل وضع التعلّم")
-        awaitCondition {
-            env.commandsVm.state.value.activeAgentMode == AgentMode.LEARNING &&
-                env.commandsVm.state.value.lastSpokenReply.contains("وضع التعلّم")
-        }
-        assertEquals(AgentMode.LEARNING, env.commandsVm.state.value.activeAgentMode)
-        assertEquals(AgentMode.LEARNING, memoryPrefs.getActiveAgentMode())
-        assertTrue(env.commandsVm.state.value.lastSpokenReply.contains("وضع التعلّم"))
+        // 1) Coach via command
+        env.commandsVm.analyzeAndPlanCommand("بدل للمدرب")
+        awaitCondition { env.commandsVm.state.value.playSubMode == PlaySubMode.COACH }
+        assertEquals(PlaySubMode.COACH, env.commandsVm.state.value.playSubMode)
 
-        // 2) Travel mode via command
-        env.commandsVm.analyzeAndPlanCommand("وضع السفر")
-        awaitCondition {
-            env.commandsVm.state.value.activeAgentMode == AgentMode.TRAVEL &&
-                env.commandsVm.state.value.lastSpokenReply.contains("وضع السفر")
-        }
-        assertEquals(AgentMode.TRAVEL, env.commandsVm.state.value.activeAgentMode)
-        assertEquals(AgentMode.TRAVEL, memoryPrefs.getActiveAgentMode())
-        assertTrue(env.commandsVm.state.value.lastSpokenReply.contains("وضع السفر"))
+        // 2) Game assistant via command
+        env.commandsVm.analyzeAndPlanCommand("مساعد اللعبة")
+        awaitCondition { env.commandsVm.state.value.playSubMode == PlaySubMode.GAME_ASSISTANT }
+        assertEquals(PlaySubMode.GAME_ASSISTANT, env.commandsVm.state.value.playSubMode)
 
-        // 3) Cleaning mode via command (triggers file cleanup flow too)
-        env.commandsVm.analyzeAndPlanCommand("وضع التنظيف")
-        awaitCondition {
-            env.commandsVm.state.value.activeAgentMode == AgentMode.CLEANING &&
-                actionLogRepo.allLogs.first().any { it.actionType == "AGENT_MODE_CLEANING" }
-        }
-        assertEquals(AgentMode.CLEANING, env.commandsVm.state.value.activeAgentMode)
-        assertEquals(AgentMode.CLEANING, memoryPrefs.getActiveAgentMode())
+        // 3) Slow player via command
+        env.commandsVm.analyzeAndPlanCommand("العب ببطء")
+        awaitCondition { env.commandsVm.state.value.playSubMode == PlaySubMode.SLOW_PLAYER }
+        assertEquals(PlaySubMode.SLOW_PLAYER, env.commandsVm.state.value.playSubMode)
 
-        // 4) Reset back to normal
+        // 4) Reset agent mode back to normal still works and logs.
         env.commandsVm.selectAgentMode(AgentMode.NORMAL)
         awaitCondition {
             env.commandsVm.state.value.activeAgentMode == AgentMode.NORMAL &&
@@ -678,10 +660,10 @@ class Phase8GameGateModesTrashTest {
         assertEquals(AgentMode.NORMAL, memoryPrefs.getActiveAgentMode())
 
         val logs = actionLogRepo.allLogs.first()
-        assertTrue(logs.any { it.actionType == "AGENT_MODE_LEARNING" })
-        assertTrue(logs.any { it.actionType == "AGENT_MODE_TRAVEL" })
-        assertTrue(logs.any { it.actionType == "AGENT_MODE_CLEANING" })
         assertTrue(logs.any { it.actionType == "AGENT_MODE_NORMAL" })
+        assertTrue(logs.none { it.actionType == "AGENT_MODE_LEARNING" })
+        assertTrue(logs.none { it.actionType == "AGENT_MODE_TRAVEL" })
+        assertTrue(logs.none { it.actionType == "AGENT_MODE_CLEANING" })
     }
 
     // ==================== (ج) سلة المهملات المحلية (7 أيام + استعادة/تراجع + واجهة عربية) ====================
