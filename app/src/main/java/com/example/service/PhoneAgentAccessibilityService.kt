@@ -72,6 +72,40 @@ data class GameScreenObservation(
             }
         }.trim()
     }
+
+    /**
+     * العناصر المرقّمة كما يراها الموديل (v1.0.30): نفس القائمة التي
+     * يعرضها `toIndexedPromptText` — بلا عناصر بلا تسمية — حتى يحلّ
+     * المنفّذ الرقم N إلى العنصر نفسه الذي رآه الموديل. أي حلّ لرقم
+     * من قائمة أخرى (غير المفلترة) ينقر عنصراً خاطئاً.
+     */
+    fun indexedElements(maxElements: Int = 40): List<GameElementBound> =
+        elements
+            .filter { it.label.isNotBlank() && it.label != "عنصر تفاعلي" }
+            .take(maxElements)
+
+    /**
+     * الشجرة مرقّمة للموديل (v1.0.30 — الاستدعاء بالأدوات): كل عنصر
+     * برقمه وتسميته فقط، بلا إحداثيات أبداً. الموديل يختار بالرقم
+     * (tap_element element_index=N) والمنفّذ يحلّ الرقم إلى مركز
+     * العنصر من شجرة طازجة — الإحداثيات من الشجرة لا من تخمين
+     * الموديل (research §2.1). العناصر بلا تسمية تُذكر برقمها ووصف
+     * محتواها إن وجد، وإلا تُحذف من القائمة حتى لا يختار الموديل
+     * رقماً أعمى.
+     */
+    fun toIndexedPromptText(maxElements: Int = 40): String {
+        val numbered = indexedElements(maxElements)
+        if (numbered.isEmpty()) return "لا عناصر مرقّمة على الشاشة."
+        return buildString {
+            appendLine("العناصر على الشاشة (اختر بالرقم فقط):")
+            numbered.forEachIndexed { index, el ->
+                val kind = if (el.isClickable) "زر" else "عنصر"
+                val scrubbed = com.example.security.SensitiveDataScrubber.scrub(el.label)
+                val desc = com.example.security.SensitiveDataScrubber.scrub(el.contentDescription)
+                appendLine("$index: $kind «$scrubbed»${if (desc.isNotBlank() && desc != scrubbed) " — $desc" else ""}")
+            }
+        }.trim()
+    }
 }
 
 class PhoneAgentAccessibilityService : AccessibilityService() {
@@ -1099,6 +1133,115 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
      */
     fun openNotifications(): Boolean {
         return performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+    }
+
+    /** زر الرئيسية في النظام (v1.0.30 — إكمال مجموعة الإجراءات). */
+    fun pressHome(): Boolean {
+        return performGlobalAction(GLOBAL_ACTION_HOME)
+    }
+
+    /**
+     * ضغطة مطوّلة على نقطة (v1.0.30 — أداة long_press_element).
+     * الحراس نفسها في `performTapAt`: شاشة حساسة ترفض، وكلمة شراء
+     * تحت نقطة الضغط ترفض. المدة 600ms — ضغطة مطوّلة حقيقية لا نقرة.
+     */
+    suspend fun performLongPressAt(xRatio: Float, yRatio: Float): Boolean {
+        var snapshot = captureCurrentScreen()
+        if (snapshot == null) {
+            delay(150)
+            snapshot = captureCurrentScreen()
+        }
+        if (snapshot == null) return false
+        if (snapshot.hasSensitiveSecurityField) return false
+        val dm = resources.displayMetrics
+        val x = (dm.widthPixels * xRatio.coerceIn(0.02f, 0.98f))
+        val y = (dm.heightPixels * yRatio.coerceIn(0.02f, 0.98f))
+        if (snapshot.hasPurchaseWord && isPurchaseBlockedAtPoint(x, y)) {
+            return false
+        }
+        val path = Path().apply { moveTo(x, y) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 600L)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGestureSuspend(gesture)
+    }
+
+    /**
+     * لقطة شاشة للنموذج (v1.0.30 — "يرى الشاشة بنفسه"، قرار D2:
+     * نص أولاً، ولقطة فقط عند الحاجة).
+     *
+     * - `takeScreenshot()` متاح من API 30 فقط؛ minSdk ‏24 — دون 30
+     *   يعيد null ويكتفي المتصل بالشجرة النصية (لا MediaProjection:
+     *   يحتاج موافقة مستخدم تُعاد كل موت عملية على Android ‏14+).
+     * - شاشة حساسة (`hasSensitiveSecurityField`) ترفض قبل الالتقاط —
+     *   اللقطة بيانات مستخدم تغادر الجهاز إلى خوادم Google.
+     * - نافذة `FLAG_SECURE` تعطي إطاراً أسوداً: يُكتشف كإطار موحّد
+     *   داكن فيعيد null — إشارة توقف، لا "شاشة فارغة".
+     * - تُصغَّر إلى عرض 768 كحد أقصى (ScreenshotPrep) قبل الإرجاع؛
+     *   لا تُخزَّن ولا تُسجَّل أبداً — المتصل يمرّرها للنموذج ثم
+     *   ينساها.
+     */
+    suspend fun captureScreenshotForModel(): android.graphics.Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        if (captureCurrentScreen()?.hasSensitiveSecurityField == true) return null
+        val shot = kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+            suspendCancellableCoroutine<android.graphics.Bitmap?> { cont ->
+                takeScreenshot(
+                    android.view.Display.DEFAULT_DISPLAY,
+                    mainExecutor,
+                    object : TakeScreenshotCallback {
+                        override fun onSuccess(screenshot: ScreenshotResult) {
+                            val bitmap = android.graphics.Bitmap.wrapHardwareBuffer(
+                                screenshot.hardwareBuffer,
+                                screenshot.colorSpace
+                            )
+                            screenshot.hardwareBuffer.close()
+                            if (cont.isActive) cont.resume(bitmap)
+                        }
+
+                        override fun onFailure(errorCode: Int) {
+                            if (cont.isActive) cont.resume(null)
+                        }
+                    }
+                )
+            }
+        } ?: return null
+        // Hardware bitmaps reject getPixel/scale — انسخ إلى برمجية أولاً.
+        val software = runCatching {
+            shot.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+        }.getOrNull() ?: return null
+        if (isUniformDarkBitmap(software)) return null
+        val (targetW, targetH) = com.example.tools.downscaledSize(software.width, software.height)
+        if (targetW == software.width && targetH == software.height) return software
+        return runCatching {
+            android.graphics.Bitmap.createScaledBitmap(software, targetW, targetH, true)
+        }.getOrNull() ?: software
+    }
+
+    /** إطار موحّد داكن (أسود تقريباً) — بصمة نافذة FLAG_SECURE.
+     * v1.0.30 fix round (F3): 36 عينة (6×6) بدل 16 — شاشة الوضع
+     * الداكن تحمل نصاً وفقاعات فيراها أخذ العينات الأكثف؛ والإطار
+     * الأسود الحقيقي أسود عند كل عينة. والحكم نفسه في
+     * `ScreenshotPrep.isUniformDarkLuminances` (متوسط < 8 لا 24). */
+    private fun isUniformDarkBitmap(bitmap: android.graphics.Bitmap): Boolean {
+        return runCatching {
+            val w = bitmap.width
+            val h = bitmap.height
+            if (w <= 0 || h <= 0) return true
+            val luminances = ArrayList<Int>(36)
+            for (gy in 0..5) {
+                for (gx in 0..5) {
+                    val x = ((gx + 0.5f) * w / 6f).toInt().coerceIn(0, w - 1)
+                    val y = ((gy + 0.5f) * h / 6f).toInt().coerceIn(0, h - 1)
+                    val pixel = bitmap.getPixel(x, y)
+                    luminances.add(
+                        (android.graphics.Color.red(pixel) +
+                            android.graphics.Color.green(pixel) +
+                            android.graphics.Color.blue(pixel)) / 3
+                    )
+                }
+            }
+            com.example.tools.isUniformDarkLuminances(luminances)
+        }.getOrDefault(true)
     }
 
     private fun collectNodes(
