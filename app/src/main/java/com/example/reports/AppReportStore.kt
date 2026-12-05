@@ -109,6 +109,33 @@ class AppReportStore(
         }
     }
 
+    /**
+     * تقرير قبل الدخول (v1.0.30 — البند 159 تلقائياً): عندما يكون
+     * التطبيق المستهدف في المقدمة أصلاً وقت التخطيط، نضمن تقريراً
+     * طازجاً قبل أن يخطط Gemini — يزحف إن لم يوجد تقرير طازج
+     * (`shouldCrawlBeforeEntry`)، وإلا يعيد المخزَّن. التطبيق ليس
+     * في المقدمة → المخزَّن فقط (الزحف مستحيل قبل فتحه)؛ يُبنى
+     * التقرير بعد OPEN_APP كما في 1.0.29.
+     */
+    suspend fun ensureReportBeforeEntry(
+        packageName: String,
+        appLabel: String,
+        foregroundPackage: String?,
+        service: PhoneAgentAccessibilityService? = ScreenStateBridge.getService()
+    ): AppReport? {
+        val stored = getStoredReport(packageName)
+        if (!shouldCrawlBeforeEntry(
+                foregroundPackage = foregroundPackage,
+                targetPackage = packageName,
+                hasFreshReport = stored != null,
+                hasStaleReport = false
+            )
+        ) {
+            return stored
+        }
+        return getReport(packageName, appLabel, service)
+    }
+
     /** علّم تقرير الحزمة قديماً (استُبدلت الحزمة أو تناقض بنيوي). */
     suspend fun markStale(packageName: String) {
         runCatching { dao.markStale(packageName) }
