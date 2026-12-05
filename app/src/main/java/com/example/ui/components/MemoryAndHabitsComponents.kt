@@ -54,15 +54,15 @@ import com.example.data.local.HabitLogEntity
 import com.example.data.local.UserMemoryEntity
 import com.example.habits.HabitLearningEngine
 import com.example.habits.PredictiveSuggestion
-import com.example.ui.theme.CyberBgDeep
-import com.example.ui.theme.CyberBorderGlow
-import com.example.ui.theme.CyberElectricBlue
-import com.example.ui.theme.CyberElectricCyan
-import com.example.ui.theme.CyberOnCyan
-import com.example.ui.theme.CyberSurfaceElevated
-import com.example.ui.theme.CyberSurfaceNavy
-import com.example.ui.theme.CyberTextPrimary
-import com.example.ui.theme.CyberTextSecondary
+import com.example.ui.theme.AppleBgNavy
+import com.example.ui.theme.AppleSeparator
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleCardSecondary
+import com.example.ui.theme.AppleCardSurface
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCancelledContainer
 import com.example.ui.theme.StatusCyanInfoContainer
@@ -84,7 +84,7 @@ fun PredictiveSuggestionCard(
             .testTag("predictive_suggestion_card"),
         shape = RoundedCornerShape(16.dp),
         color = StatusCyanInfoContainer,
-        border = BorderStroke(1.dp, CyberElectricCyan.copy(alpha = 0.55f))
+        border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.55f))
     ) {
         Column(
             modifier = Modifier
@@ -105,22 +105,22 @@ fun PredictiveSuggestionCard(
                     Icon(
                         imageVector = Icons.Rounded.Lightbulb,
                         contentDescription = null,
-                        tint = CyberElectricCyan,
+                        tint = AppleTeal,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = suggestion.titleAr,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = CyberTextPrimary,
+                        color = AppleTextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (suggestion.isFromGemini) {
                         Surface(
                             shape = CircleShape,
-                            color = CyberSurfaceNavy,
-                            border = BorderStroke(0.75.dp, CyberElectricCyan.copy(alpha = 0.45f))
+                            color = AppleCardSurface,
+                            border = BorderStroke(0.75.dp, AppleTeal.copy(alpha = 0.45f))
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -130,13 +130,13 @@ fun PredictiveSuggestionCard(
                                 Icon(
                                     imageVector = Icons.Rounded.AutoAwesome,
                                     contentDescription = null,
-                                    tint = CyberElectricCyan,
+                                    tint = AppleTeal,
                                     modifier = Modifier.size(12.dp)
                                 )
                                 Text(
                                     text = "ملخص مجهول الهوية",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = CyberElectricCyan,
+                                    color = AppleTeal,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                             }
@@ -153,7 +153,7 @@ fun PredictiveSuggestionCard(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "تجاهل الاقتراح",
-                        tint = CyberTextSecondary
+                        tint = AppleTextSecondary
                     )
                 }
             }
@@ -161,7 +161,7 @@ fun PredictiveSuggestionCard(
             Text(
                 text = suggestion.reasonAr,
                 style = MaterialTheme.typography.bodySmall,
-                color = CyberTextPrimary
+                color = AppleTextPrimary
             )
 
             Row(
@@ -176,8 +176,8 @@ fun PredictiveSuggestionCard(
                         .testTag("apply_predictive_suggestion_button"),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = CyberElectricBlue,
-                        contentColor = CyberOnCyan
+                        containerColor = AppleTeal,
+                        contentColor = AppleTextPrimary
                     )
                 ) {
                     Text(
@@ -192,11 +192,11 @@ fun PredictiveSuggestionCard(
                         .heightIn(min = 48.dp)
                         .testTag("ignore_predictive_suggestion_button"),
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, CyberBorderGlow)
+                    border = BorderStroke(1.dp, AppleSeparator)
                 ) {
                     Text(
                         text = "تجاهل",
-                        color = CyberTextSecondary
+                        color = AppleTextSecondary
                     )
                 }
             }
@@ -212,10 +212,10 @@ fun MorningRoutineApprovalDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("morning_routine_approval_dialog"),
-        containerColor = CyberSurfaceNavy,
+        containerColor = AppleCardSurface,
         shape = RoundedCornerShape(22.dp),
-        titleContentColor = CyberElectricCyan,
-        textContentColor = CyberTextPrimary,
+        titleContentColor = AppleTeal,
+        textContentColor = AppleTextPrimary,
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -224,7 +224,7 @@ fun MorningRoutineApprovalDialog(
                 Icon(
                     imageVector = Icons.Rounded.WbSunny,
                     contentDescription = null,
-                    tint = CyberElectricCyan
+                    tint = AppleTeal
                 )
                 Text(
                     text = "تفعيل اختصار «الروتين الصباحي»",
@@ -239,12 +239,12 @@ fun MorningRoutineApprovalDialog(
                 Text(
                     text = "تُطلب موافقتك هذه لمرة واحدة فقط لتشغيل «الروتين الصباحي» مستقبلاً بأمر واحد:",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = CyberTextPrimary
+                    color = AppleTextPrimary
                 )
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = CyberBgDeep,
-                    border = BorderStroke(0.75.dp, CyberBorderGlow)
+                    color = AppleBgNavy,
+                    border = BorderStroke(0.75.dp, AppleSeparator)
                 ) {
                     Column(
                         modifier = Modifier.padding(10.dp),
@@ -253,17 +253,17 @@ fun MorningRoutineApprovalDialog(
                         Text(
                             text = "• عرض مهامك ومنبهاتك الصباحية النشطة.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = CyberTextSecondary
+                            color = AppleTextSecondary
                         )
                         Text(
                             text = "• مزامنة عادات الاستخدام محلياً وفتح تطبيقك الصباحي المعتاد إن وُجد.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = CyberTextSecondary
+                            color = AppleTextSecondary
                         )
                         Text(
                             text = "• تبقى جميع خطوات الأمان والخصوصية مفعّلة بالكامل.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = CyberTextSecondary
+                            color = AppleTextSecondary
                         )
                     }
                 }
@@ -277,8 +277,8 @@ fun MorningRoutineApprovalDialog(
                     .testTag("approve_morning_routine_button"),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = CyberElectricBlue,
-                    contentColor = CyberOnCyan
+                    containerColor = AppleTeal,
+                    contentColor = AppleTextPrimary
                 )
             ) {
                 Text("موافق، اعتمد الروتين الصباحي", fontWeight = FontWeight.Bold)
@@ -291,9 +291,9 @@ fun MorningRoutineApprovalDialog(
                     .heightIn(min = 48.dp)
                     .testTag("cancel_morning_routine_button"),
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, CyberBorderGlow)
+                border = BorderStroke(1.dp, AppleSeparator)
             ) {
-                Text("إلغاء", color = CyberTextSecondary)
+                Text("إلغاء", color = AppleTextSecondary)
             }
         }
     )
@@ -318,10 +318,10 @@ fun MemoryAndHabitsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("memory_and_habits_dialog"),
-        containerColor = CyberSurfaceNavy,
+        containerColor = AppleCardSurface,
         shape = RoundedCornerShape(22.dp),
-        titleContentColor = CyberElectricCyan,
-        textContentColor = CyberTextPrimary,
+        titleContentColor = AppleTeal,
+        textContentColor = AppleTextPrimary,
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -330,7 +330,7 @@ fun MemoryAndHabitsDialog(
                 Icon(
                     imageVector = Icons.Rounded.Psychology,
                     contentDescription = null,
-                    tint = CyberElectricCyan
+                    tint = AppleTeal
                 )
                 Text(
                     text = "الذاكرة الدائمة والعادات",
@@ -369,7 +369,7 @@ fun MemoryAndHabitsDialog(
                     .heightIn(min = 48.dp)
                     .testTag("close_memory_habits_dialog_button")
             ) {
-                Text("إغلاق", color = CyberElectricCyan, fontWeight = FontWeight.Bold)
+                Text("إغلاق", color = AppleTeal, fontWeight = FontWeight.Bold)
             }
         }
     )
@@ -393,12 +393,12 @@ fun MemoryAndHabitsManagementSection(
 ) {
     var showClearMemoryConfirmDialog by remember { mutableStateOf(false) }
 
-    CyberPanelCard(
+    ApplePanelCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("memory_habits_management_section"),
-        containerColor = CyberSurfaceNavy,
-        borderColor = CyberElectricCyan.copy(alpha = 0.45f)
+        containerColor = AppleCardSurface,
+        borderColor = AppleTeal.copy(alpha = 0.45f)
     ) {
         Column(
             modifier = Modifier
@@ -413,7 +413,7 @@ fun MemoryAndHabitsManagementSection(
                 Icon(
                     imageVector = Icons.Rounded.Psychology,
                     contentDescription = null,
-                    tint = CyberElectricCyan,
+                    tint = AppleTeal,
                     modifier = Modifier.size(26.dp)
                 )
                 Column(modifier = Modifier.weight(1f, fill = false)) {
@@ -421,12 +421,12 @@ fun MemoryAndHabitsManagementSection(
                         text = "الذاكرة الدائمة والتعلّم من العادات",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = CyberTextPrimary
+                        color = AppleTextPrimary
                     )
                     Text(
                         text = "محفوظة محلياً على جهازك ومستثناة من النسخ الاحتياطي السحابي.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = CyberTextSecondary
+                        color = AppleTextSecondary
                     )
                     // v1.0.29 (143): التصريح الصريح — لا شيء مما ترسله
                     // يُستخدم لتدريب نموذج. يوضع تحت عنوان القسم مباشرة
@@ -434,7 +434,7 @@ fun MemoryAndHabitsManagementSection(
                     Text(
                         text = "لا شيء مما ترسله يُستخدم لتدريب نموذج — ذاكرتك لك وحدك على جهازك.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = CyberTextSecondary,
+                        color = AppleTextSecondary,
                         softWrap = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -459,8 +459,8 @@ fun MemoryAndHabitsManagementSection(
             // 1) مفاتيح موافقة التعلّم التنبؤي العميق
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = CyberBgDeep,
-                border = BorderStroke(0.75.dp, CyberBorderGlow)
+                color = AppleBgNavy,
+                border = BorderStroke(0.75.dp, AppleSeparator)
             ) {
                 Column(
                     modifier = Modifier
@@ -478,12 +478,12 @@ fun MemoryAndHabitsManagementSection(
                                 text = "التعلّم التنبؤي العميق (على الجهاز)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = CyberTextPrimary
+                                color = AppleTextPrimary
                             )
                             Text(
                                 text = "يلاحظ الأنماط المتكررة ويقترح الخطوة التالية كرسالة قابلة للإغلاق فقط دون أي تنفيذ تلقائي.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = CyberTextSecondary
+                                color = AppleTextSecondary
                             )
                         }
                         Spacer(Modifier.width(8.dp))
@@ -495,7 +495,7 @@ fun MemoryAndHabitsManagementSection(
                         )
                     }
 
-                    HorizontalDivider(color = CyberBorderGlow.copy(alpha = 0.6f))
+                    HorizontalDivider(color = AppleSeparator.copy(alpha = 0.6f))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -507,12 +507,12 @@ fun MemoryAndHabitsManagementSection(
                                 text = "مشاركة ملخص عادات مجهول الهوية مع Gemini",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = CyberTextPrimary
+                                color = AppleTextPrimary
                             )
                             Text(
                                 text = "تبقى بيانات العادات الخام على الجهاز دائماً؛ لا يُرسل إلى Gemini إلا ملخص مجهول الهوية بموافقتك المعلنة.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = CyberTextSecondary
+                                color = AppleTextSecondary
                             )
                         }
                         Spacer(Modifier.width(8.dp))
@@ -529,8 +529,8 @@ fun MemoryAndHabitsManagementSection(
             // 2) حالة الروتين الصباحي + ملخص العادات المحلية
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = CyberBgDeep,
-                border = BorderStroke(0.75.dp, CyberBorderGlow)
+                color = AppleBgNavy,
+                border = BorderStroke(0.75.dp, AppleSeparator)
             ) {
                 Column(
                     modifier = Modifier
@@ -551,7 +551,7 @@ fun MemoryAndHabitsManagementSection(
                             Icon(
                                 imageVector = Icons.Rounded.WbSunny,
                                 contentDescription = null,
-                                tint = if (morningRoutineApproved) StatusSuccess else CyberTextSecondary,
+                                tint = if (morningRoutineApproved) StatusSuccess else AppleTextSecondary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
@@ -562,7 +562,7 @@ fun MemoryAndHabitsManagementSection(
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (morningRoutineApproved) StatusSuccess else CyberTextSecondary
+                                color = if (morningRoutineApproved) StatusSuccess else AppleTextSecondary
                             )
                         }
 
@@ -573,7 +573,7 @@ fun MemoryAndHabitsManagementSection(
                                     .heightIn(min = 48.dp)
                                     .testTag("reset_morning_routine_button")
                             ) {
-                                Text("إلغاء الاعتماد", color = CyberElectricCyan)
+                                Text("إلغاء الاعتماد", color = AppleTeal)
                             }
                         }
                     }
@@ -591,14 +591,14 @@ fun MemoryAndHabitsManagementSection(
                             Icon(
                                 imageVector = Icons.Rounded.Schedule,
                                 contentDescription = null,
-                                tint = CyberElectricCyan,
+                                tint = AppleTeal,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = "العادات المسجلة محلياً: ${habits.size}",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = CyberTextPrimary
+                                color = AppleTextPrimary
                             )
                         }
 
@@ -619,7 +619,7 @@ fun MemoryAndHabitsManagementSection(
                             Text(
                                 text = "• ${habit.actionName} (${HabitLearningEngine.timeBucketArabic(habit.hourOfDay)} • ${habit.frequencyCount} مرات)",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CyberTextSecondary
+                                color = AppleTextSecondary
                             )
                         }
                     }
@@ -631,13 +631,13 @@ fun MemoryAndHabitsManagementSection(
                 text = "الحقائق والملخصات المحفوظة (${memories.size})",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = CyberTextPrimary
+                color = AppleTextPrimary
             )
 
             if (memories.isEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = CyberSurfaceElevated
+                    color = AppleCardSecondary
                 ) {
                     Row(
                         modifier = Modifier
@@ -649,13 +649,13 @@ fun MemoryAndHabitsManagementSection(
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
-                            tint = CyberTextSecondary,
+                            tint = AppleTextSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = "لا توجد حقائق محفوظة في ذاكرة الوكيل حالياً.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = CyberTextSecondary,
+                            color = AppleTextSecondary,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                     }
@@ -668,8 +668,8 @@ fun MemoryAndHabitsManagementSection(
                                 .fillMaxWidth()
                                 .testTag("memory_fact_card_${item.id}"),
                             shape = RoundedCornerShape(12.dp),
-                            color = CyberBgDeep,
-                            border = BorderStroke(0.75.dp, CyberBorderGlow)
+                            color = AppleBgNavy,
+                            border = BorderStroke(0.75.dp, AppleSeparator)
                         ) {
                             Column(
                                 modifier = Modifier
@@ -680,7 +680,7 @@ fun MemoryAndHabitsManagementSection(
                                 Text(
                                     text = item.fact,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = CyberTextPrimary
+                                    color = AppleTextPrimary
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -690,7 +690,7 @@ fun MemoryAndHabitsManagementSection(
                                     Text(
                                         text = translateMemorySource(item.source),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = CyberTextSecondary,
+                                        color = AppleTextSecondary,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
                                     OutlinedButton(
@@ -736,8 +736,8 @@ fun MemoryAndHabitsManagementSection(
                 colors = ButtonDefaults.buttonColors(
                     containerColor = StatusCancelledContainer,
                     contentColor = StatusCancelled,
-                    disabledContainerColor = CyberSurfaceElevated,
-                    disabledContentColor = CyberTextSecondary
+                    disabledContainerColor = AppleCardSecondary,
+                    disabledContentColor = AppleTextSecondary
                 )
             ) {
                 Icon(
@@ -757,9 +757,9 @@ fun MemoryAndHabitsManagementSection(
     if (showClearMemoryConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showClearMemoryConfirmDialog = false },
-            containerColor = CyberSurfaceNavy,
+            containerColor = AppleCardSurface,
             titleContentColor = StatusCancelled,
-            textContentColor = CyberTextPrimary,
+            textContentColor = AppleTextPrimary,
             title = {
                 Text(
                     text = "تأكيد مسح الذاكرة الدائمة",
@@ -796,9 +796,9 @@ fun MemoryAndHabitsManagementSection(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("cancel_clear_memory_button"),
-                    border = BorderStroke(1.dp, CyberBorderGlow)
+                    border = BorderStroke(1.dp, AppleSeparator)
                 ) {
-                    Text("إلغاء", color = CyberTextPrimary)
+                    Text("إلغاء", color = AppleTextPrimary)
                 }
             }
         )
