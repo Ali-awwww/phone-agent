@@ -26,7 +26,11 @@ import kotlin.math.roundToInt
  *   phone screen at ~516 tokens (540×1200 → 1×2 tiles) with legible text.
  */
 const val MAX_SCREENSHOTS_PER_TASK = 5
-const val SCREENSHOT_JPEG_QUALITY = 70
+// v1.0.31 (F11c): SCREENSHOT_JPEG_QUALITY = 70 DELETED — it was defined
+// but never used anywhere (the Firebase model client sends the bitmap
+// via `content { image(bitmap); text(prompt) }` and encodes it by its
+// own rules; no JPEG encoding exists in code). Keeping the constant
+// would keep citing "70" as a fact it never was.
 const val SCREENSHOT_MAX_WIDTH_PX = 768
 const val SCREENSHOT_MIN_CLICKABLE_FOR_TEXT_ONLY = 3
 
@@ -37,6 +41,30 @@ data class ScreenshotTreeStats(
     val hasSensitiveField: Boolean,
     val isWebViewOrGame: Boolean
 )
+
+/**
+ * v1.0.31 (P0-2): the ONE place `ScreenshotTreeStats` is built. Callers
+ * pass the live observation plus whether the foreground is a game; the
+ * counts are computed here and nowhere else — the hardcoded
+ * `isWebViewOrGame = false` at the old single construction site is
+ * gone. `isGame` is the caller's job (GameAccessGate, or a tree with
+ * zero named nodes, or a stored report with an EMPTY_TREE screen);
+ * this helper only records it, so the policy in
+ * `shouldCaptureScreenshot` needs no change — with a genuinely empty
+ * foreground tree its existing rules already fire.
+ */
+fun buildScreenshotTreeStats(
+    observation: com.example.service.GameScreenObservation,
+    isGame: Boolean
+): ScreenshotTreeStats {
+    return ScreenshotTreeStats(
+        clickableCount = observation.elements.count { it.isClickable },
+        namedNodeCount = observation.indexedElements().size,
+        visibleTextCount = observation.snapshot.visibleTexts.size,
+        hasSensitiveField = observation.snapshot.hasSensitiveSecurityField,
+        isWebViewOrGame = isGame
+    )
+}
 
 /**
  * Should this turn send a screenshot to the model?
