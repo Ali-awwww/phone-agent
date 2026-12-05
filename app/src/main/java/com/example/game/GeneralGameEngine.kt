@@ -116,7 +116,11 @@ class GeneralGameEngine(
         goalAr: String,
         maxCycles: Int = 10,
         onCycleUpdate: suspend (String) -> Unit,
-        callbacks: FloatingControlCallbacks
+        callbacks: FloatingControlCallbacks,
+        // v1.0.31 (N6): الوضع الفرعي الحالي (يُقرأ في كل دورة —
+        // التبديل أثناء اللعب يسري من الدورة التالية).
+        subModeProvider: () -> PlaySubMode = { PlaySubMode.DEFAULT },
+        arrowEnabledProvider: () -> Boolean = { true }
     ): GameLoopResult = coroutineScope {
         val service = ScreenStateBridge.getService()
             ?: return@coroutineScope GameLoopResult(
@@ -124,6 +128,22 @@ class GeneralGameEngine(
                 stepsExecuted = 0,
                 summaryAr = "يتطلب وضع «العب مع الوكيل» تفعيل خدمة إمكانية الوصول أولاً ليتمكن الوكيل من مشاهدة الشاشة وتنفيذ اللمس والسحب."
             )
+
+        // v1.0.31 (N4): «مساعد اللعبة» لا يدخل حلقة اللعب أبداً؛
+        // و«لاعب بطيء» لا يدخل لعبة سريعة معروفة.
+        when (PlayModeGates.decideGameplayLoopEntry(subModeProvider(), resolveForegroundPackage(service))) {
+            GameplayLoopDecision.DECLINE_ASSISTANT_NO_LOOP -> return@coroutineScope GameLoopResult(
+                completedNaturally = false,
+                stepsExecuted = 0,
+                summaryAr = PlayModeGates.assistantInMatchDeclineAr()
+            )
+            GameplayLoopDecision.DECLINE_FAST_GAME -> return@coroutineScope GameLoopResult(
+                completedNaturally = false,
+                stepsExecuted = 0,
+                summaryAr = PlayModeGates.fastGameDeclineAr(resolveForegroundPackage(service))
+            )
+            GameplayLoopDecision.ENTER -> { /* متابعة */ }
+        }
 
         executionController.reset()
         currentOverlayStatusAr = "مراقبة الشاشة..."
@@ -156,6 +176,12 @@ class GeneralGameEngine(
 
         val recentActions = mutableListOf<String>()
         var executedCount = 0
+        // v1.0.31 (N5): آخر نصيحة مدرب — لمنع التكرار المتتالي.
+        var lastCoachAdvice: String? = null
+        // v1.0.31 (F6): consecutive cycles whose observation is still
+        // the agent's own package (overlay focused) — the old code spun
+        // on this forever; at 3 the loop stops honestly instead.
+        var consecutiveOwnPackage = 0
 
         try {
             for (cycle in 1..maxCycles) {
@@ -179,16 +205,51 @@ class GeneralGameEngine(
                     service.captureDetailedScreenForGame()
                 }
                 if (observation == null) {
-                    onCycleUpdate("الدورة $cycle: لم ألتقط نافذة نشطة بعد، أنتظر استقرار الشاشة بضع ثوانٍ...")
+                    // v1.0.31 (§7.2.3.10): لا خبر = لا رسالة دردشة — النقاط
+                    // (§7.3) هي إشارة الانتظار. يُحدَّث سطر الحالة الداخلي
+                    // (للتراكب) فقط، بلا منشور GAME_STATUS.
+                    currentOverlayStatusAr = "أنتظر استقرار الشاشة..."
+                    floatingControlManager.updateStatus(
+                        statusAr = currentOverlayStatusAr,
+                        isPaused = executionController.isPaused.value
+                    )
                     executionController.delayRespectingPause(1000L)
                     continue
                 }
 
                 if (!ForegroundAppPolicy.shouldShowFloatingOverlay(observation.snapshot.packageName, context.packageName)) {
+                    // v1.0.31 (F6): the old code hid the overlay and
+                    // `continue`d FOREVER while the mini-chat was focused
+                    // (every observation was the agent's own bar). After
+                    // P0-1 this should not happen — but if the foreground
+                    // is still our own package, stop honestly after 3
+                    // consecutive cycles. One screenshot decides WHICH
+                    // honest stop: null = blocked screen, non-null = the
+                    // screen is visible as pixels but its buttons are
+                    // graphic and untappable this cycle (F9).
+                    consecutiveOwnPackage++
+                    if (consecutiveOwnPackage >= 3) {
+                        val shot = runCatching {
+                            withContext(Dispatchers.Main) { service.captureScreenshotForModel() }
+                        }.getOrNull()
+                        val (stopMsg, stopTag) = if (shot == null) {
+                            com.example.tools.blockedScreenMessage("") to "SCREEN_BLOCKED_SECURE"
+                        } else {
+                            "أرى شاشة اللعبة كصورة لكن أزرارها رسومية بلا أسماء مقروءة، فلا أستطيع الضغط عليها بنفسي بعد — اضغط الزر الذي تريده وقل لي ماذا ظهر بعدها." to "GAME_PIXEL_ONLY_SCREEN"
+                        }
+                        actionLogRepository.logAction(
+                            title = "توقف محرك اللعب — شاشة غير مقروءة",
+                            details = stopMsg,
+                            status = ActionStatus.FAILED,
+                            actionType = stopTag
+                        )
+                        return@coroutineScope GameLoopResult(false, executedCount, stopMsg)
+                    }
                     floatingControlManager.setHostVisible(false)
                     executionController.delayRespectingPause(650L)
                     continue
                 }
+                consecutiveOwnPackage = 0
 
                 if (observation.isNearEmptyTree()) {
                     val emptyMsg = "لا أرى أزرار اللعبة — صف لي مكان الزر"
@@ -212,6 +273,28 @@ class GeneralGameEngine(
                     return@coroutineScope GameLoopResult(false, executedCount, safeMsg)
                 }
 
+                // v1.0.31 (N6): الوضع الفرعي يُقرأ في كل دورة —
+                // التبديل أثناء اللعب يسري فوراً من الدورة التالية.
+                val subMode = subModeProvider()
+                if (subMode == PlaySubMode.GAME_ASSISTANT) {
+                    // بدّل علي إلى «مساعد اللعبة» أثناء الحلقة:
+                    // الخروج عند حد الدورة التالية برسالة عادية.
+                    return@coroutineScope GameLoopResult(
+                        completedNaturally = false,
+                        stepsExecuted = executedCount,
+                        summaryAr = PlayModeGates.assistantInMatchDeclineAr()
+                    )
+                }
+                if (subMode == PlaySubMode.SLOW_PLAYER &&
+                    GamePace.isKnownFastGame(observation.snapshot.packageName)
+                ) {
+                    return@coroutineScope GameLoopResult(
+                        completedNaturally = false,
+                        stepsExecuted = executedCount,
+                        summaryAr = PlayModeGates.fastGameDeclineAr(observation.snapshot.packageName)
+                    )
+                }
+
                 executionController.awaitIfPaused()
                 currentOverlayStatusAr = "يفكر في الحركة التالية"
                 floatingControlManager.updateStatus(
@@ -223,10 +306,30 @@ class GeneralGameEngine(
                 val prompt = buildGameObservationPrompt(goalAr, observation, recentActions, cycle, isPrivacyOn)
                 val rawDecision = geminiRepository.conversationalReply(
                     userMessage = prompt,
-                    contextSummary = AgentPromptRules.enrichGameContextSummary(observation.toPromptSummary(isPrivacyOn)),
+                    // v1.0.31 (N9): تعليم الوضع الفرعي في كل دورة.
+                    contextSummary = AgentPromptRules.enrichGameContextSummary(
+                        observation.toPromptSummary(isPrivacyOn),
+                        subModeInstruction = subMode.promptInstructionAr
+                    ),
                     modelTier = ModelRouteTier.FLASH
                 )
                 val decision = ChatIntentRouter.parseGameActionDecision(rawDecision)
+
+                // v1.0.31 (N5): «مدرب» يراقب وينصح فقط — لا ينفّذ.
+                // نصيحة قصيرة واحدة في الدورة؛ تُتخطّى إن كانت فارغة
+                // أو مكررة (لا رسائل متطابقة متتالية).
+                if (subMode == PlaySubMode.COACH &&
+                    decision.action != GameGestureAction.WAIT &&
+                    decision.action != GameGestureAction.DONE
+                ) {
+                    val advice = decision.reasonAr.ifBlank { decision.targetText }
+                    if (advice.isNotBlank() && advice != lastCoachAdvice) {
+                        lastCoachAdvice = advice
+                        onCycleUpdate("نصيحة: $advice")
+                    }
+                    executionController.delayRespectingPause(1000L)
+                    continue
+                }
 
                 val actionPolicy = agentPolicy.validateAction(
                     actionType = when (decision.action) {
@@ -274,6 +377,17 @@ class GeneralGameEngine(
                     isPaused = executionController.isPaused.value
                 )
 
+                // v1.0.31 (A2): السهم يشير إلى الهدف قبل كل حركة
+                // (400ms ليراه علي قبل أن تتحرك). لا يُخفى بين الدورات؛
+                // dismiss() في finally يزيله عند انتهاء الحلقة.
+                if (arrowEnabledProvider() &&
+                    decision.action != GameGestureAction.WAIT &&
+                    decision.action != GameGestureAction.DONE
+                ) {
+                    pointArrowAtGameDecision(service, decision, observation)
+                    delay(400L)
+                }
+
                 val gestureResult = executeGameDecisionWithGate(service, decision, observation)
                 if (gestureResult.blockedByPolicy) {
                     return@coroutineScope GameLoopResult(
@@ -318,35 +432,6 @@ class GeneralGameEngine(
         }
     }
 
-    internal fun resolveObservedCoordinatesForTap(
-        observation: GameScreenObservation?,
-        targetText: String,
-        requestedX: Float,
-        requestedY: Float
-    ): Pair<Float, Float>? {
-        val elements = observation?.elements ?: return null
-        if (elements.isEmpty()) return null
-
-        val cleanQuery = targetText.trim()
-        if (cleanQuery.isNotEmpty()) {
-            val matchedByText = elements.firstOrNull { el ->
-                el.label.isNotBlank() &&
-                    el.label != "عنصر تفاعلي" &&
-                    (el.label.contains(cleanQuery, ignoreCase = true) ||
-                        cleanQuery.contains(el.label, ignoreCase = true))
-            }
-            if (matchedByText != null) {
-                return matchedByText.centerXRatio to matchedByText.centerYRatio
-            }
-        }
-
-        val matchedByCoords = elements.firstOrNull { el ->
-            kotlin.math.abs(el.centerXRatio - requestedX) <= 0.08f &&
-                kotlin.math.abs(el.centerYRatio - requestedY) <= 0.08f
-        } ?: return null
-        return matchedByCoords.centerXRatio to matchedByCoords.centerYRatio
-    }
-
     internal fun findObservedElementLabel(
         observation: GameScreenObservation?,
         targetText: String,
@@ -389,8 +474,24 @@ class GeneralGameEngine(
             return GestureGateExecutionResult(executed = false)
         }
 
+        // v1.0.31 (G1/G5): إعادة التقاط طازجة قبل التنفيذ — لا نقرة
+        // تنفَّذ من ملاحظة أقدم من النقرة نفسها؛ وتغيّر مادي في
+        // الشاشة يُلغي التوجيه بدل النقر على هدف قديم.
+        val freshObservation = withContext(Dispatchers.Main) {
+            service.captureDetailedScreenForGame()
+        } ?: observation
+        if (isMaterialScreenChange(observation, freshObservation)) {
+            actionLogRepository.logAction(
+                title = "أُلغي توجيه الدردشة — تغيّرت الشاشة",
+                details = "تغيّرت الشاشة منذ اتخاذ القرار، فأُلغي التوجيه بدل النقر على هدف قديم.",
+                status = ActionStatus.CANCELLED,
+                actionType = "MINI_CHAT_STALE_OBSERVATION"
+            )
+            return GestureGateExecutionResult(executed = false)
+        }
+
         val observedLabel = findObservedElementLabel(
-            observation = observation,
+            observation = freshObservation,
             targetText = directive.targetText,
             requestedX = directive.x,
             requestedY = directive.y
@@ -402,7 +503,7 @@ class GeneralGameEngine(
             inputText = directive.inputText,
             reasonAr = directive.replyOneLineAr,
             observedTargetLabel = observedLabel,
-            targetAppName = observation?.snapshot?.packageName.orEmpty()
+            targetAppName = freshObservation?.snapshot?.packageName.orEmpty()
         )
         if (!gateResult.approved) {
             val tag = when {
@@ -425,6 +526,7 @@ class GeneralGameEngine(
             )
         }
 
+        val beforeTexts = freshObservation?.snapshot?.visibleTexts.orEmpty().toSet()
         val executed = when (directive.action) {
             "TAP_TEXT" -> {
                 val clicked = withContext(Dispatchers.Main) {
@@ -433,25 +535,25 @@ class GeneralGameEngine(
                 if (clicked) {
                     true
                 } else {
-                    val observedCoords = resolveObservedCoordinatesForTap(
-                        observation = observation,
+                    val revalidated = PlayModeGates.revalidateTarget(
+                        fresh = freshObservation,
                         targetText = directive.targetText,
                         requestedX = directive.x,
                         requestedY = directive.y
                     )
-                    if (observedCoords == null) false
-                    else service.performTapAt(observedCoords.first, observedCoords.second)
+                    if (revalidated == null) false
+                    else service.performTapAt(revalidated.first, revalidated.second)
                 }
             }
             "TAP_XY" -> {
-                val observedCoords = resolveObservedCoordinatesForTap(
-                    observation = observation,
+                val revalidated = PlayModeGates.revalidateTarget(
+                    fresh = freshObservation,
                     targetText = directive.targetText,
                     requestedX = directive.x,
                     requestedY = directive.y
                 )
-                if (observedCoords == null) false
-                else service.performTapAt(observedCoords.first, observedCoords.second)
+                if (revalidated == null) false
+                else service.performTapAt(revalidated.first, revalidated.second)
             }
             "SWIPE" -> service.performSwipe(directive.x, directive.y, directive.endX, directive.endY)
             "SCROLL" -> withContext(Dispatchers.Main) {
@@ -465,6 +567,22 @@ class GeneralGameEngine(
                 service.navigateBack()
             }
             else -> false
+        }
+        // v1.0.31 (G4): تحقق بعد النقر النصي — نصوص لم تتغير أبداً
+        // تعني أن النقر لم يفعل شيئاً؛ لا يُسجَّل نجاحاً.
+        if (executed && directive.action == "TAP_TEXT") {
+            delay(700L)
+            val after = withContext(Dispatchers.Main) { service.captureDetailedScreenForGame() }
+            val afterTexts = after?.snapshot?.visibleTexts.orEmpty().toSet()
+            if (after != null && afterTexts == beforeTexts) {
+                actionLogRepository.logAction(
+                    title = "نقر لم يغيّر الشاشة",
+                    details = "نقرت «${directive.targetText}» لكن نصوص الشاشة لم تتغير — لم يُسجَّل نجاحاً.",
+                    status = ActionStatus.FAILED,
+                    actionType = "MINI_CHAT_TAP_NO_CHANGE"
+                )
+                return GestureGateExecutionResult(executed = false)
+            }
         }
         return GestureGateExecutionResult(executed = executed)
     }
@@ -483,7 +601,7 @@ class GeneralGameEngine(
             أنت محرك لعب عام يتصرف كالإنسان داخل أي تطبيق أو لعبة. التزم بقواعد السلوك:
             - تحقق من الشاشة الحقيقية أولاً ولا تخترع أزراراً أو نصوصاً غير موجودة.
             - نفّذ حركة واحدة تشبه تصرف الإنسان في كل دورة، وتوقف فوراً إذا طُلب منك.
-            - كن صريحاً وواضحاً: إذا لم تكن متأكداً أو احتارت عليك الشاشة، اختر action="WAIT" واذكر في reasonAr أنك غير متأكد وتحتاج توضيحاً أو بضع ثوانٍ للملاحظة بدل التخمين.
+            - كن صريحاً وواضحاً: إذا لم تكن متأكداً أو احتارت عليك الشاشة، اختر action="WAIT" واذكر في reasonAr باختصار أنك غير متأكد واطلب توضيحاً بدل التخمين.
             هدف المستخدم: $scrubbedGoal
             رقم الدورة: $cycle
             آخر الحركات المنفذة: $historyText
@@ -508,43 +626,66 @@ class GeneralGameEngine(
         decision: GameActionDecision,
         observation: GameScreenObservation? = null
     ): GestureGateExecutionResult {
-        if (decision.action != GameGestureAction.WAIT && decision.action != GameGestureAction.DONE) {
-            val observedLabel = findObservedElementLabel(
-                observation = observation,
-                targetText = decision.targetText,
-                requestedX = decision.x,
-                requestedY = decision.y
-            )
-            val gateResult = sensitiveActionGate.authorizeGestureAction(
-                source = SensitiveActionSource.GAMEPLAY_LOOP,
-                action = decision.action.name,
-                targetText = decision.targetText,
-                reasonAr = decision.reasonAr,
-                observedTargetLabel = observedLabel,
-                targetAppName = observation?.snapshot?.packageName.orEmpty()
-            )
-            if (!gateResult.approved) {
-                val tag = when {
-                    gateResult.blockedByPolicy -> "GAME_POLICY_BLOCKED"
-                    gateResult.timedOut -> "GAME_APPROVAL_TIMEOUT"
-                    else -> "GAME_USER_REJECTED"
-                }
-                actionLogRepository.logAction(
-                    title = "منع حركة في حلقة اللعب",
-                    details = gateResult.reasonAr,
-                    status = ActionStatus.CANCELLED,
-                    actionType = tag
-                )
-                return GestureGateExecutionResult(
-                    executed = false,
-                    blockedByGate = true,
-                    blockedByPolicy = gateResult.blockedByPolicy,
-                    timedOut = gateResult.timedOut,
-                    gateReasonAr = gateResult.reasonAr
-                )
-            }
+        if (decision.action == GameGestureAction.WAIT) {
+            executionController.delayRespectingPause(700L)
+            return GestureGateExecutionResult(executed = true)
+        }
+        if (decision.action == GameGestureAction.DONE) {
+            return GestureGateExecutionResult(executed = true)
         }
 
+        // v1.0.31 (G1/G5): إعادة التقاط طازجة قبل التنفيذ — لا نقرة
+        // تنفَّذ من ملاحظة أقدم من النقرة نفسها؛ وتغيّر مادي في
+        // الشاشة يُلغي القرار بدل النقر على هدف قديم.
+        val freshObservation = withContext(Dispatchers.Main) {
+            service.captureDetailedScreenForGame()
+        } ?: observation
+        if (isMaterialScreenChange(observation, freshObservation)) {
+            actionLogRepository.logAction(
+                title = "أُلغيت حركة — تغيّرت الشاشة",
+                details = "تغيّرت الشاشة منذ اتخاذ القرار، فأُلغيت الحركة بدل النقر على هدف قديم.",
+                status = ActionStatus.CANCELLED,
+                actionType = "GAME_STALE_OBSERVATION"
+            )
+            return GestureGateExecutionResult(executed = false)
+        }
+
+        val observedLabel = findObservedElementLabel(
+            observation = freshObservation,
+            targetText = decision.targetText,
+            requestedX = decision.x,
+            requestedY = decision.y
+        )
+        val gateResult = sensitiveActionGate.authorizeGestureAction(
+            source = SensitiveActionSource.GAMEPLAY_LOOP,
+            action = decision.action.name,
+            targetText = decision.targetText,
+            reasonAr = decision.reasonAr,
+            observedTargetLabel = observedLabel,
+            targetAppName = freshObservation?.snapshot?.packageName.orEmpty()
+        )
+        if (!gateResult.approved) {
+            val tag = when {
+                gateResult.blockedByPolicy -> "GAME_POLICY_BLOCKED"
+                gateResult.timedOut -> "GAME_APPROVAL_TIMEOUT"
+                else -> "GAME_USER_REJECTED"
+            }
+            actionLogRepository.logAction(
+                title = "منع حركة في حلقة اللعب",
+                details = gateResult.reasonAr,
+                status = ActionStatus.CANCELLED,
+                actionType = tag
+            )
+            return GestureGateExecutionResult(
+                executed = false,
+                blockedByGate = true,
+                blockedByPolicy = gateResult.blockedByPolicy,
+                timedOut = gateResult.timedOut,
+                gateReasonAr = gateResult.reasonAr
+            )
+        }
+
+        val beforeTexts = freshObservation?.snapshot?.visibleTexts.orEmpty().toSet()
         val executed = when (decision.action) {
             GameGestureAction.TAP_TEXT -> {
                 val clicked = withContext(Dispatchers.Main) {
@@ -553,25 +694,25 @@ class GeneralGameEngine(
                 if (clicked) {
                     true
                 } else {
-                    val observedCoords = resolveObservedCoordinatesForTap(
-                        observation = observation,
+                    val revalidated = PlayModeGates.revalidateTarget(
+                        fresh = freshObservation,
                         targetText = decision.targetText,
                         requestedX = decision.x,
                         requestedY = decision.y
                     )
-                    if (observedCoords == null) false
-                    else service.performTapAt(observedCoords.first, observedCoords.second)
+                    if (revalidated == null) false
+                    else service.performTapAt(revalidated.first, revalidated.second)
                 }
             }
             GameGestureAction.TAP_XY -> {
-                val observedCoords = resolveObservedCoordinatesForTap(
-                    observation = observation,
+                val revalidated = PlayModeGates.revalidateTarget(
+                    fresh = freshObservation,
                     targetText = decision.targetText,
                     requestedX = decision.x,
                     requestedY = decision.y
                 )
-                if (observedCoords == null) false
-                else service.performTapAt(observedCoords.first, observedCoords.second)
+                if (revalidated == null) false
+                else service.performTapAt(revalidated.first, revalidated.second)
             }
             GameGestureAction.SWIPE -> service.performSwipe(decision.x, decision.y, decision.endX, decision.endY)
             GameGestureAction.SCROLL -> withContext(Dispatchers.Main) {
@@ -580,12 +721,67 @@ class GeneralGameEngine(
             GameGestureAction.BACK -> withContext(Dispatchers.Main) {
                 service.navigateBack()
             }
-            GameGestureAction.WAIT -> {
-                executionController.delayRespectingPause(700L)
-                true
+            else -> false
+        }
+        // v1.0.31 (G4): تحقق بعد النقر النصي — نصوص لم تتغير أبداً
+        // تعني أن النقر لم يفعل شيئاً؛ لا يُسجَّل نجاحاً.
+        if (executed && decision.action == GameGestureAction.TAP_TEXT) {
+            delay(700L)
+            val after = withContext(Dispatchers.Main) { service.captureDetailedScreenForGame() }
+            val afterTexts = after?.snapshot?.visibleTexts.orEmpty().toSet()
+            if (after != null && afterTexts == beforeTexts) {
+                actionLogRepository.logAction(
+                    title = "نقر لم يغيّر الشاشة",
+                    details = "نقرت «${decision.targetText}» لكن نصوص الشاشة لم تتغير — لم يُسجَّل نجاحاً.",
+                    status = ActionStatus.FAILED,
+                    actionType = "GAME_TAP_NO_CHANGE"
+                )
+                return GestureGateExecutionResult(executed = false)
             }
-            GameGestureAction.DONE -> true
         }
         return GestureGateExecutionResult(executed = executed)
+    }
+
+    /**
+     * v1.0.31 (A2): السهم إلى هدف قرار اللعب قبل تنفيذه — تسمية
+     * طازجة، أو مستطيل حول نقطة الإحداثيات، أو تسمية فقط
+     * (تمرير/رجوع/انتظار). غياب الهدف أو إذن التراكب لا يوقف
+     * التنفيذ أبداً.
+     */
+    private suspend fun pointArrowAtGameDecision(
+        service: PhoneAgentAccessibilityService,
+        decision: GameActionDecision,
+        observation: GameScreenObservation?
+    ) {
+        val rect: android.graphics.Rect? = when (decision.action) {
+            GameGestureAction.TAP_TEXT -> withContext(Dispatchers.Main) {
+                service.findTargetBounds(decision.targetText)
+            }
+            GameGestureAction.TAP_XY, GameGestureAction.SWIPE -> {
+                val dm = context.resources.displayMetrics
+                val r = PlayModeGates.coordinateRectForTap(
+                    decision.x, decision.y, dm.widthPixels, dm.heightPixels, 48
+                )
+                android.graphics.Rect(r.left, r.top, r.right, r.bottom)
+            }
+            else -> null
+        }
+        floatingControlManager.pointExecutionArrowAt(
+            target = rect,
+            stepAr = decision.targetText.ifBlank {
+                decision.reasonAr.ifBlank { decision.action.name }
+            }
+        )
+    }
+
+    /** v1.0.31 (G5): تغيّر مادي = أقل من نصف نصوص الملاحظة القديمة باقية في الطازجة. */
+    private fun isMaterialScreenChange(
+        old: GameScreenObservation?,
+        fresh: GameScreenObservation?
+    ): Boolean {
+        val oldTexts = old?.snapshot?.visibleTexts.orEmpty().toSet()
+        val freshTexts = fresh?.snapshot?.visibleTexts.orEmpty().toSet()
+        if (oldTexts.isEmpty() || freshTexts.isEmpty()) return false
+        return oldTexts.intersect(freshTexts).size * 2 < oldTexts.size
     }
 }
