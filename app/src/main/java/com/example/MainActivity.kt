@@ -100,6 +100,14 @@ class MainActivity : ComponentActivity() {
         ) {
             appContainer.pendingShowHadith = true
         }
+        // v1.0.30: فتح من اختصار شاشة رئيسية لإجراء متعلَّم —
+        // PhoneAgentApp تستهلكه مرة واحدة وتشغّل الإجراء.
+        val runProcedureId = intent.getLongExtra(
+            com.example.teach.LearnedProcedureShortcut.EXTRA_RUN_PROCEDURE_ID, -1L
+        )
+        if (runProcedureId > 0) {
+            appContainer.pendingRunProcedureId = runProcedureId
+        }
         val request = com.example.intents.AgentIntents.parse(
             action = intent.action,
             dataUri = intent.dataString,
