@@ -6,6 +6,7 @@ import com.example.model.extractAppInfoTarget
 import com.example.model.parseBrightnessDelta
 import com.example.model.parseBrightnessPercent
 import com.example.model.parseRingerMode
+import com.example.game.PlaySubMode
 import com.example.modes.AgentMode
 import java.text.Normalizer
 import org.json.JSONObject
@@ -149,6 +150,16 @@ sealed interface ChatRouteIntent {
     data class ActivateAgentMode(
         val mode: AgentMode,
         val enable: Boolean,
+        val rawCommand: String
+    ) : ChatRouteIntent
+
+    /**
+     * v1.0.31 (شريحة الأوضاع): تبديل وضع فرعي داخل وضع اللعب
+     * («مدرب» / «مساعد اللعبة» / «لاعب بطيء») — بالصوت أو النص.
+     * ليس وضع وكيل (AgentMode) ولا أداة.
+     */
+    data class SelectPlaySubMode(
+        val mode: PlaySubMode,
         val rawCommand: String
     ) : ChatRouteIntent
 }
@@ -378,8 +389,14 @@ object ChatIntentRouter {
             return ChatRouteIntent.ReadScreen
         }
 
-        // 1.3 أوضاع الوكيل (وضع التعلّم، وضع التنظيف، وضع السفر، الوضع العادي)
+        // 1.3 أوضاع الوكيل (الوضع العادي فقط منذ v1.0.31 — التعلّم
+        // والتنظيف والسفر حُذفت)
         detectAgentModeIntent(raw, norm)?.let { return it }
+
+        // 1.3b أوضاع اللعب الفرعية (v1.0.31): «مدرب» / «مساعد اللعبة» /
+        // «لاعب بطيء» — قبل طلب اللعب (خطوة 2) لأن «العب ببطء» يطابق
+        // أيضاً isGameplayRequest.
+        detectPlaySubModeIntent(raw, norm)?.let { return it }
 
         // 1.4 الروتين الصباحي (أمر واحد بعد الموافقة الأولى)
         if (isMorningRoutineRequest(norm)) {
@@ -577,7 +594,8 @@ object ChatIntentRouter {
             is ChatRouteIntent.LocalOpenAppInfo,
             is ChatRouteIntent.LocalInstallApp,
             is ChatRouteIntent.LocalGameTask,
-            is ChatRouteIntent.ActivateAgentMode -> ModelRouteTier.FLASH
+            is ChatRouteIntent.ActivateAgentMode,
+            is ChatRouteIntent.SelectPlaySubMode -> ModelRouteTier.FLASH
         }
     }
 
@@ -590,36 +608,14 @@ object ChatIntentRouter {
         val disablePattern = Regex("(?:^|\\s)(?:اوقف|ايقاف|عطل|تعطيل|الغ|الغي|الغاء|انهاء|انه|اخرج\\s+من|خروج\\s+من|اطفئ|اطفاء|stop|disable|exit|deactivate|turn\\s+off)(?:\\s|$)")
         val wantsDisable = disablePattern.containsMatchIn(cleaned)
 
-        val matchesLearning = listOf(
-            "وضع التعلم", "وضع الدراسة", "وضع المذاكرة", "learning mode", "study mode"
-        ).any { cleaned.contains(it) }
-        val matchesCleaning = listOf(
-            "وضع التنظيف", "cleaning mode", "cleanup mode"
-        ).any { cleaned.contains(it) }
-        val matchesTravel = listOf(
-            "وضع السفر", "وضع التنقل", "travel mode"
-        ).any { cleaned.contains(it) }
+        // v1.0.31 (D3): عبارات التعلّم/التنظيف/السفر حُذفت — لم يبقَ
+        // إلا «الوضع العادي» (عودة إلى NORMAL بلا ضغطة).
         val matchesNormal = listOf(
             "الوضع العادي", "الوضع الافتراضي", "اوقف الوضع", "الغاء الوضع", "انهاء الوضع",
             "تعطيل الوضع", "اخرج من الوضع", "normal mode", "reset mode"
         ).any { cleaned.contains(it) }
 
         return when {
-            matchesLearning -> ChatRouteIntent.ActivateAgentMode(
-                mode = AgentMode.LEARNING,
-                enable = !wantsDisable,
-                rawCommand = raw
-            )
-            matchesCleaning -> ChatRouteIntent.ActivateAgentMode(
-                mode = AgentMode.CLEANING,
-                enable = !wantsDisable,
-                rawCommand = raw
-            )
-            matchesTravel -> ChatRouteIntent.ActivateAgentMode(
-                mode = AgentMode.TRAVEL,
-                enable = !wantsDisable,
-                rawCommand = raw
-            )
             matchesNormal -> ChatRouteIntent.ActivateAgentMode(
                 mode = AgentMode.NORMAL,
                 enable = false,
@@ -627,6 +623,27 @@ object ChatIntentRouter {
             )
             else -> null
         }
+    }
+
+    /**
+     * v1.0.31 (N8): كشف تبديل وضع فرعي داخل وضع اللعب بالصوت/النص.
+     * حارس السؤال المعلوماتي نفسه كما في detectAgentModeIntent:
+     * «ما هو وضع المدرب؟» يبقى محادثة ولا يبدّل.
+     */
+    private fun detectPlaySubModeIntent(raw: String, norm: String): ChatRouteIntent.SelectPlaySubMode? {
+        val cleaned = norm.replace("؟", "").replace("?", "").replace("!", "").trim()
+        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|اشرح|معلومات\\s+عن|كيف\\s+يعمل|what\\s+is)(?:\\s|$)").containsMatchIn(cleaned)
+        if (isInformationalQuestion) return null
+        val mode = when {
+            listOf("وضع المدرب", "بدل للمدرب", "صر مدرب", "مدرب اللعب").any { cleaned.contains(it) } ->
+                PlaySubMode.COACH
+            listOf("مساعد اللعبة", "ساعدني حول اللعبة").any { cleaned.contains(it) } ->
+                PlaySubMode.GAME_ASSISTANT
+            listOf("العب ببطء", "العب انت", "لاعب بطيء", "وضع اللاعب البطيء").any { cleaned.contains(it) } ->
+                PlaySubMode.SLOW_PLAYER
+            else -> return null
+        }
+        return ChatRouteIntent.SelectPlaySubMode(mode = mode, rawCommand = raw)
     }
 
     private fun isMorningRoutineRequest(norm: String): Boolean {

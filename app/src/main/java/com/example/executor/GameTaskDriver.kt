@@ -56,7 +56,10 @@ class GameTaskDriver(
         packageName: String,
         gameLabel: String,
         buttonLabel: String,
-        onProgress: ((String) -> Unit)? = null
+        onProgress: ((String) -> Unit)? = null,
+        // v1.0.31 (A4): يُستدعى بتسمية الزر قبل النقر مباشرة —
+        // ليشير السهم إلى الهدف أولاً (نمط onBeforeInstallTap).
+        onBeforeTap: (suspend (String) -> Unit)? = null
     ): GameTaskResult {
         val machine = GenericTaskStateMachine().apply { startWithoutSeparateConsent() }
 
@@ -166,6 +169,7 @@ class GameTaskDriver(
 
         // 5. النقر بالنص + التحقق بإعادة قراءة الشاشة.
         onProgress?.invoke("أنقر زر «$buttonLabel» في لعبة «$gameLabel»…")
+        onBeforeTap?.invoke(buttonLabel)
         val beforeTexts = observation.snapshot.visibleTexts.toSet()
         val clicked = runCatching { service.findAndClickByText(buttonLabel) }.getOrDefault(false)
         if (!clicked) {

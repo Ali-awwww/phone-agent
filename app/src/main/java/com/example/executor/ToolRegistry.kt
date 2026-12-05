@@ -238,42 +238,9 @@ object ToolRegistry {
                 category = "GAME"
             )
         )
-        register(
-            AgentToolDefinition(
-                name = AgentMode.LEARNING.toolName,
-                titleAr = AgentMode.LEARNING.titleAr,
-                descriptionAr = AgentMode.LEARNING.descriptionAr,
-                parameters = listOf(
-                    ToolParameter("enabled", "boolean", "تفعيل أو إيقاف وضع التعلّم", false)
-                ),
-                requiresApproval = false,
-                category = "MODES"
-            )
-        )
-        register(
-            AgentToolDefinition(
-                name = AgentMode.CLEANING.toolName,
-                titleAr = AgentMode.CLEANING.titleAr,
-                descriptionAr = AgentMode.CLEANING.descriptionAr,
-                parameters = listOf(
-                    ToolParameter("enabled", "boolean", "تفعيل أو إيقاف وضع التنظيف", false)
-                ),
-                requiresApproval = false,
-                category = "MODES"
-            )
-        )
-        register(
-            AgentToolDefinition(
-                name = AgentMode.TRAVEL.toolName,
-                titleAr = AgentMode.TRAVEL.titleAr,
-                descriptionAr = AgentMode.TRAVEL.descriptionAr,
-                parameters = listOf(
-                    ToolParameter("enabled", "boolean", "تفعيل أو إيقاف وضع السفر", false)
-                ),
-                requiresApproval = false,
-                category = "MODES"
-            )
-        )
+        // v1.0.31 (D2): أوضاع التعلّم/التنظيف/السفر حُذفت كأدوات —
+        // لم تبقَ أي أداة أوضاع مسجّلة. `normal_mode` بلا تسجيل
+        // أصلاً (معفى في resolveIntent) — فلا تسجيل هنا.
     }
 
     @Synchronized
@@ -335,6 +302,9 @@ object ToolRegistry {
             is ChatRouteIntent.LocalInstallApp -> "install_app"
             is ChatRouteIntent.LocalGameTask -> "game_task"
             is ChatRouteIntent.ActivateAgentMode -> intent.mode.toolName
+            // v1.0.31 (N8): الوضع الفرعي ليس أداة — يُحلّ إلى اسم
+            // ثابت بلا تسجيل (كـ normal_mode) فيُعاد القصد نفسه.
+            is ChatRouteIntent.SelectPlaySubMode -> "play_sub_mode"
             is ChatRouteIntent.ListTasksAndReminders,
             is ChatRouteIntent.CancelTaskOrReminder,
             is ChatRouteIntent.CreateTaskOrReminder,
@@ -380,7 +350,7 @@ object ToolRegistry {
         }
 
         val toolDef = getTool(toolName)
-        if (toolDef == null && toolName != "conversational_chat" && toolName != AgentMode.NORMAL.toolName) {
+        if (toolDef == null && toolName != "conversational_chat" && toolName != AgentMode.NORMAL.toolName && toolName != "play_sub_mode") {
             return ToolResolutionResult(
                 toolName = "UNKNOWN",
                 intent = intent,
