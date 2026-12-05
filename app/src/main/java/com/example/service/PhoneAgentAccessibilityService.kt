@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import com.example.model.ScreenSnapshot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -114,6 +115,10 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
     private var lastClickEventCaptureMs: Long = 0L
     private var lastContentEventCaptureMs: Long = 0L
     private var lastCapturedPackageName: String = ""
+
+    // v1.0.31 (P0-1): last foreground package seen in a window-state
+    // event — the foreground-window selector prefers this window.
+    private var lastForegroundPackage: String = ""
 
     // v1.0.29 (teach): مُسجِّل التعلّم بالتقليد — يُبنى عند اتصال
     // الخدمة (يحتاج حزمة التطبيق + التقاط الشاشة).
@@ -585,6 +590,15 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         }
         val eventType = event?.eventType ?: return
         val pkgName = event.packageName?.toString()
+        // v1.0.31 (P0-1): remember the last foreground package from
+        // window-state events (before the throttle below can drop the
+        // event) — the foreground-window selector prefers it.
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val fg = pkgName.orEmpty()
+            if (fg.isNotBlank() && fg != applicationContext.packageName) {
+                lastForegroundPackage = fg
+            }
+        }
         val nowMs = SystemClock.elapsedRealtime()
         if (!shouldProcessAccessibilityEvent(eventType, pkgName, nowMs, ScreenStateBridge.isOperationActive())) {
             return
@@ -609,8 +623,45 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         }
     }
 
+    /**
+     * v1.0.31 (P0-1): the root of the FOREGROUND app's window — never
+     * the agent's own overlay. Enumerates `windows`, skips own-package
+     * and `TYPE_APPLICATION_OVERLAY` windows (see
+     * `selectForegroundWindow`), prefers the last known foreground
+     * package, and returns null when nothing qualifies (the caller then
+     * falls back to `rootInActiveWindow`). Roots that are not chosen are
+     * recycled here; the chosen root is owned by the caller.
+     */
+    private fun selectForegroundRoot(): AccessibilityNodeInfo? {
+        val wins = runCatching { windows }.getOrNull() ?: return null
+        val candidates = mutableListOf<ForegroundWindow>()
+        val roots = mutableListOf<AccessibilityNodeInfo?>()
+        for (win in wins) {
+            val root = runCatching { win.root }.getOrNull()
+            roots += root
+            candidates += ForegroundWindow(
+                packageName = root?.packageName?.toString().orEmpty(),
+                isOverlay = win.type == AccessibilityWindowInfo.TYPE_APPLICATION_OVERLAY
+            )
+        }
+        val picked = selectForegroundWindow(
+            candidates,
+            ownPackage = applicationContext.packageName,
+            preferredPackage = lastForegroundPackage.takeIf { it.isNotBlank() }
+        )
+        val pickedIndex = if (picked == null) -1 else candidates.indexOf(picked)
+        // Recycle every root except the chosen one.
+        roots.forEachIndexed { index, root ->
+            if (index != pickedIndex) safeRecycle(root)
+        }
+        if (pickedIndex < 0) return null
+        return roots[pickedIndex]
+    }
+
     fun getActivePackageName(): String {
-        val root = rootInActiveWindow ?: windows?.firstOrNull { it.isActive }?.root
+        val root = selectForegroundRoot()
+            ?: rootInActiveWindow
+            ?: windows?.firstOrNull { it.isActive }?.root
         return try {
             root?.packageName?.toString().orEmpty()
         } finally {
@@ -623,7 +674,10 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
     }
 
     fun captureDetailedScreenForGame(): GameScreenObservation? {
-        val root = rootInActiveWindow ?: windows?.firstOrNull { it.isActive }?.root ?: return null
+        val root = selectForegroundRoot()
+            ?: rootInActiveWindow
+            ?: windows?.firstOrNull { it.isActive }?.root
+            ?: return null
         val dm = resources.displayMetrics
         val screenW = dm.widthPixels.coerceAtLeast(1).toFloat()
         val screenH = dm.heightPixels.coerceAtLeast(1).toFloat()
@@ -790,6 +844,14 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                 ) > 0
             }
             val matches = rankMatchingNodes(normalizedQuery, candidates)
+            // v1.0.31 (Learn P0-1): تعادل أعلى نتيجتين = غموض —
+            // لا نقر صامتاً على عقدة قد تكون الخاطئة (نفس حارس
+            // LearnedRunPolicy.resolveStep).
+            if (matches.size > 1) {
+                val topScore = matchPriorityScore(matches[0], query)
+                val secondScore = matchPriorityScore(matches[1], query)
+                if (topScore == secondScore) return false
+            }
             val rect = Rect()
 
             for (match in matches) {
