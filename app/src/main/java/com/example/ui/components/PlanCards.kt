@@ -66,15 +66,15 @@ import com.example.model.AgentPlan
 import com.example.model.AgentPlanStep
 import com.example.model.StepActionType
 import com.example.model.StepStatus
-import com.example.ui.theme.CyberBorderGlow
-import com.example.ui.theme.CyberElectricBlue
-import com.example.ui.theme.CyberElectricCyan
-import com.example.ui.theme.CyberOnCyan
-import com.example.ui.theme.CyberSoftCyan
-import com.example.ui.theme.CyberSurfaceElevated
-import com.example.ui.theme.CyberSurfaceNavy
-import com.example.ui.theme.CyberTextPrimary
-import com.example.ui.theme.CyberTextSecondary
+import com.example.ui.theme.AppleSeparator
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTealSoft
+import com.example.ui.theme.AppleCardSecondary
+import com.example.ui.theme.AppleCardSurface
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusCyanInfoContainer
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCancelledContainer
@@ -84,7 +84,7 @@ import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusSuccessContainer
 
 @Composable
-fun CyberPlanCard(
+fun ApplePlanCard(
     plan: AgentPlan,
     isExecuting: Boolean,
     isPlanComplete: Boolean,
@@ -95,7 +95,7 @@ fun CyberPlanCard(
     onCancelExecution: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    CyberPanelCard(
+    ApplePanelCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("active_plan_card"),
@@ -111,20 +111,20 @@ fun CyberPlanCard(
                     text = "خطة التنفيذ المرقّمة",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = CyberTextPrimary,
+                    color = AppleTextPrimary,
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 Text(
                     text = "${plan.steps.size} خطوات",
                     style = MaterialTheme.typography.labelLarge,
-                    color = CyberSoftCyan
+                    color = AppleTealSoft
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = plan.understandingSummaryAr,
                 style = MaterialTheme.typography.bodyMedium,
-                color = CyberTextSecondary
+                color = AppleTextSecondary
             )
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -138,13 +138,13 @@ fun CyberPlanCard(
                     CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
                         strokeWidth = 2.dp,
-                        color = CyberElectricCyan
+                        color = AppleTeal
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "جارٍ التنفيذ والتحقق من الشاشة... (الوكيل ليس لحظياً ويحتاج بضع ثوانٍ لكل خطوة)",
                         style = MaterialTheme.typography.bodySmall,
-                        color = CyberElectricCyan,
+                        color = AppleTeal,
                         softWrap = true,
                         modifier = Modifier.weight(1f, fill = false)
                     )
@@ -155,7 +155,7 @@ fun CyberPlanCard(
                 Surface(
                     shape = MaterialTheme.shapes.small,
                     color = StatusCyanInfoContainer,
-                    border = BorderStroke(1.dp, CyberBorderGlow),
+                    border = BorderStroke(1.dp, AppleSeparator),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 6.dp)
@@ -163,14 +163,14 @@ fun CyberPlanCard(
                     Text(
                         text = executionMessage,
                         style = MaterialTheme.typography.bodySmall,
-                        color = CyberTextPrimary,
+                        color = AppleTextPrimary,
                         modifier = Modifier.padding(10.dp)
                     )
                 }
             }
 
             plan.steps.forEach { step ->
-                CyberStepRow(step = step, isExecuting = isExecuting)
+                AppleStepRow(step = step, isExecuting = isExecuting)
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
@@ -185,8 +185,8 @@ fun CyberPlanCard(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = CyberElectricBlue,
-                    contentColor = CyberOnCyan
+                    containerColor = AppleTeal,
+                    contentColor = AppleTextPrimary
                 )
             ) {
                 Icon(
@@ -212,13 +212,13 @@ fun CyberPlanCard(
                         .height(48.dp)
                         .testTag("execute_next_step_button"),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, CyberElectricCyan),
+                    border = BorderStroke(1.dp, AppleTeal),
                     contentPadding = PaddingValues(horizontal = 16.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.PlayArrow,
                         contentDescription = null,
-                        tint = CyberElectricCyan,
+                        tint = AppleTeal,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -226,7 +226,7 @@ fun CyberPlanCard(
                         text = stringResource(R.string.execute_next_button),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = CyberElectricCyan
+                        color = AppleTeal
                     )
                 }
             }
@@ -243,17 +243,17 @@ fun CyberPlanCard(
                         .weight(1f)
                         .height(48.dp),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, CyberBorderGlow),
+                    border = BorderStroke(1.dp, AppleSeparator),
                     contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Refresh,
                         contentDescription = null,
-                        tint = CyberTextPrimary,
+                        tint = AppleTextPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = "إغلاق الخطة", fontSize = 14.sp, color = CyberTextPrimary)
+                    Text(text = "إغلاق الخطة", fontSize = 14.sp, color = AppleTextPrimary)
                 }
 
                 OutlinedButton(
@@ -283,7 +283,7 @@ fun CyberPlanCard(
 }
 
 @Composable
-private fun CyberStepRow(step: AgentPlanStep, isExecuting: Boolean) {
+private fun AppleStepRow(step: AgentPlanStep, isExecuting: Boolean) {
     val isDone = step.status == StepStatus.COMPLETED
     val isUnverified = step.status == StepStatus.UNVERIFIED
     val isCurrent = isExecuting && (step.status == StepStatus.RUNNING || step.status == StepStatus.VERIFYING)
@@ -297,8 +297,9 @@ private fun CyberStepRow(step: AgentPlanStep, isExecuting: Boolean) {
         StepActionType.SET_RINGER_MODE -> Icons.Filled.VolumeUp
         StepActionType.SET_BRIGHTNESS -> Icons.Filled.WbSunny
         StepActionType.OPEN_APP_INFO -> Icons.Filled.Info
-        StepActionType.TAP_ELEMENT, StepActionType.INPUT_TEXT -> Icons.Filled.Add
-        StepActionType.SCROLL_SCREEN, StepActionType.WAIT_AND_VERIFY -> Icons.Outlined.Autorenew
+        StepActionType.TAP_ELEMENT, StepActionType.LONG_PRESS, StepActionType.INPUT_TEXT -> Icons.Filled.Add
+        StepActionType.SCROLL_SCREEN, StepActionType.SWIPE, StepActionType.WAIT_AND_VERIFY -> Icons.Outlined.Autorenew
+        StepActionType.OPEN_NOTIFICATIONS, StepActionType.PRESS_HOME, StepActionType.PRESS_BACK -> Icons.Filled.Add
         StepActionType.READ_SCREEN_AND_SUMMARIZE -> Icons.Outlined.PendingActions
         StepActionType.SPEAK_ANSWER -> Icons.Filled.Mic
     }
@@ -311,7 +312,7 @@ private fun CyberStepRow(step: AgentPlanStep, isExecuting: Boolean) {
             isUnverified -> StatusPendingContainer
             isDone -> StatusSuccessContainer
             isCurrent -> StatusCyanInfoContainer
-            else -> CyberSurfaceElevated
+            else -> AppleCardSecondary
         },
         border = BorderStroke(
             1.dp,
@@ -319,8 +320,8 @@ private fun CyberStepRow(step: AgentPlanStep, isExecuting: Boolean) {
                 isFailed -> StatusCancelled.copy(alpha = 0.6f)
                 isUnverified -> StatusPending.copy(alpha = 0.7f)
                 isDone -> StatusSuccess.copy(alpha = 0.6f)
-                isCurrent -> CyberElectricCyan
-                else -> CyberBorderGlow
+                isCurrent -> AppleTeal
+                else -> AppleSeparator
             }
         )
     ) {
@@ -329,15 +330,15 @@ private fun CyberStepRow(step: AgentPlanStep, isExecuting: Boolean) {
             verticalAlignment = Alignment.Top
         ) {
             // أيقونة داكنة فوق النيون السماوي، وبيضاء فوق الأخضر/الأحمر/الكهرماني
-            val stepIconTint = if (isDone || isFailed || isUnverified) Color.White else CyberOnCyan
+            val stepIconTint = if (isDone || isFailed || isUnverified) Color.White else AppleTextPrimary
             Surface(
                 shape = CircleShape,
                 color = when {
                     isFailed -> StatusCancelled
                     isUnverified -> StatusPending
                     isDone -> StatusSuccess
-                    isCurrent -> CyberElectricCyan
-                    else -> CyberElectricBlue
+                    isCurrent -> AppleTeal
+                    else -> AppleTeal
                 }
             ) {
                 Box(
@@ -381,13 +382,13 @@ private fun CyberStepRow(step: AgentPlanStep, isExecuting: Boolean) {
                     text = "${step.stepNumber}. ${step.titleAr}",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
-                    color = CyberTextPrimary
+                    color = AppleTextPrimary
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = step.descriptionAr,
                     style = MaterialTheme.typography.bodySmall,
-                    color = CyberTextSecondary
+                    color = AppleTextSecondary
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -397,7 +398,7 @@ private fun CyberStepRow(step: AgentPlanStep, isExecuting: Boolean) {
                         isFailed -> StatusCancelled
                         isUnverified -> StatusPending
                         isDone -> StatusSuccess
-                        else -> CyberSoftCyan
+                        else -> AppleTealSoft
                     }
                 )
                 if (!step.verificationResultAr.isNullOrBlank()) {
@@ -405,7 +406,7 @@ private fun CyberStepRow(step: AgentPlanStep, isExecuting: Boolean) {
                     Text(
                         text = step.verificationResultAr,
                         style = MaterialTheme.typography.labelSmall,
-                        color = CyberTextSecondary
+                        color = AppleTextSecondary
                     )
                 }
                 if (step.requiresApproval) {
@@ -439,9 +440,9 @@ fun SensitiveStepApprovalDialog(
     val resolvedNextStep = nextStep ?: fullPlan?.steps?.firstOrNull { it.stepNumber > step.stepNumber }
     AlertDialog(
         onDismissRequest = onReject,
-        containerColor = CyberSurfaceNavy,
+        containerColor = AppleCardSurface,
         titleContentColor = StatusPending,
-        textContentColor = CyberTextPrimary,
+        textContentColor = AppleTextPrimary,
         icon = {
             Icon(
                 imageVector = Icons.Rounded.Shield,
@@ -465,7 +466,7 @@ fun SensitiveStepApprovalDialog(
                     text = "الخطوة ${step.stepNumber}: ${step.titleAr}",
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Bold,
-                    color = CyberTextPrimary
+                    color = AppleTextPrimary
                 )
                 Text(
                     text = step.descriptionAr,
@@ -492,7 +493,7 @@ fun SensitiveStepApprovalDialog(
                             .testTag("approval_next_step_preview"),
                         shape = MaterialTheme.shapes.small,
                         color = StatusCyanInfoContainer,
-                        border = BorderStroke(1.dp, CyberElectricCyan.copy(alpha = 0.5f))
+                        border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.5f))
                     ) {
                         Column(
                             modifier = Modifier.padding(10.dp),
@@ -502,13 +503,13 @@ fun SensitiveStepApprovalDialog(
                                 text = "الخطوة التالية في الخطة: ${resolvedNextStep.stepNumber}. ${resolvedNextStep.titleAr}",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = CyberTextPrimary
+                                color = AppleTextPrimary
                             )
                             if (resolvedNextStep.descriptionAr.isNotBlank()) {
                                 Text(
                                     text = resolvedNextStep.descriptionAr,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = CyberTextSecondary
+                                    color = AppleTextSecondary
                                 )
                             }
                         }
@@ -517,7 +518,7 @@ fun SensitiveStepApprovalDialog(
                     Text(
                         text = "هذه هي الخطوة الأخيرة في الخطة الحالية.",
                         style = MaterialTheme.typography.labelMedium,
-                        color = CyberSoftCyan,
+                        color = AppleTealSoft,
                         modifier = Modifier.testTag("approval_next_step_preview")
                     )
                 }
@@ -525,13 +526,13 @@ fun SensitiveStepApprovalDialog(
                     Text(
                         text = "ملخص الخطة الكاملة (${fullPlan.steps.size} خطوات):",
                         style = MaterialTheme.typography.labelLarge,
-                        color = CyberSoftCyan
+                        color = AppleTealSoft
                     )
                     fullPlan.steps.forEach { s ->
                         Text(
                             text = "${s.stepNumber}. ${s.titleAr}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (s.stepNumber == step.stepNumber) CyberElectricCyan else CyberTextSecondary,
+                            color = if (s.stepNumber == step.stepNumber) AppleTeal else AppleTextSecondary,
                             fontWeight = if (s.stepNumber == step.stepNumber) FontWeight.Bold else FontWeight.Normal
                         )
                     }
@@ -544,7 +545,7 @@ fun SensitiveStepApprovalDialog(
                     Text(
                         text = "هذا الإجراء منخفض الخطر ويتكرر — يمكنك السماح به دون سؤال في كل مرة:",
                         style = MaterialTheme.typography.labelMedium,
-                        color = CyberTextSecondary
+                        color = AppleTextSecondary
                     )
                     OutlinedButton(
                         onClick = onApproveForSession,
@@ -552,9 +553,9 @@ fun SensitiveStepApprovalDialog(
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("approve_session_button"),
-                        border = BorderStroke(1.dp, CyberElectricCyan.copy(alpha = 0.6f))
+                        border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.6f))
                     ) {
-                        Text(text = "اسمح لهذه المحادثة", color = CyberElectricCyan)
+                        Text(text = "اسمح لهذه المحادثة", color = AppleTeal)
                     }
                     OutlinedButton(
                         onClick = onApproveAlways,
@@ -562,14 +563,14 @@ fun SensitiveStepApprovalDialog(
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("approve_always_button"),
-                        border = BorderStroke(1.dp, CyberElectricCyan.copy(alpha = 0.6f))
+                        border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.6f))
                     ) {
-                        Text(text = "اسمح دائماً", color = CyberElectricCyan)
+                        Text(text = "اسمح دائماً", color = AppleTeal)
                     }
                     Text(
                         text = "يمكنك إلغاء المنح من زر التراجع في سجل الأفعال.",
                         style = MaterialTheme.typography.labelSmall,
-                        color = CyberTextSecondary
+                        color = AppleTextSecondary
                     )
                 }
             }
@@ -581,8 +582,8 @@ fun SensitiveStepApprovalDialog(
                     .height(48.dp)
                     .testTag("approve_sensitive_step_button"),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = CyberElectricCyan,
-                    contentColor = CyberOnCyan
+                    containerColor = AppleTeal,
+                    contentColor = AppleTextPrimary
                 )
             ) {
                 Text(
@@ -619,10 +620,10 @@ fun AppPickerForGameplayDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CyberSurfaceNavy,
+        containerColor = AppleCardSurface,
         shape = MaterialTheme.shapes.large,
         title = {
-            Text("اختر التطبيق أو اللعبة ليبدأ الوكيل اللعب والتفاعل", color = CyberElectricCyan, fontWeight = FontWeight.Bold)
+            Text("اختر التطبيق أو اللعبة ليبدأ الوكيل اللعب والتفاعل", color = AppleTeal, fontWeight = FontWeight.Bold)
         },
         text = {
             Column(
@@ -634,7 +635,7 @@ fun AppPickerForGameplayDialog(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("بحث عن تطبيق...", color = CyberTextSecondary) },
+                    placeholder = { Text("بحث عن تطبيق...", color = AppleTextSecondary) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.small
@@ -649,9 +650,9 @@ fun AppPickerForGameplayDialog(
                                 .fillMaxWidth()
                                 .clip(MaterialTheme.shapes.small)
                                 .clickable { onAppSelected(app) },
-                            color = CyberSurfaceElevated,
+                            color = AppleCardSecondary,
                             shape = MaterialTheme.shapes.small,
-                            border = BorderStroke(1.dp, CyberBorderGlow)
+                            border = BorderStroke(1.dp, AppleSeparator)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -661,12 +662,12 @@ fun AppPickerForGameplayDialog(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = app.label, fontWeight = FontWeight.Bold, color = CyberTextPrimary)
-                                    Text(text = app.folder.titleAr, style = MaterialTheme.typography.labelSmall, color = CyberSoftCyan)
+                                    Text(text = app.label, fontWeight = FontWeight.Bold, color = AppleTextPrimary)
+                                    Text(text = app.folder.titleAr, style = MaterialTheme.typography.labelSmall, color = AppleTealSoft)
                                 }
                                 Button(
                                     onClick = { onAppSelected(app) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = CyberElectricCyan, contentColor = CyberOnCyan),
+                                    colors = ButtonDefaults.buttonColors(containerColor = AppleTeal, contentColor = AppleTextPrimary),
                                     shape = MaterialTheme.shapes.small
                                 ) {
                                     Text("ابدأ اللعب")
@@ -680,7 +681,7 @@ fun AppPickerForGameplayDialog(
         confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("إلغاء", color = CyberElectricCyan)
+                Text("إلغاء", color = AppleTeal)
             }
         }
     )
