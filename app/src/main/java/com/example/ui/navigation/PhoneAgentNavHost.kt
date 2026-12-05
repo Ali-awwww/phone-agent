@@ -32,6 +32,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -55,19 +56,19 @@ import com.example.game.GeneralGameEngine
 import com.example.overlay.AgentExecutionController
 import com.example.overlay.AgentFloatingControlManager
 import com.example.ui.components.AgentSafetyWarningBanner
-import com.example.ui.components.CyberGeometricBackground
+import com.example.ui.components.AppleBackground
 import com.example.ui.screens.ActionLogScreen
 import com.example.ui.screens.AppsScreen
 import com.example.ui.screens.CommandsScreen
 import com.example.ui.screens.PermissionsScreen
 import com.example.ui.screens.TestLoopScreen
-import com.example.ui.theme.CyberBgDeep
-import com.example.ui.theme.CyberBorderGlow
-import com.example.ui.theme.CyberElectricCyan
-import com.example.ui.theme.CyberSurfaceElevated
-import com.example.ui.theme.CyberSurfaceNavy
-import com.example.ui.theme.CyberTextPrimary
-import com.example.ui.theme.CyberTextSecondary
+import com.example.ui.theme.AppleBgNavy
+import com.example.ui.theme.AppleSeparator
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleCardSecondary
+import com.example.ui.theme.AppleCardSurface
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.viewmodel.ActionLogViewModel
 import com.example.ui.viewmodel.AppsViewModel
 import com.example.ui.viewmodel.CommandsViewModel
@@ -222,7 +223,18 @@ fun PhoneAgentApp(
         }
     }
 
-    CyberGeometricBackground {
+    // v1.0.30: فتح من اختصار شاشة رئيسية لإجراء متعلَّم — يُستهلك
+    // مرة واحدة: انتقال لتبويب الاختبار وتشغيل الإجراء فوراً.
+    LaunchedEffect(Unit) {
+        val procedureId = appContainer.pendingRunProcedureId
+        if (procedureId != null) {
+            appContainer.pendingRunProcedureId = null
+            navigateTo(AgentDestination.TestLoop.route)
+            testLoopViewModel.runProcedure(procedureId)
+        }
+    }
+
+    AppleBackground {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 600.dp
 
@@ -233,7 +245,7 @@ fun PhoneAgentApp(
                     if (!useRail) {
                         Surface(
                             color = Color(0xFF0B0B13),
-                            border = BorderStroke(1.dp, CyberBorderGlow.copy(alpha = 0.30f))
+                            border = BorderStroke(1.dp, AppleSeparator.copy(alpha = 0.30f))
                         ) {
                             NavigationBar(containerColor = Color.Transparent) {
                                 destinations.forEach { dest ->
@@ -250,11 +262,11 @@ fun PhoneAgentApp(
                                         },
                                         label = { Text(label) },
                                         colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = CyberElectricCyan,
-                                            selectedTextColor = CyberElectricCyan,
-                                            indicatorColor = CyberElectricCyan.copy(alpha = 0.14f),
-                                            unselectedIconColor = CyberTextSecondary,
-                                            unselectedTextColor = CyberTextSecondary
+                                            selectedIconColor = AppleTeal,
+                                            selectedTextColor = AppleTeal,
+                                            indicatorColor = AppleTeal.copy(alpha = 0.14f),
+                                            unselectedIconColor = AppleTextSecondary,
+                                            unselectedTextColor = AppleTextSecondary
                                         ),
                                         modifier = Modifier.testTag("nav_tab_${dest.route}")
                                     )
@@ -285,11 +297,11 @@ fun PhoneAgentApp(
                                     },
                                     label = { Text(label) },
                                     colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = CyberElectricCyan,
-                                        selectedTextColor = CyberElectricCyan,
-                                        indicatorColor = CyberElectricCyan.copy(alpha = 0.14f),
-                                        unselectedIconColor = CyberTextSecondary,
-                                        unselectedTextColor = CyberTextSecondary
+                                        selectedIconColor = AppleTeal,
+                                        selectedTextColor = AppleTeal,
+                                        indicatorColor = AppleTeal.copy(alpha = 0.14f),
+                                        unselectedIconColor = AppleTextSecondary,
+                                        unselectedTextColor = AppleTextSecondary
                                     ),
                                     modifier = Modifier.testTag("nav_rail_${dest.route}")
                                 )
@@ -300,7 +312,7 @@ fun PhoneAgentApp(
                     Column(modifier = Modifier.fillMaxSize()) {
                         // شريط التحذير الأصفر ثابت وظاهر دائماً في كل الشاشات الخمس (بما فيها شاشة الدردشة)
                         AgentSafetyWarningBanner()
-                        HorizontalDivider(color = CyberBorderGlow.copy(alpha = 0.25f), thickness = 0.5.dp)
+                        HorizontalDivider(color = AppleSeparator.copy(alpha = 0.25f), thickness = 0.5.dp)
 
                         NavHost(
                             navController = navController,
