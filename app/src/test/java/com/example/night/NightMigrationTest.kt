@@ -28,18 +28,18 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * وكيل الهاتف v1.0.22 — اختبار هجرة قاعدة البيانات v6→v7.
- *
- * يعمل في الـ workflow فقط (Robolectric + Room الحقيقية) — لا يعمل
- * بـ kotlinc العادي محلياً. يثبت أن بيانات المستخدم الحقيقية تنجو
- * من الترقية وأن جدول `night_summaries` الجديد يُنشأ بمخطط يطابق
+ * وكيل الهاتف v1.0.22 — اختبار هجرة قاعدة البيانات v6→v9 (كان v6→v7
+ * حين كُتب؛ قاعدة البيانات صارت v9 في v1.0.29: 7→8 جدول app_reports
+ * للبند 159، 8→9 جدول learned_procedures — فالمسار الكامل 6→7→8→9
+ * هو ما يُختبر الآن، وتبقى غايته كما هي: بيانات المستخدم الحقيقية
+ * تنجو من الترقية وأن جدول `night_summaries` يُنشأ بمخطط يطابق
  * الكيان تماماً (Room تتحقق من المخطط حقلاً بحقل عند الفتح بعد الهجرة
  * — وهو الفحص نفسه الذي كشف كارثة v1.0.14).
  *
  * كيف تُبنى قاعدة v6 بأمانة (لا SQL مُعاد بناؤه يدوياً): قاعدة اختبارية
  * خاصة بنفس الكيانات الثمانية ونفس الإصدار 6 — فيفتحها Room نفسه
- * فيولّد مخطط v6 الحقيقي + بصمة الهوية، ثم تُفتح بالكود الحقيقي v7
- * مع MIGRATION_6_7.
+ * فيولّد مخطط v6 الحقيقي + بصمة الهوية، ثم تُفتح بالكود الحقيقي v9
+ * مع MIGRATION_6_7 وMIGRATION_7_8 وMIGRATION_8_9.
  */
 @Database(
     entities = [
@@ -67,7 +67,7 @@ class NightMigrationTest {
     private val dbName = "night-migration-test.db"
 
     @Test
-    fun `v6 to v7 preserves tasks and messages and creates night summaries`() = runBlocking {
+    fun `v6 to v9 preserves tasks and messages and creates night summaries`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase(dbName)
 
@@ -88,27 +88,36 @@ class NightMigrationTest {
         )
         v6.close()
 
-        // 2. الفتح بالكود الحقيقي v7 + الهجرة — لا fallback مدمر هنا عمداً:
+        // 2. الفتح بالكود الحقيقي v9 + الهجرات — لا fallback مدمر هنا عمداً:
         //    إن نقصت الهجرة أو خالف المخطط، يرمي الفتح نفسه.
-        val v7 = Room.databaseBuilder(context, PhoneAgentDatabase::class.java, dbName)
-            .addMigrations(PhoneAgentDatabase.MIGRATION_6_7)
+        //    جولة إصلاح v1.0.29: قاعدة البيانات صارت v9 (7→8 جدول
+        //    app_reports للبند 159، 8→9 جدول learned_procedures)، فالمسار
+        //    الكامل 6→7→8→9 مطلوب — تسجيل MIGRATION_6_7 وحدها يرمي
+        //    "A migration from 6 to 9 was required but not found"
+        //    (RoomConnectionManager.kt:221 في Room 2.7.0).
+        val db = Room.databaseBuilder(context, PhoneAgentDatabase::class.java, dbName)
+            .addMigrations(
+                PhoneAgentDatabase.MIGRATION_6_7,
+                PhoneAgentDatabase.MIGRATION_7_8,
+                PhoneAgentDatabase.MIGRATION_8_9
+            )
             .allowMainThreadQueries()
             .build()
 
         // 3. البيانات القديمة نجت كما هي — المهمة والرسالة معاً.
-        val tasks = v7.agentTaskDao().getActiveTasks()
+        val tasks = db.agentTaskDao().getActiveTasks()
         assertEquals(1, tasks.size)
         assertEquals(taskId, tasks[0].id)
         assertEquals("تذكير قبل الترقية", tasks[0].title)
         assertTrue(tasks[0].isMissed)
 
-        val messages = v7.chatMessageDao().observeRecentMessages(10).first()
+        val messages = db.chatMessageDao().observeRecentMessages(10).first()
         assertEquals(1, messages.size)
         assertEquals(messageId, messages[0].id)
         assertEquals("رسالة قبل الترقية", messages[0].text)
 
         // 4. الجدول الجديد يعمل: كتابة ملخص وقراءته.
-        val summaryId = v7.nightSummaryDao().insertSummary(
+        val summaryId = db.nightSummaryDao().insertSummary(
             NightSummaryEntity(
                 targetDateMillis = 1_800_000_000_000L,
                 preparedAtMillis = 1_800_000_000_000L,
@@ -119,12 +128,12 @@ class NightMigrationTest {
             )
         )
         assertTrue(summaryId > 0L)
-        val latest = v7.nightSummaryDao().getLatest()
+        val latest = db.nightSummaryDao().getLatest()
         assertNotNull(latest)
         assertEquals("ملخص اليوم — اختبار", latest?.summaryText)
         assertEquals(2, latest?.taskCount)
 
-        v7.close()
+        db.close()
         context.deleteDatabase(dbName)
         // B2 (جولة إصلاح v1.0.22): آخر عبارة كانت deleteDatabase
         // (Boolean) فأرجع الاختبار Boolean ورفضه JUnit 4 (يجب أن يكون
