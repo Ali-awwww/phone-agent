@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -105,41 +104,6 @@ fun ApplePanelCard(
         containerColor = containerColor,
         content = content
     )
-}
-
-@Composable
-fun AgentSafetyWarningBanner(
-    modifier: Modifier = Modifier
-) {
-    // v1.0.29 Apple dark + text-wrap fix: NO amber banner. The warning
-    // is a quiet line under the title (AppleQuietNote) — secondary
-    // text, no background, no border, nothing clipped. The text is
-    // unchanged; the testTag stays so existing checks still find it.
-    // Text-wrap-guard: the text gets weight(1f, fill = false) in its
-    // Row and has no maxLines cap, so it can never clip mid-word.
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .testTag("agent_safety_warning_banner"),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.WarningAmber,
-            contentDescription = "تحذير أمان",
-            tint = StatusPending,
-            modifier = Modifier.size(18.dp)
-        )
-        Text(
-            text = "تنبيه: الوكيل قد يخطئ أحياناً، راجع الأفعال الحساسة قبل الموافقة عليها",
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium,
-            color = AppleTextSecondary,
-            softWrap = true,
-            modifier = Modifier.weight(1f, fill = false)
-        )
-    }
 }
 
 @Composable

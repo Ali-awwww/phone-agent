@@ -42,6 +42,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -128,28 +130,6 @@ fun ApplePlanCard(
             )
             Spacer(modifier = Modifier.height(10.dp))
 
-            AnimatedVisibility(visible = isExecuting) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = AppleTeal
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "جارٍ التنفيذ والتحقق من الشاشة... (الوكيل ليس لحظياً ويحتاج بضع ثوانٍ لكل خطوة)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppleTeal,
-                        softWrap = true,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                }
-            }
 
             if (executionMessage.isNotBlank()) {
                 Surface(
@@ -610,7 +590,10 @@ fun SensitiveStepApprovalDialog(
 fun AppPickerForGameplayDialog(
     installedApps: List<InstalledAppInfo>,
     onDismiss: () -> Unit,
-    onAppSelected: (InstalledAppInfo) -> Unit
+    onAppSelected: (InstalledAppInfo) -> Unit,
+    // v1.0.31 (N10): الوضع الفرعي الحالي + مبدّل قبل اختيار اللعبة.
+    playSubMode: com.example.game.PlaySubMode = com.example.game.PlaySubMode.DEFAULT,
+    onSelectPlaySubMode: (com.example.game.PlaySubMode) -> Unit = {}
 ) {
     var searchQuery by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     val filtered = androidx.compose.runtime.remember(installedApps, searchQuery) {
@@ -632,6 +615,35 @@ fun AppPickerForGameplayDialog(
                     .heightIn(max = 400.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // v1.0.31 (N10): اختر الوضع الفرعي قبل اللعبة —
+                // الشريحة النشطة ملوّنة؛ الضغط على النشطة لا يفعل شيئاً.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    com.example.game.PlaySubMode.entries.forEach { mode ->
+                        val active = mode == playSubMode
+                        FilterChip(
+                            selected = active,
+                            onClick = { if (!active) onSelectPlaySubMode(mode) },
+                            label = {
+                                Text(
+                                    text = mode.shortBadgeAr,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AppleTeal,
+                                selectedLabelColor = AppleTextPrimary,
+                                containerColor = AppleCardSecondary,
+                                labelColor = AppleTextPrimary
+                            ),
+                            border = BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.65f))
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },

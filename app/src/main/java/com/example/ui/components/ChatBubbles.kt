@@ -192,12 +192,13 @@ fun ChatLiveExecutionBubble(
                 modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                // v1.0.31 (§7.3.2): أثناء الانتظار تُظهر الفقاعة
+                // النقاط المتحركة وحدها — بلا عنوان ولا مؤقّت ولا صفوف
+                // ولا أزرار. المؤقّت حُذف (كان يظهر أثناء الانتظار
+                // فقط؛ وإيقافه مؤقتاً لم يعرضه أصلاً).
+                if (isPaused || isHandedOver) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -208,36 +209,15 @@ fun ChatLiveExecutionBubble(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = when {
-                                isHandedOver -> "سلّمتك التحكم"
-                                isPaused -> "متوقف مؤقتاً"
-                                else -> "الحالة الحية للوكيل"
-                            },
+                            text = if (isHandedOver) "سلّمتك التحكم" else "متوقف مؤقتاً",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = if (isPaused) StatusPending else AppleTeal,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                     }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (elapsedSeconds > 0 && !isPaused && !isHandedOver) {
-                            Text(
-                                text = "${elapsedSeconds}ث / ${timeoutSeconds}ث",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AppleTealSoft,
-                                modifier = Modifier
-                                    .weight(1f, fill = false)
-                                    .testTag("live_elapsed_timer")
-                            )
-                        }
-                        if (!isHandedOver && !isPaused) {
-                            AnimatedTypingDots()
-                        }
-                    }
+                } else {
+                    AnimatedTypingDots()
                 }
 
                 val resolvedDoingNow = doingNowAr.ifBlank { statusText }
@@ -254,6 +234,7 @@ fun ChatLiveExecutionBubble(
                     }
                 }
 
+                if (isPaused || isHandedOver) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = AppleCardSecondary.copy(alpha = 0.85f),
@@ -269,7 +250,9 @@ fun ChatLiveExecutionBubble(
                         LiveStatusRow(label = "ماذا أنتظر منك:", value = resolvedWaiting, accent = if (isPaused) StatusPending else AppleTextSecondary)
                     }
                 }
+                }
 
+                if (isPaused || isHandedOver) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -310,7 +293,7 @@ fun ChatLiveExecutionBubble(
                         modifier = Modifier
                             .defaultMinSize(minWidth = 1.dp, minHeight = 32.dp)
                             .height(32.dp)
-                            .testTag("stop_active_task_button"),
+                            .testTag("stop_task_button"),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = StatusCancelledContainer,
@@ -417,13 +400,14 @@ fun ChatLiveExecutionBubble(
                         )
                     }
                 }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun AnimatedTypingDots() {
+internal fun AnimatedTypingDots() {
     val transition = rememberInfiniteTransition(label = "agent_typing_dots")
     val dot1 by transition.animateFloat(
         initialValue = 0.25f,
