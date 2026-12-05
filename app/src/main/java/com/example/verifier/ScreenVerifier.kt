@@ -150,7 +150,8 @@ class ScreenVerifier(
                 }
             }
 
-            StepActionType.TAP_ELEMENT -> {
+            StepActionType.TAP_ELEMENT,
+            StepActionType.LONG_PRESS -> {
                 if (snapshot == null) {
                     return PreExecutionCheck(
                         allowed = false,
@@ -159,6 +160,17 @@ class ScreenVerifier(
                     )
                 }
                 val query = step.targetQueryOrText.trim()
+                // v1.0.30 (R3): استدعاء بالرقم — يُحلّ الرقم إلى عنصر
+                // من شجرة طازجة وقت التنفيذ مع فحص مطابقة التسمية
+                // (targetLabelAr)، فالفحص المسبق هنا يكتفي بوجود شاشة
+                // مقروءة؛ الرفض عند تغيّر الشاشة يكون في المنفّذ.
+                if (query.startsWith("index:")) {
+                    return PreExecutionCheck(
+                        allowed = true,
+                        verificationStatus = StepVerificationStatus.VERIFIED_ON_SCREEN,
+                        reasonAr = "نقرة بالرقم — تُحلّ من شجرة طازجة وقت التنفيذ مع فحص التسمية."
+                    )
+                }
                 val found = query.isNotBlank() && (
                     snapshot.clickableLabels.any { it.contains(query, ignoreCase = true) } ||
                         snapshot.visibleTexts.any { it.contains(query, ignoreCase = true) }
@@ -231,6 +243,10 @@ class ScreenVerifier(
             }
 
             StepActionType.SCROLL_SCREEN,
+            StepActionType.SWIPE,
+            StepActionType.OPEN_NOTIFICATIONS,
+            StepActionType.PRESS_HOME,
+            StepActionType.PRESS_BACK,
             StepActionType.READ_SCREEN_AND_SUMMARIZE,
             StepActionType.WAIT_AND_VERIFY -> {
                 if (snapshot == null) {
@@ -372,16 +388,17 @@ class ScreenVerifier(
             }
         }
 
-        // تحقق مباشر من تسليم الرسالة بعد SEND_MESSAGE (البند 141، v1.0.29)
-        // — دالة خالصة أدناه (verifySendMessageReadBack): الوكيل لا يرسل
-        // الرسالة بنفسه أبداً — يفتح واجهة الرسالة فقط والنص مُعبّأ فيها؛
-        // فالتحقق هو قراءة الشاشة: هل يظهر نص الرسالة في الواجهة فعلاً؟
-        // حيث لا يكشف التطبيق الهدف حالة التسليم (واتساب/رسائل) فهذا هو
-        // أقصى ما يمكن قراءته — والإرسال نفسه يبقى بيد المستخدم.
+        // تحقق مباشر من تسليم الرسالة بعد SEND_MESSAGE (البند 141، v1.0.30)
+        // — دالة خالصة أدناه (verifySendMessageReadBack): خطوة مخططة
+        // (بلا مستلم) تبقى على سلوك 1.0.29 — الوكيل فتح الواجهة فقط
+        // والنص ظاهر فيها؛ خطوة بأداة (بها مستلم — أرسل الوكيل بنفسه
+        // بعد موافقتك) تُقرأ حالة التسليم التي يكشفها التطبيق نفسه.
         if (step.actionType == StepActionType.SEND_MESSAGE && effectivePostSnapshot != null) {
             verifySendMessageReadBack(
                 body = step.targetQueryOrText.ifBlank { step.descriptionAr },
-                visibleTexts = effectivePostSnapshot.visibleTexts
+                visibleTexts = effectivePostSnapshot.visibleTexts,
+                contentDescriptions = effectivePostSnapshot.clickableLabels,
+                sentByAgent = step.recipientAr.isNotBlank()
             )?.let { return it }
         }
 
@@ -519,30 +536,61 @@ class ScreenVerifier(
 }
 
 /**
- * قراءة تسليم الرسالة بعد SEND_MESSAGE — البند 141، v1.0.29.
+ * قراءة تسليم الرسالة بعد SEND_MESSAGE — البند 141، v1.0.30 (كامل).
  *
- * دالة خالصة (تُختبر على JVM): الوكيل لا يرسل بنفسه — يفتح واجهة
- * الرسالة فقط؛ فالتحقق هو ظهور نص الرسالة في الواجهة. يظهر → موثّق
- * («ظهر نص الرسالة — راجع وأرسل»)، لا يظهر → UNABLE_TO_VERIFY صادق
- * (لا ادّعاء إرسال). نص فارغ → null (لا حكم — يترك الحكم للتحقق
- * المعتاد أدناه).
+ * دالة خالصة (تُختبر على JVM). سلوكان حسب مصدر الخطوة:
+ * - خطوة مخططة (بلا مستلم): سلوك 1.0.29 — الوكيل فتح واجهة الرسالة
+ *   فقط؛ ظهور النص يعني «ظهر نص الرسالة — راجعها وأرسلها بنفسك»،
+ *   وغيابه UNABLE_TO_VERIFY صادق. لا ادّعاء إرسال أبداً.
+ * - خطوة بأداة (بها مستلم — أرسل الوكيل بنفسه بعد موافقتك):
+ *   تُقرأ حالة التسليم التي يكشفها التطبيق نفسه عبر
+ *   `detectDeliveryStatus` (علامات واتساب ونحوها): READ / DELIVERED
+ *   ادّعاء موثّق؛ SENT_UNVERIFIED صياغة صادقة («نُفذ الإرسال» لا
+ *   «تم الإرسال»)؛ NOT_SENT فشل تحقق. الموديل لا يرقّي غير الموثّق
+ *   إلى «تم التسليم» أبداً.
  */
 internal fun verifySendMessageReadBack(
     body: String,
-    visibleTexts: List<String>
+    visibleTexts: List<String>,
+    contentDescriptions: List<String> = emptyList(),
+    sentByAgent: Boolean = false
 ): ScreenVerificationResult? {
     val probe = body.trim().take(40)
     if (probe.isBlank()) return null
-    if (visibleTexts.none { it.contains(probe, ignoreCase = true) }) {
+    if (!sentByAgent) {
+        if (visibleTexts.none { it.contains(probe, ignoreCase = true) }) {
+            return ScreenVerificationResult(
+                verified = false,
+                status = StepVerificationStatus.UNABLE_TO_VERIFY,
+                explanationAr = "فُتحت واجهة الرسالة لكن لم أستطع التأكد من ظهور نص الرسالة فيها — راجع النص قبل الإرسال."
+            )
+        }
         return ScreenVerificationResult(
-            verified = false,
-            status = StepVerificationStatus.UNABLE_TO_VERIFY,
-            explanationAr = "فُتحت واجهة الرسالة لكن لم أستطع التأكد من ظهور نص الرسالة فيها — راجع النص قبل الإرسال."
+            verified = true,
+            status = StepVerificationStatus.VERIFIED_ON_SCREEN,
+            explanationAr = "ظهر نص الرسالة في واجهة الرسالة — راجعها وأرسلها بنفسك."
         )
     }
-    return ScreenVerificationResult(
-        verified = true,
-        status = StepVerificationStatus.VERIFIED_ON_SCREEN,
-        explanationAr = "ظهر نص الرسالة في واجهة الرسالة — راجعها وأرسلها بنفسك."
-    )
+    return when (detectDeliveryStatus(visibleTexts, contentDescriptions, body)) {
+        DeliveryStatus.READ -> ScreenVerificationResult(
+            verified = true,
+            status = StepVerificationStatus.VERIFIED_ON_SCREEN,
+            explanationAr = deliveryStatusReplyAr(DeliveryStatus.READ)
+        )
+        DeliveryStatus.DELIVERED -> ScreenVerificationResult(
+            verified = true,
+            status = StepVerificationStatus.VERIFIED_ON_SCREEN,
+            explanationAr = deliveryStatusReplyAr(DeliveryStatus.DELIVERED)
+        )
+        DeliveryStatus.SENT_UNVERIFIED -> ScreenVerificationResult(
+            verified = true,
+            status = StepVerificationStatus.VERIFIED_ON_SCREEN,
+            explanationAr = deliveryStatusReplyAr(DeliveryStatus.SENT_UNVERIFIED)
+        )
+        DeliveryStatus.NOT_SENT -> ScreenVerificationResult(
+            verified = false,
+            status = StepVerificationStatus.VERIFICATION_FAILED,
+            explanationAr = deliveryStatusReplyAr(DeliveryStatus.NOT_SENT)
+        )
+    }
 }
