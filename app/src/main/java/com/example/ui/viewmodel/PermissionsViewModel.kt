@@ -12,6 +12,8 @@ import com.example.permissions.AgentPermissionItem
 import com.example.permissions.PermissionHelper
 import com.example.security.MemoryAndHabitPreferences
 import com.example.security.PrivacyPreferences
+import com.example.mcp.McpBridgeHandler
+import com.example.mcp.McpBridgeServer
 import com.example.update.AppUpdateManager
 import com.example.update.ManualUpdateStatus
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -105,6 +107,41 @@ class PermissionsViewModel(
         refreshAssistantRole()
         refreshWakeWord()
         refreshHadith()
+    }
+
+    // v1.0.30 (145 — جسر MCP عند الطلب فقط): لا خادم دائم أبداً
+    // («لا يُبنى» في BUILD-1.0.29 §13). الجسر يُشغَّل من هذه الشاشة
+    // فقط، يستمع على 127.0.0.1 بمنفذ مؤقت، ويموت كلياً بالإيقاف.
+    // الرمز يُولَّد لكل جلسة ويُعرض هنا — بدونه لا أدوات لأي عميل.
+    data class McpBridgeState(
+        val running: Boolean = false,
+        val port: Int = -1,
+        val token: String = ""
+    )
+
+    private val mcpServer: McpBridgeServer by lazy {
+        McpBridgeServer(McpBridgeHandler(appContext))
+    }
+    private val _mcpBridgeState = MutableStateFlow(McpBridgeState())
+    val mcpBridgeState: StateFlow<McpBridgeState> = _mcpBridgeState.asStateFlow()
+
+    fun startMcpBridge() {
+        val started = mcpServer.start()
+        _mcpBridgeState.value = McpBridgeState(
+            running = started && mcpServer.isRunning,
+            port = mcpServer.port,
+            token = mcpServer.token
+        )
+    }
+
+    fun stopMcpBridge() {
+        mcpServer.stop()
+        _mcpBridgeState.value = McpBridgeState()
+    }
+
+    override fun onCleared() {
+        mcpServer.stop()
+        super.onCleared()
     }
 
     // v1.0.29 (32): المساعد الافتراضي — الحالة فقط (متاح / مفعّل).
