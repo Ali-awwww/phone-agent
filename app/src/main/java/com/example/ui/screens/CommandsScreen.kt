@@ -115,8 +115,8 @@ import com.example.ui.components.AppPickerForGameplayDialog
 import com.example.ui.components.ChatLiveExecutionActions
 import com.example.ui.components.ChatLiveExecutionBubble
 import com.example.ui.components.ChatMessageBubble
-import com.example.ui.components.CyberPanelCard
-import com.example.ui.components.CyberPlanCard
+import com.example.ui.components.ApplePanelCard
+import com.example.ui.components.ApplePlanCard
 import com.example.ui.components.FileCleanupBatchApprovalDialog
 import com.example.ui.components.FilePermissionExplanationDialog
 import com.example.ui.components.FileTrashDialog
@@ -130,16 +130,16 @@ import com.example.ui.components.PredictiveSuggestionCard
 import com.example.ui.components.SensitiveStepApprovalDialog
 import com.example.organizer.InstalledAppInfo
 import com.example.ui.theme.AppleCard
-import com.example.ui.theme.CyberBgDeep
-import com.example.ui.theme.CyberBorderGlow
-import com.example.ui.theme.CyberElectricBlue
-import com.example.ui.theme.CyberElectricCyan
-import com.example.ui.theme.CyberOnCyan
-import com.example.ui.theme.CyberSoftCyan
-import com.example.ui.theme.CyberSurfaceElevated
-import com.example.ui.theme.CyberSurfaceNavy
-import com.example.ui.theme.CyberTextPrimary
-import com.example.ui.theme.CyberTextSecondary
+import com.example.ui.theme.AppleBgNavy
+import com.example.ui.theme.AppleSeparator
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTealSoft
+import com.example.ui.theme.AppleCardSecondary
+import com.example.ui.theme.AppleCardSurface
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCancelledContainer
 import com.example.ui.theme.StatusCyanInfoContainer
@@ -343,8 +343,8 @@ fun CommandsScreen(
                     .fillMaxWidth()
                     .padding(top = 6.dp),
                 shape = RoundedCornerShape(20.dp),
-                color = CyberSurfaceNavy,
-                border = BorderStroke(0.75.dp, CyberBorderGlow.copy(alpha = 0.7f))
+                color = AppleCardSurface,
+                border = BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.7f))
             ) {
                 Row(
                     modifier = Modifier
@@ -356,7 +356,7 @@ fun CommandsScreen(
                         text = "دردشة الوكيل",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = CyberTextPrimary,
+                        color = AppleTextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -447,8 +447,8 @@ fun CommandsScreen(
 
                     Surface(
                         shape = CircleShape,
-                        color = CyberSurfaceElevated,
-                        border = BorderStroke(0.75.dp, CyberBorderGlow.copy(alpha = 0.6f))
+                        color = AppleCardSecondary,
+                        border = BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.6f))
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
@@ -460,7 +460,7 @@ fun CommandsScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Psychology,
                                     contentDescription = "الذاكرة والعادات",
-                                    tint = CyberElectricCyan
+                                    tint = AppleTeal
                                 )
                             }
                             IconButton(
@@ -476,7 +476,7 @@ fun CommandsScreen(
                                     } else {
                                         "سلة المهملات"
                                     },
-                                    tint = if (state.trashItems.isNotEmpty()) StatusPending else CyberElectricCyan
+                                    tint = if (state.trashItems.isNotEmpty()) StatusPending else AppleTeal
                                 )
                             }
                             IconButton(
@@ -488,7 +488,7 @@ fun CommandsScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.SportsEsports,
                                     contentDescription = "تولّي اللعب",
-                                    tint = CyberElectricCyan
+                                    tint = AppleTeal
                                 )
                             }
                             IconButton(
@@ -508,7 +508,7 @@ fun CommandsScreen(
                                     } else {
                                         "تفعيل النطق التلقائي"
                                     },
-                                    tint = if (state.voiceConversationMode) CyberElectricCyan else CyberTextSecondary
+                                    tint = if (state.voiceConversationMode) AppleTeal else AppleTextSecondary
                                 )
                             }
                             if (messages.isNotEmpty()) {
@@ -521,7 +521,7 @@ fun CommandsScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.DeleteSweep,
                                         contentDescription = "مسح سجل الدردشة",
-                                        tint = CyberTextSecondary
+                                        tint = AppleTextSecondary
                                     )
                                 }
                             }
@@ -607,7 +607,7 @@ fun CommandsScreen(
             ) {
                 if (displayMessages.isEmpty()) {
                     item(key = "welcome_card") {
-                        CyberPanelCard(modifier = Modifier.fillMaxWidth()) {
+                        ApplePanelCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -616,12 +616,12 @@ fun CommandsScreen(
                                     text = "أهلاً بك في دردشة وكيل الهاتف",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = CyberTextPrimary
+                                    color = AppleTextPrimary
                                 )
                                 Text(
                                     text = "جميع الميزات مجانية 100%: الدردشة النصية والصوتية، عرض ألعابك وتطبيقاتك وتشغيلها، قراءة شاشتك الحقيقية، إدارة المهام والتذكيرات والمنبهات، وتنفيذ الأوامر خطوة بخطوة. تذكّر أن الوكيل ليس لحظياً ويحتاج بضع ثوانٍ للتفكير في كل خطوة.",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = CyberTextSecondary,
+                                    color = AppleTextSecondary,
                                     softWrap = true
                                 )
                             }
@@ -646,11 +646,11 @@ fun CommandsScreen(
                                 .height(48.dp)
                                 .testTag("load_older_messages_button"),
                             shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, CyberBorderGlow)
+                            border = BorderStroke(1.dp, AppleSeparator)
                         ) {
                             Text(
                                 text = "تحميل رسائل أقدم",
-                                color = CyberElectricCyan,
+                                color = AppleTeal,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -673,7 +673,7 @@ fun CommandsScreen(
 
                 if (plan != null) {
                     item(key = "active_plan_section") {
-                        CyberPlanCard(
+                        ApplePlanCard(
                             plan = plan,
                             isExecuting = state.isExecuting,
                             isPlanComplete = plan.isComplete,
@@ -752,7 +752,7 @@ fun CommandsScreen(
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = null,
-                            tint = CyberElectricCyan,
+                            tint = AppleTeal,
                             modifier = Modifier.size(22.dp)
                         )
                         Column(modifier = Modifier.weight(1f, fill = false)) {
@@ -760,13 +760,13 @@ fun CommandsScreen(
                                 text = stringResource(R.string.smart_explain_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = CyberTextPrimary,
+                                color = AppleTextPrimary,
                                 softWrap = true
                             )
                             Text(
                                 text = stringResource(R.string.smart_explain_subtitle),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = CyberTextSecondary,
+                                color = AppleTextSecondary,
                                 softWrap = true
                             )
                         }
@@ -782,7 +782,7 @@ fun CommandsScreen(
                                 Text(
                                     text = stringResource(R.string.smart_explain_hint),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = CyberTextSecondary,
+                                    color = AppleTextSecondary,
                                     softWrap = true
                                 )
                             },
@@ -792,10 +792,10 @@ fun CommandsScreen(
                                 .weight(1f, fill = false)
                                 .testTag("smart_explain_input"),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = CyberTextPrimary,
-                                unfocusedTextColor = CyberTextPrimary,
-                                focusedBorderColor = CyberElectricCyan,
-                                unfocusedBorderColor = CyberBorderGlow
+                                focusedTextColor = AppleTextPrimary,
+                                unfocusedTextColor = AppleTextPrimary,
+                                focusedBorderColor = AppleTeal,
+                                unfocusedBorderColor = AppleSeparator
                             )
                         )
                         Button(
@@ -806,10 +806,10 @@ fun CommandsScreen(
                             enabled = !isAnyTaskRunning && explainTopic.isNotBlank(),
                             modifier = Modifier.testTag("smart_explain_button"),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = CyberElectricCyan,
+                                containerColor = AppleTeal,
                                 contentColor = Color.White,
-                                disabledContainerColor = CyberSurfaceElevated,
-                                disabledContentColor = CyberTextSecondary
+                                disabledContainerColor = AppleCardSecondary,
+                                disabledContentColor = AppleTextSecondary
                             )
                         ) {
                             Text(
@@ -829,8 +829,8 @@ fun CommandsScreen(
                     .fillMaxWidth()
                     .testTag("quick_presets_container"),
                 shape = RoundedCornerShape(18.dp),
-                color = CyberSurfaceNavy,
-                border = BorderStroke(0.75.dp, CyberBorderGlow.copy(alpha = 0.6f))
+                color = AppleCardSurface,
+                border = BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.6f))
             ) {
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -846,12 +846,12 @@ fun CommandsScreen(
                             modifier = Modifier.heightIn(min = 38.dp),
                             shape = CircleShape,
                             colors = FilterChipDefaults.filterChipColors(
-                                containerColor = CyberSurfaceElevated,
-                                labelColor = CyberTextPrimary,
-                                disabledContainerColor = CyberSurfaceElevated.copy(alpha = 0.5f),
-                                disabledLabelColor = CyberTextSecondary
+                                containerColor = AppleCardSecondary,
+                                labelColor = AppleTextPrimary,
+                                disabledContainerColor = AppleCardSecondary.copy(alpha = 0.5f),
+                                disabledLabelColor = AppleTextSecondary
                             ),
-                            border = BorderStroke(0.75.dp, CyberBorderGlow.copy(alpha = 0.65f)),
+                            border = BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.65f)),
                             label = {
                                 Text(
                                     text = suggestion,
@@ -871,10 +871,10 @@ fun CommandsScreen(
                     .fillMaxWidth()
                     .padding(bottom = 8.dp),
                 shape = RoundedCornerShape(24.dp),
-                color = CyberSurfaceNavy,
+                color = AppleCardSurface,
                 border = BorderStroke(
                     0.9.dp,
-                    if (isRecording) StatusCancelled else CyberBorderGlow.copy(alpha = 0.75f)
+                    if (isRecording) StatusCancelled else AppleSeparator.copy(alpha = 0.75f)
                 )
             ) {
                 Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
@@ -911,8 +911,8 @@ fun CommandsScreen(
                                 .size(48.dp)
                                 .testTag("voice_capture_button"),
                             colors = IconButtonDefaults.iconButtonColors(
-                                containerColor = if (isRecording) StatusCancelledContainer else CyberSurfaceElevated,
-                                contentColor = if (isRecording) StatusCancelled else CyberTextPrimary
+                                containerColor = if (isRecording) StatusCancelledContainer else AppleCardSecondary,
+                                contentColor = if (isRecording) StatusCancelled else AppleTextPrimary
                             )
                         ) {
                             Icon(
@@ -930,7 +930,7 @@ fun CommandsScreen(
                             placeholder = {
                                 Text(
                                     text = "اكتب رسالتك أو أمرك...",
-                                    color = CyberTextSecondary,
+                                    color = AppleTextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -946,12 +946,12 @@ fun CommandsScreen(
                                 }
                             ),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = CyberElectricCyan,
-                                unfocusedBorderColor = CyberBorderGlow.copy(alpha = 0.5f),
-                                focusedContainerColor = CyberSurfaceElevated,
-                                unfocusedContainerColor = CyberSurfaceElevated,
-                                focusedTextColor = CyberTextPrimary,
-                                unfocusedTextColor = CyberTextPrimary
+                                focusedBorderColor = AppleTeal,
+                                unfocusedBorderColor = AppleSeparator.copy(alpha = 0.5f),
+                                focusedContainerColor = AppleCardSecondary,
+                                unfocusedContainerColor = AppleCardSecondary,
+                                focusedTextColor = AppleTextPrimary,
+                                unfocusedTextColor = AppleTextPrimary
                             ),
                             shape = RoundedCornerShape(20.dp)
                         )
@@ -959,9 +959,9 @@ fun CommandsScreen(
                         Surface(
                             shape = CircleShape,
                             color = if (state.inputText.isNotBlank() && !isAnyTaskRunning) {
-                                CyberElectricBlue
+                                AppleTeal
                             } else {
-                                CyberSurfaceElevated
+                                AppleCardSecondary
                             }
                         ) {
                             IconButton(
@@ -975,9 +975,9 @@ fun CommandsScreen(
                                     imageVector = Icons.AutoMirrored.Rounded.Send,
                                     contentDescription = "إرسال",
                                     tint = if (state.inputText.isNotBlank() && !isAnyTaskRunning) {
-                                        CyberOnCyan
+                                        AppleTextPrimary
                                     } else {
-                                        CyberTextSecondary
+                                        AppleTextSecondary
                                     }
                                 )
                             }
@@ -1017,9 +1017,9 @@ fun CommandsScreen(
     state.pendingInstallConsent?.let { consent ->
         AlertDialog(
             onDismissRequest = { viewModel.declineInstallConsent() },
-            containerColor = CyberSurfaceNavy,
-            titleContentColor = CyberTextPrimary,
-            textContentColor = CyberTextPrimary,
+            containerColor = AppleCardSurface,
+            titleContentColor = AppleTextPrimary,
+            textContentColor = AppleTextPrimary,
             title = {
                 Text(
                     text = "تأكيد تثبيت تطبيق",
@@ -1053,9 +1053,9 @@ fun CommandsScreen(
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("cancel_install_button"),
-                    border = BorderStroke(1.dp, CyberBorderGlow)
+                    border = BorderStroke(1.dp, AppleSeparator)
                 ) {
-                    Text("إلغاء", color = CyberTextPrimary)
+                    Text("إلغاء", color = AppleTextPrimary)
                 }
             }
         )
@@ -1064,9 +1064,9 @@ fun CommandsScreen(
     if (showClearChatConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showClearChatConfirmDialog = false },
-            containerColor = CyberSurfaceNavy,
+            containerColor = AppleCardSurface,
             titleContentColor = StatusCancelled,
-            textContentColor = CyberTextPrimary,
+            textContentColor = AppleTextPrimary,
             title = {
                 Text(
                     text = "تأكيد مسح سجل الدردشة",
@@ -1103,9 +1103,9 @@ fun CommandsScreen(
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("cancel_clear_chat_button"),
-                    border = BorderStroke(1.dp, CyberBorderGlow)
+                    border = BorderStroke(1.dp, AppleSeparator)
                 ) {
-                    Text("إلغاء", color = CyberTextPrimary)
+                    Text("إلغاء", color = AppleTextPrimary)
                 }
             }
         )
@@ -1114,9 +1114,9 @@ fun CommandsScreen(
     state.pendingTaskCancelConfirmation?.let { taskToCancel ->
         AlertDialog(
             onDismissRequest = { viewModel.dismissTaskCancellationConfirmation() },
-            containerColor = CyberSurfaceNavy,
+            containerColor = AppleCardSurface,
             titleContentColor = StatusPending,
-            textContentColor = CyberTextPrimary,
+            textContentColor = AppleTextPrimary,
             title = {
                 Text(
                     text = "تأكيد إلغاء التذكير أو المهمة",
@@ -1150,9 +1150,9 @@ fun CommandsScreen(
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("dismiss_cancel_task_button"),
-                    border = BorderStroke(1.dp, CyberBorderGlow)
+                    border = BorderStroke(1.dp, AppleSeparator)
                 ) {
-                    Text("إبقاء العنصر", color = CyberTextPrimary)
+                    Text("إبقاء العنصر", color = AppleTextPrimary)
                 }
             }
         )
@@ -1321,7 +1321,7 @@ private fun CompactErrorCard(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "إغلاق التنبيه",
-                        tint = CyberTextSecondary
+                        tint = AppleTextSecondary
                     )
                 }
             }
@@ -1329,15 +1329,15 @@ private fun CompactErrorCard(
             Text(
                 text = error.summaryAr,
                 style = MaterialTheme.typography.bodySmall,
-                color = CyberTextPrimary,
+                color = AppleTextPrimary,
                 softWrap = true
             )
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
-                color = CyberBgDeep.copy(alpha = 0.6f),
-                border = BorderStroke(1.dp, CyberBorderGlow.copy(alpha = 0.55f))
+                color = AppleBgNavy.copy(alpha = 0.6f),
+                border = BorderStroke(1.dp, AppleSeparator.copy(alpha = 0.55f))
             ) {
                 Row(
                     modifier = Modifier
@@ -1355,8 +1355,8 @@ private fun CompactErrorCard(
                             .testTag("error_retry_button"),
                         shape = MaterialTheme.shapes.small,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = CyberElectricCyan,
-                            contentColor = CyberOnCyan
+                            containerColor = AppleTeal,
+                            contentColor = AppleTextPrimary
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp)
                     ) {
@@ -1381,19 +1381,19 @@ private fun CompactErrorCard(
                                 .height(48.dp)
                                 .testTag("error_details_toggle_button"),
                             shape = MaterialTheme.shapes.small,
-                            border = BorderStroke(1.dp, CyberBorderGlow),
+                            border = BorderStroke(1.dp, AppleSeparator),
                             contentPadding = PaddingValues(horizontal = 12.dp)
                         ) {
                             Icon(
                                 imageVector = if (isDetailsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                 contentDescription = null,
-                                tint = CyberSoftCyan,
+                                tint = AppleTealSoft,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 text = if (isDetailsExpanded) "إخفاء" else "التفاصيل",
-                                color = CyberSoftCyan,
+                                color = AppleTealSoft,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -1411,13 +1411,13 @@ private fun CompactErrorCard(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.small,
-                            color = CyberBgDeep,
-                            border = BorderStroke(1.dp, CyberBorderGlow)
+                            color = AppleBgNavy,
+                            border = BorderStroke(1.dp, AppleSeparator)
                         ) {
                             Text(
                                 text = error.technicalDetails,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CyberSoftCyan,
+                                color = AppleTealSoft,
                                 softWrap = true,
                                 modifier = Modifier.padding(10.dp)
                             )
@@ -1466,8 +1466,8 @@ fun NetworkConnectivityIndicator(
             labelText = "اتصال ضعيف (E/2G) — الوضع الخفيف Lite أولاً ومهلة 15ث"
         )
         NetworkTier.NORMAL -> NetworkIndicatorStyle(
-            bgColor = CyberSurfaceNavy,
-            borderColor = CyberBorderGlow.copy(alpha = 0.55f),
+            bgColor = AppleCardSurface,
+            borderColor = AppleSeparator.copy(alpha = 0.55f),
             contentColor = StatusSuccess,
             icon = Icons.Rounded.Wifi,
             labelText = "الشبكة متصلة"
@@ -1514,7 +1514,7 @@ fun NetworkConnectivityIndicator(
                 Surface(
                     modifier = Modifier.testTag("queued_commands_badge"),
                     shape = CircleShape,
-                    color = CyberSurfaceElevated,
+                    color = AppleCardSecondary,
                     border = BorderStroke(0.8.dp, StatusPending.copy(alpha = 0.75f))
                 ) {
                     Row(
@@ -1567,16 +1567,16 @@ fun ModelConnectionCard(
 ) {
     val borderColor = when (status) {
         is ModelConnectionStatus.Connected -> StatusSuccess
-        is ModelConnectionStatus.Checking -> CyberElectricCyan
+        is ModelConnectionStatus.Checking -> AppleTeal
         is ModelConnectionStatus.Disconnected -> StatusCancelled
-        ModelConnectionStatus.NotChecked -> CyberBorderGlow
+        ModelConnectionStatus.NotChecked -> AppleSeparator
     }
 
     val containerColor = when (status) {
         is ModelConnectionStatus.Connected -> StatusSuccessContainer
-        is ModelConnectionStatus.Checking -> CyberSurfaceNavy
+        is ModelConnectionStatus.Checking -> AppleCardSurface
         is ModelConnectionStatus.Disconnected -> StatusCancelledContainer
-        ModelConnectionStatus.NotChecked -> CyberSurfaceNavy
+        ModelConnectionStatus.NotChecked -> AppleCardSurface
     }
 
     Surface(
@@ -1631,7 +1631,7 @@ fun ModelConnectionCard(
                                         "زمن الاستجابة: ${status.latencyMs}ms"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = CyberTextSecondary,
+                                    color = AppleTextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1642,7 +1642,7 @@ fun ModelConnectionCard(
                                     Text(
                                         text = modelUsageSummaryAr,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = CyberTextSecondary,
+                                        color = AppleTextSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1654,13 +1654,13 @@ fun ModelConnectionCard(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(18.dp),
                                 strokeWidth = 2.dp,
-                                color = CyberElectricCyan
+                                color = AppleTeal
                             )
                             Text(
                                 text = statusNoticeAr.ifBlank { "جارٍ فحص اتصال النموذج بـ Gemini..." },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = CyberElectricCyan,
+                                color = AppleTeal,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1689,7 +1689,7 @@ fun ModelConnectionCard(
                                         "اضغط «التفاصيل» أو أعد الفحص"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = CyberTextSecondary,
+                                    color = AppleTextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1700,7 +1700,7 @@ fun ModelConnectionCard(
                             Icon(
                                 imageVector = Icons.Rounded.CloudQueue,
                                 contentDescription = "لم يفحص",
-                                tint = CyberTextSecondary,
+                                tint = AppleTextSecondary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
@@ -1710,7 +1710,7 @@ fun ModelConnectionCard(
                                     "اتصال النموذج لم يُفحص بعد"
                                 },
                                 style = MaterialTheme.typography.labelMedium,
-                                color = CyberTextSecondary,
+                                color = AppleTextSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1722,8 +1722,8 @@ fun ModelConnectionCard(
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = CyberBgDeep.copy(alpha = 0.65f),
-                    border = BorderStroke(1.dp, CyberBorderGlow.copy(alpha = 0.6f))
+                    color = AppleBgNavy.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, AppleSeparator.copy(alpha = 0.6f))
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
@@ -1736,7 +1736,7 @@ fun ModelConnectionCard(
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
                                 contentDescription = "فحص اتصال النموذج",
-                                tint = CyberElectricCyan,
+                                tint = AppleTeal,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -1750,7 +1750,7 @@ fun ModelConnectionCard(
                             Icon(
                                 imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                 contentDescription = if (isExpanded) "إخفاء التفاصيل" else "عرض التفاصيل",
-                                tint = CyberTextSecondary,
+                                tint = AppleTextSecondary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -1769,19 +1769,19 @@ fun ModelConnectionCard(
                         Text(
                             text = status.explanationAr,
                             style = MaterialTheme.typography.bodySmall,
-                            color = CyberTextPrimary,
+                            color = AppleTextPrimary,
                             softWrap = true
                         )
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.small,
-                            color = CyberBgDeep,
-                            border = BorderStroke(1.dp, CyberBorderGlow)
+                            color = AppleBgNavy,
+                            border = BorderStroke(1.dp, AppleSeparator)
                         ) {
                             Text(
                                 text = status.exactError,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CyberSoftCyan,
+                                color = AppleTealSoft,
                                 softWrap = true,
                                 modifier = Modifier.padding(8.dp)
                             )
@@ -1790,7 +1790,7 @@ fun ModelConnectionCard(
                         Text(
                             text = status.detailsAr,
                             style = MaterialTheme.typography.bodySmall,
-                            color = CyberTextPrimary,
+                            color = AppleTextPrimary,
                             softWrap = true
                         )
                     }
@@ -1799,13 +1799,13 @@ fun ModelConnectionCard(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.small,
-                            color = CyberBgDeep,
-                            border = BorderStroke(1.dp, CyberBorderGlow)
+                            color = AppleBgNavy,
+                            border = BorderStroke(1.dp, AppleSeparator)
                         ) {
                             Text(
                                 text = lastModelTraceAr,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CyberSoftCyan,
+                                color = AppleTealSoft,
                                 softWrap = true,
                                 modifier = Modifier.padding(8.dp)
                             )
@@ -1818,13 +1818,13 @@ fun ModelConnectionCard(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.small,
-                            color = CyberBgDeep,
-                            border = BorderStroke(1.dp, CyberBorderGlow)
+                            color = AppleBgNavy,
+                            border = BorderStroke(1.dp, AppleSeparator)
                         ) {
                             Text(
                                 text = modelUsageSummaryAr,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CyberSoftCyan,
+                                color = AppleTealSoft,
                                 softWrap = true,
                                 modifier = Modifier.padding(8.dp)
                             )
@@ -1840,13 +1840,13 @@ fun ModelConnectionCard(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.small,
-                            color = CyberBgDeep,
-                            border = BorderStroke(1.dp, CyberBorderGlow)
+                            color = AppleBgNavy,
+                            border = BorderStroke(1.dp, AppleSeparator)
                         ) {
                             Text(
                                 text = modelUsageBreakdownAr,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CyberSoftCyan,
+                                color = AppleTealSoft,
                                 softWrap = true,
                                 modifier = Modifier.padding(8.dp)
                             )
@@ -1875,8 +1875,8 @@ private fun DebugAppCheckTokenBox(
 
     Surface(
         shape = MaterialTheme.shapes.small,
-        color = CyberBgDeep,
-        border = BorderStroke(1.dp, CyberBorderGlow)
+        color = AppleBgNavy,
+        border = BorderStroke(1.dp, AppleSeparator)
     ) {
         Column(
             modifier = Modifier
@@ -1897,14 +1897,14 @@ private fun DebugAppCheckTokenBox(
                     Icon(
                         imageVector = Icons.Rounded.Key,
                         contentDescription = null,
-                        tint = CyberElectricCyan,
+                        tint = AppleTeal,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = "رمز تصحيح App Check (المعاينة):",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = CyberElectricCyan,
+                        color = AppleTeal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1919,8 +1919,8 @@ private fun DebugAppCheckTokenBox(
                         .testTag("copy_debug_token_button"),
                     shape = MaterialTheme.shapes.small,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = CyberElectricCyan,
-                        contentColor = CyberOnCyan
+                        containerColor = AppleTeal,
+                        contentColor = AppleTextPrimary
                     ),
                     contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
@@ -1942,14 +1942,14 @@ private fun DebugAppCheckTokenBox(
 
             Surface(
                 shape = MaterialTheme.shapes.small,
-                color = CyberSurfaceNavy,
+                color = AppleCardSurface,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = appCheckDebugToken,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Medium,
-                    color = CyberSoftCyan,
+                    color = AppleTealSoft,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                 )
             }
@@ -1963,7 +1963,7 @@ private fun DebugAppCheckTokenBox(
             Text(
                 text = "لتفعيل ردود Gemini في المعاينة:\n1. افتح Firebase Console للمشروع: $displayProject\n2. اذهب إلى App Check ثم Apps ثم com.aistudio.phoneagent.wakeel\n3. اضغط «Manage debug tokens» وألصق هذا الرمز ثم احفظ.",
                 style = MaterialTheme.typography.labelSmall,
-                color = CyberTextSecondary,
+                color = AppleTextSecondary,
                 softWrap = true
             )
         }
@@ -1985,8 +1985,8 @@ private fun CollapsibleSection(
             .fillMaxWidth()
             .testTag(testTag),
         shape = RoundedCornerShape(16.dp),
-        color = CyberSurfaceNavy,
-        border = BorderStroke(0.8.dp, CyberBorderGlow.copy(alpha = 0.6f))
+        color = AppleCardSurface,
+        border = BorderStroke(0.8.dp, AppleSeparator.copy(alpha = 0.6f))
     ) {
         Column(
             modifier = Modifier
@@ -2011,7 +2011,7 @@ private fun CollapsibleSection(
                         text = title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = CyberTextPrimary,
+                        color = AppleTextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -2019,7 +2019,7 @@ private fun CollapsibleSection(
                         Text(
                             text = summary,
                             style = MaterialTheme.typography.labelSmall,
-                            color = CyberTextSecondary,
+                            color = AppleTextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2028,7 +2028,7 @@ private fun CollapsibleSection(
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                     contentDescription = if (expanded) "طي" else "توسيع",
-                    tint = CyberElectricCyan,
+                    tint = AppleTeal,
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -2057,10 +2057,10 @@ private fun AgentModeSelectorBar(
             .fillMaxWidth()
             .testTag("agent_mode_selector_bar"),
         shape = RoundedCornerShape(14.dp),
-        color = CyberSurfaceNavy,
+        color = AppleCardSurface,
         border = BorderStroke(
             0.8.dp,
-            if (activeMode != AgentMode.NORMAL) CyberElectricCyan.copy(alpha = 0.7f) else CyberBorderGlow.copy(alpha = 0.55f)
+            if (activeMode != AgentMode.NORMAL) AppleTeal.copy(alpha = 0.7f) else AppleSeparator.copy(alpha = 0.55f)
         )
     ) {
         Column(
@@ -2078,23 +2078,23 @@ private fun AgentModeSelectorBar(
                     text = "الأوضاع الذكية:",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    color = CyberTextSecondary,
+                    color = AppleTextSecondary,
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 Surface(
                     modifier = Modifier.testTag("active_mode_badge"),
                     shape = CircleShape,
-                    color = if (activeMode == AgentMode.NORMAL) CyberSurfaceElevated else StatusCyanInfoContainer,
+                    color = if (activeMode == AgentMode.NORMAL) AppleCardSecondary else StatusCyanInfoContainer,
                     border = BorderStroke(
                         0.75.dp,
-                        if (activeMode == AgentMode.NORMAL) CyberBorderGlow else CyberElectricCyan.copy(alpha = 0.7f)
+                        if (activeMode == AgentMode.NORMAL) AppleSeparator else AppleTeal.copy(alpha = 0.7f)
                     )
                 ) {
                     Text(
                         text = activeMode.titleAr,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (activeMode == AgentMode.NORMAL) CyberTextSecondary else CyberElectricCyan,
+                        color = if (activeMode == AgentMode.NORMAL) AppleTextSecondary else AppleTeal,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
@@ -2127,14 +2127,14 @@ private fun AgentModeSelectorBar(
                             .testTag(tag),
                         shape = CircleShape,
                         colors = FilterChipDefaults.filterChipColors(
-                            containerColor = CyberSurfaceElevated,
-                            labelColor = CyberTextPrimary,
-                            selectedContainerColor = CyberElectricBlue,
-                            selectedLabelColor = CyberOnCyan
+                            containerColor = AppleCardSecondary,
+                            labelColor = AppleTextPrimary,
+                            selectedContainerColor = AppleTeal,
+                            selectedLabelColor = AppleTextPrimary
                         ),
                         border = BorderStroke(
                             0.8.dp,
-                            if (selected) CyberElectricCyan else CyberBorderGlow.copy(alpha = 0.65f)
+                            if (selected) AppleTeal else AppleSeparator.copy(alpha = 0.65f)
                         ),
                         leadingIcon = {
                             Icon(
@@ -2163,12 +2163,12 @@ private fun AgentModeSelectorBar(
                                 .heightIn(min = 48.dp)
                                 .testTag("mode_reset_button"),
                             shape = CircleShape,
-                            border = BorderStroke(0.8.dp, CyberBorderGlow)
+                            border = BorderStroke(0.8.dp, AppleSeparator)
                         ) {
                             Text(
                                 text = "الوضع العادي",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = CyberTextSecondary
+                                color = AppleTextSecondary
                             )
                         }
                     }
@@ -2204,7 +2204,7 @@ private fun UndoLastTrashBanner(
                 text = "نُقل $count عنصر إلى سلة 7 أيام",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = CyberTextPrimary,
+                color = AppleTextPrimary,
                 modifier = Modifier.weight(1f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -2216,8 +2216,8 @@ private fun UndoLastTrashBanner(
                     .testTag("undo_last_trash_button"),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = CyberElectricBlue,
-                    contentColor = CyberOnCyan
+                    containerColor = AppleTeal,
+                    contentColor = AppleTextPrimary
                 ),
                 contentPadding = PaddingValues(horizontal = 10.dp)
             ) {
@@ -2235,10 +2235,10 @@ private fun UndoLastTrashBanner(
                     .heightIn(min = 48.dp)
                     .testTag("banner_open_trash_button"),
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(0.8.dp, CyberBorderGlow),
+                border = BorderStroke(0.8.dp, AppleSeparator),
                 contentPadding = PaddingValues(horizontal = 10.dp)
             ) {
-                Text("السلة", color = CyberElectricCyan, maxLines = 1)
+                Text("السلة", color = AppleTeal, maxLines = 1)
             }
         }
     }
@@ -2299,7 +2299,7 @@ fun AccessibilityOneClickRecoveryCard(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "إغلاق التنبيه",
-                        tint = CyberTextSecondary,
+                        tint = AppleTextSecondary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -2308,7 +2308,7 @@ fun AccessibilityOneClickRecoveryCard(
             Text(
                 text = "يُسقط النظام إذن الخدمة تلقائياً بعد تثبيت التحديث. فعّل خدمة «وكيل الهاتف - المساعد الذكي» لتشغيل الوكيل وقراءة الشاشة وتنفيذ الأوامر.",
                 style = MaterialTheme.typography.bodySmall,
-                color = CyberTextPrimary,
+                color = AppleTextPrimary,
                 softWrap = true
             )
 
@@ -2320,8 +2320,8 @@ fun AccessibilityOneClickRecoveryCard(
                     .testTag("accessibility_one_click_link"),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = CyberElectricBlue,
-                    contentColor = CyberOnCyan
+                    containerColor = AppleTeal,
+                    contentColor = AppleTextPrimary
                 )
             ) {
                 Icon(
@@ -2397,7 +2397,7 @@ fun InAppUpdateCard(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "إغلاق التنبيه",
-                        tint = CyberTextSecondary,
+                        tint = AppleTextSecondary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -2406,7 +2406,7 @@ fun InAppUpdateCard(
             Text(
                 text = info.changelogLine,
                 style = MaterialTheme.typography.bodySmall,
-                color = CyberTextPrimary,
+                color = AppleTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -2423,8 +2423,8 @@ fun InAppUpdateCard(
                         .testTag("update_action_button"),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = CyberElectricBlue,
-                        contentColor = CyberOnCyan
+                        containerColor = AppleTeal,
+                        contentColor = AppleTextPrimary
                     )
                 ) {
                     Icon(
@@ -2447,11 +2447,11 @@ fun InAppUpdateCard(
                         .height(48.dp)
                         .testTag("mute_update_today_button"),
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, CyberBorderGlow)
+                    border = BorderStroke(1.dp, AppleSeparator)
                 ) {
                     Text(
                         text = "لا تذكرني اليوم",
-                        color = CyberElectricCyan,
+                        color = AppleTeal,
                         maxLines = 1
                     )
                 }
@@ -2478,8 +2478,8 @@ private fun NightAgentToggleRow(
             .fillMaxWidth()
             .testTag("night_agent_toggle_row"),
         shape = RoundedCornerShape(12.dp),
-        color = CyberSurfaceElevated,
-        border = BorderStroke(0.8.dp, CyberBorderGlow.copy(alpha = 0.6f))
+        color = AppleCardSecondary,
+        border = BorderStroke(0.8.dp, AppleSeparator.copy(alpha = 0.6f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -2494,7 +2494,7 @@ private fun NightAgentToggleRow(
                     text = "الوكيل الليلي",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = CyberTextPrimary
+                    color = AppleTextPrimary
                 )
                 Text(
                     text = if (enabled) {
@@ -2505,7 +2505,7 @@ private fun NightAgentToggleRow(
                             "تعمل دائماً دون هذا المفتاح."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = CyberTextSecondary
+                    color = AppleTextSecondary
                 )
             }
             Switch(
@@ -2536,8 +2536,8 @@ private fun NightRunLogRow(
             .fillMaxWidth()
             .testTag("night_run_log_row"),
         shape = RoundedCornerShape(12.dp),
-        color = CyberSurfaceElevated,
-        border = BorderStroke(0.8.dp, CyberBorderGlow.copy(alpha = 0.6f))
+        color = AppleCardSecondary,
+        border = BorderStroke(0.8.dp, AppleSeparator.copy(alpha = 0.6f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -2547,7 +2547,7 @@ private fun NightRunLogRow(
             Icon(
                 imageVector = Icons.Rounded.Schedule,
                 contentDescription = "سجل الوكيل الليلي",
-                tint = CyberElectricCyan,
+                tint = AppleTeal,
                 modifier = Modifier.size(16.dp)
             )
             Column(
@@ -2557,7 +2557,7 @@ private fun NightRunLogRow(
                     text = "الوكيل الليلي — آخر تشغيل",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = CyberTextPrimary
+                    color = AppleTextPrimary
                 )
                 Text(
                     text = when {
@@ -2574,7 +2574,7 @@ private fun NightRunLogRow(
                         }
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = CyberTextSecondary
+                    color = AppleTextSecondary
                 )
                 if (ranTonight && log.hasSummary) {
                     val preparedTime = SimpleDateFormat("HH:mm", Locale("ar"))
@@ -2583,7 +2583,7 @@ private fun NightRunLogRow(
                         text = "ملخص اليوم مُجهز $preparedTime — ${log.summaryTaskCount} مهام · " +
                             "${log.summaryReminderCount} تذكيرات · ${log.summaryMessageCount} رسائل",
                         style = MaterialTheme.typography.bodySmall,
-                        color = CyberTextSecondary
+                        color = AppleTextSecondary
                     )
                 }
                 if (ranTonight) {
@@ -2596,7 +2596,7 @@ private fun NightRunLogRow(
                             else -> "التحديث: لا يوجد تحديث جديد."
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = CyberTextSecondary
+                        color = AppleTextSecondary
                     )
                 }
                 if (ranTonight && log.duplicateCodeCount > 0) {
