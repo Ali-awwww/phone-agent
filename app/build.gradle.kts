@@ -114,6 +114,13 @@ dependencies {
     // implementation(libs.coil.compose)
     // implementation(libs.converter.moshi)
     implementation(libs.firebase.ai)
+    // v1.0.30 fix round (CI run #48): FunctionCallPart.args is
+    // Map<String, JsonElement>; firebase-ai 18.1.0 declares
+    // kotlinx-serialization-json 1.8.1 scope=runtime in its POM
+    // (non-transitive for compile), so it is declared directly here.
+    // No @Serializable types are used — the serialization Gradle plugin
+    // is NOT needed, only this runtime library for the JsonElement type.
+    implementation(libs.kotlinx.serialization.json)
     // Uncomment to use Firestore:
     // implementation(libs.firebase.firestore)
     // Uncomment ALL FOUR of the following dependencies together to use Firebase Auth and Google
