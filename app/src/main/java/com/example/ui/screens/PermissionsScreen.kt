@@ -71,20 +71,20 @@ import com.example.permissions.AgentPermissionItem
 import com.example.permissions.AgentPermissionType
 import com.example.permissions.PermissionHelper
 import com.example.assistant.AssistantRoleHelper
-import com.example.ui.components.CyberPanelCard
+import com.example.ui.components.ApplePanelCard
 import com.example.ui.components.HadithOfDayCard
 import com.example.ui.components.HadithOfDayDialog
 import com.example.ui.theme.ApplePrimaryButton
 import com.example.ui.theme.AppleSecondaryButton
 import com.example.ui.theme.AppleTextAction
 import com.example.ui.components.MemoryAndHabitsManagementSection
-import com.example.ui.theme.CyberBorderGlow
-import com.example.ui.theme.CyberElectricCyan
-import com.example.ui.theme.CyberOnCyan
-import com.example.ui.theme.CyberSurfaceElevated
-import com.example.ui.theme.CyberSurfaceNavy
-import com.example.ui.theme.CyberTextPrimary
-import com.example.ui.theme.CyberTextSecondary
+import com.example.ui.theme.AppleSeparator
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleCardSecondary
+import com.example.ui.theme.AppleCardSurface
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCyanInfoContainer
 import com.example.ui.theme.StatusPending
@@ -113,7 +113,8 @@ fun PermissionsScreen(
     val wakeWordStatsAr by viewModel.wakeWordStatsAr.collectAsStateWithLifecycle()
     // v1.0.29 (arrow): السهم المرئي للتنفيذ — مفتاح الإظهار/الإخفاء.
     val arrowEnabled by viewModel.arrowEnabled.collectAsStateWithLifecycle()
-    // v1.0.29 (36): حديث اليوم — المفتاح + ساعة الصباح + حالة آخر إشعار.
+    // v1.0.30 (145): جسر MCP عند الطلب فقط — الحالة من ViewModel.
+    val mcpBridgeState by viewModel.mcpBridgeState.collectAsStateWithLifecycle()
     val hadithEnabled by viewModel.hadithEnabled.collectAsStateWithLifecycle()
     val hadithMorningHour by viewModel.hadithMorningHour.collectAsStateWithLifecycle()
     val hadithStatusAr by viewModel.hadithStatusAr.collectAsStateWithLifecycle()
@@ -172,12 +173,12 @@ fun PermissionsScreen(
                             text = stringResource(R.string.permissions_title),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
-                            color = CyberTextPrimary
+                            color = AppleTextPrimary
                         )
                         Text(
                             text = stringResource(R.string.permissions_subtitle),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = CyberTextSecondary
+                            color = AppleTextSecondary
                         )
                     }
 
@@ -188,16 +189,16 @@ fun PermissionsScreen(
                         Icon(
                             Icons.Rounded.Refresh,
                             contentDescription = "تحديث حالة الأذونات",
-                            tint = CyberElectricCyan
+                            tint = AppleTeal
                         )
                     }
                 }
             }
 
             item {
-                CyberPanelCard(
-                    containerColor = CyberSurfaceNavy,
-                    borderColor = CyberElectricCyan.copy(alpha = 0.45f)
+                ApplePanelCard(
+                    containerColor = AppleCardSurface,
+                    borderColor = AppleTeal.copy(alpha = 0.45f)
                 ) {
                     Column(
                         modifier = Modifier
@@ -212,7 +213,7 @@ fun PermissionsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Apps,
                                 contentDescription = null,
-                                tint = CyberElectricCyan,
+                                tint = AppleTeal,
                                 modifier = Modifier.size(28.dp)
                             )
                             Column(modifier = Modifier.weight(1f, fill = false)) {
@@ -220,12 +221,12 @@ fun PermissionsScreen(
                                     text = stringResource(R.string.our_apps_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = CyberTextPrimary
+                                    color = AppleTextPrimary
                                 )
                                 Text(
                                     text = stringResource(R.string.our_apps_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = CyberTextSecondary
+                                    color = AppleTextSecondary
                                 )
                             }
                         }
@@ -243,8 +244,8 @@ fun PermissionsScreen(
                                 .testTag("our_apps_button"),
                             shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = com.example.ui.theme.CyberElectricBlue,
-                                contentColor = CyberOnCyan
+                                containerColor = com.example.ui.theme.AppleTeal,
+                                contentColor = AppleTextPrimary
                             )
                         ) {
                             Icon(
@@ -327,9 +328,9 @@ fun PermissionsScreen(
             }
 
             item {
-                CyberPanelCard(
-                    containerColor = CyberSurfaceNavy,
-                    borderColor = if (isPrivacyMode) StatusSuccess.copy(alpha = 0.7f) else CyberElectricCyan.copy(alpha = 0.45f),
+                ApplePanelCard(
+                    containerColor = AppleCardSurface,
+                    borderColor = if (isPrivacyMode) StatusSuccess.copy(alpha = 0.7f) else AppleTeal.copy(alpha = 0.45f),
                     modifier = Modifier.testTag("privacy_mode_card")
                 ) {
                     Column(
@@ -351,7 +352,7 @@ fun PermissionsScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Shield,
                                     contentDescription = null,
-                                    tint = if (isPrivacyMode) StatusSuccess else CyberElectricCyan,
+                                    tint = if (isPrivacyMode) StatusSuccess else AppleTeal,
                                     modifier = Modifier.size(28.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f, fill = false)) {
@@ -359,12 +360,12 @@ fun PermissionsScreen(
                                         text = stringResource(R.string.privacy_mode_title),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = CyberTextPrimary
+                                        color = AppleTextPrimary
                                     )
                                     Text(
                                         text = stringResource(R.string.privacy_mode_subtitle),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = CyberTextSecondary
+                                        color = AppleTextSecondary
                                     )
                                 }
                             }
@@ -414,7 +415,7 @@ fun PermissionsScreen(
                         Text(
                             text = stringResource(R.string.privacy_mode_desc),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = CyberTextSecondary
+                            color = AppleTextSecondary
                         )
                     }
                 }
@@ -446,10 +447,83 @@ fun PermissionsScreen(
                 )
             }
 
+            // v1.0.30 (145 — جسر MCP عند الطلب فقط): لا خادم دائم؛
+            // يُشغَّل من هنا فقط ويتوقف من هنا، ويستمع على هذا الجهاز
+            // فقط. الرمز يُولَّد لكل جلسة — لا تشاركه إلا مع أداة تثق بها.
             item {
-                CyberPanelCard(
+                ApplePanelCard {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "جسر MCP (عند الطلب فقط)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = AppleTextPrimary,
+                            softWrap = true,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Text(
+                            text = "يسمح لأداة خارجية على هذا الجهاز بقراءة الشاشة وفتح تطبيق عبر الجسر. لا خادم دائم: يعمل فقط بينما تتركه مشغّلاً هنا، ويتوقف نهائياً عند الإيقاف. الإجراءات التي تحتاج موافقتك (كإرسال رسالة) لا تُعرض عبر الجسر أبداً.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppleTextSecondary,
+                            softWrap = true,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (mcpBridgeState.running) {
+                            Text(
+                                text = "يعمل الآن — المنفذ: ${mcpBridgeState.port}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = AppleTextPrimary,
+                                softWrap = true,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Text(
+                                text = "الرمز: ${mcpBridgeState.token}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = AppleTextPrimary,
+                                softWrap = true,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Button(
+                                onClick = { viewModel.stopMcpBridge() },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("stop_mcp_bridge_button"),
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AppleTeal,
+                                    contentColor = AppleTextPrimary
+                                )
+                            ) {
+                                Text("إيقاف الجسر", fontWeight = FontWeight.Bold, softWrap = true)
+                            }
+                        } else {
+                            Button(
+                                onClick = { viewModel.startMcpBridge() },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("start_mcp_bridge_button"),
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AppleTeal,
+                                    contentColor = AppleTextPrimary
+                                )
+                            ) {
+                                Text("تشغيل الجسر", fontWeight = FontWeight.Bold, softWrap = true)
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                ApplePanelCard(
                     containerColor = StatusCyanInfoContainer,
-                    borderColor = CyberElectricCyan.copy(alpha = 0.4f)
+                    borderColor = AppleTeal.copy(alpha = 0.4f)
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
@@ -459,13 +533,13 @@ fun PermissionsScreen(
                         Icon(
                             imageVector = Icons.Rounded.Shield,
                             contentDescription = null,
-                            tint = CyberElectricCyan,
+                            tint = AppleTeal,
                             modifier = Modifier.size(30.dp)
                         )
                         Text(
                             text = "خصوصيتك أولاً: تحفظ سجلاتك وإعدادات المجلدات محلياً على جهازك، ولا يتم تنفيذ أي إجراء حساس دون موافقتك.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = CyberTextPrimary,
+                            color = AppleTextPrimary,
                             softWrap = true,
                             modifier = Modifier.weight(1f, fill = false)
                         )
@@ -497,7 +571,7 @@ fun PermissionsScreen(
             }
 
             item {
-                CyberPanelCard {
+                ApplePanelCard {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -506,7 +580,7 @@ fun PermissionsScreen(
                             text = "كيف تفعّل خدمة إمكانية الوصول خطوة بخطوة؟",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = CyberTextPrimary
+                            color = AppleTextPrimary
                         )
                         Text(
                             text = "1. اضغط على «تفعيل الآن» بجانب خدمة إمكانية الوصول.\n" +
@@ -514,7 +588,7 @@ fun PermissionsScreen(
                                 "3. فعّل المفتاح ثم اضغط «سماح» للتأكيد.\n" +
                                 "4. عد للتطبيق وستتغير الحالة تلقائياً إلى «مفعّل».",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = CyberTextSecondary
+                            color = AppleTextSecondary
                         )
                     }
                 }
@@ -549,8 +623,8 @@ private fun PermissionItemCard(
         AgentPermissionType.STORAGE_ALL_FILES -> Icons.Rounded.FolderOpen
     }
 
-    CyberPanelCard(
-        borderColor = if (item.isGranted) StatusSuccess.copy(alpha = 0.6f) else CyberBorderGlow
+    ApplePanelCard(
+        borderColor = if (item.isGranted) StatusSuccess.copy(alpha = 0.6f) else AppleSeparator
     ) {
         Column(
             modifier = Modifier
@@ -571,14 +645,14 @@ private fun PermissionItemCard(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = CyberElectricCyan,
+                        tint = AppleTeal,
                         modifier = Modifier.size(28.dp)
                     )
                     Text(
                         text = item.titleAr,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = CyberTextPrimary,
+                        color = AppleTextPrimary,
                         softWrap = true,
                         modifier = Modifier.weight(1f, fill = false)
                     )
@@ -623,7 +697,7 @@ private fun PermissionItemCard(
             Text(
                 text = item.explanationAr,
                 style = MaterialTheme.typography.bodyMedium,
-                color = CyberTextSecondary
+                color = AppleTextSecondary
             )
 
             if (!item.isGranted) {
@@ -635,8 +709,8 @@ private fun PermissionItemCard(
                         .testTag("enable_perm_${item.type.name}"),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = com.example.ui.theme.CyberElectricBlue,
-                        contentColor = CyberOnCyan
+                        containerColor = com.example.ui.theme.AppleTeal,
+                        contentColor = AppleTextPrimary
                     )
                 ) {
                     Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -651,9 +725,9 @@ private fun PermissionItemCard(
                         .height(48.dp)
                         .testTag("settings_perm_${item.type.name}"),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, CyberBorderGlow)
+                    border = BorderStroke(1.dp, AppleSeparator)
                 ) {
-                    Text(stringResource(R.string.permission_settings_button), color = CyberElectricCyan)
+                    Text(stringResource(R.string.permission_settings_button), color = AppleTeal)
                 }
             }
         }
@@ -668,9 +742,9 @@ private fun UpdatesSectionCard(
     onDownloadUpdate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    CyberPanelCard(
-        containerColor = CyberSurfaceNavy,
-        borderColor = CyberElectricCyan.copy(alpha = 0.5f),
+    ApplePanelCard(
+        containerColor = AppleCardSurface,
+        borderColor = AppleTeal.copy(alpha = 0.5f),
         modifier = modifier.testTag("updates_section_card")
     ) {
         Column(
@@ -692,7 +766,7 @@ private fun UpdatesSectionCard(
                 Icon(
                     imageVector = Icons.Rounded.SystemUpdate,
                     contentDescription = null,
-                    tint = CyberElectricCyan,
+                    tint = AppleTeal,
                     modifier = Modifier.size(28.dp)
                 )
                 Column(modifier = Modifier.weight(1f, fill = false)) {
@@ -700,13 +774,13 @@ private fun UpdatesSectionCard(
                         text = "التحديثات",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = CyberTextPrimary,
+                        color = AppleTextPrimary,
                         softWrap = true
                     )
                     Text(
                         text = "الإصدار الحالي: v$currentVersion",
                         style = MaterialTheme.typography.bodySmall,
-                        color = CyberTextSecondary,
+                        color = AppleTextSecondary,
                         softWrap = true
                     )
                 }
@@ -724,7 +798,7 @@ private fun UpdatesSectionCard(
                     Text(
                         text = "يتم التحقق تلقائياً من التحديثات يومياً عبر معرض التطبيقات. يمكنك أيضاً الفحص يدوياً في أي وقت.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = CyberTextSecondary,
+                        color = AppleTextSecondary,
                         softWrap = true
                     )
                 }
@@ -732,8 +806,8 @@ private fun UpdatesSectionCard(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-                        color = CyberSurfaceElevated,
-                        border = BorderStroke(0.8.dp, CyberBorderGlow)
+                        color = AppleCardSecondary,
+                        border = BorderStroke(0.8.dp, AppleSeparator)
                     ) {
                         Row(
                             modifier = Modifier.padding(10.dp),
@@ -743,12 +817,12 @@ private fun UpdatesSectionCard(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(18.dp),
                                 strokeWidth = 2.dp,
-                                color = CyberElectricCyan
+                                color = AppleTeal
                             )
                             Text(
                                 text = "جارٍ الاتصال بمعرض التطبيقات والتحقق من التحديثات...",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = CyberElectricCyan,
+                                color = AppleTeal,
                                 softWrap = true,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
@@ -817,7 +891,7 @@ private fun UpdatesSectionCard(
                             Text(
                                 text = status.info.changelogLine,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = CyberTextPrimary
+                                color = AppleTextPrimary
                             )
                             Button(
                                 onClick = { onDownloadUpdate(status.info.apkUrl) },
@@ -827,8 +901,8 @@ private fun UpdatesSectionCard(
                                     .testTag("manual_download_update_button"),
                                 shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = com.example.ui.theme.CyberElectricBlue,
-                                    contentColor = CyberOnCyan
+                                    containerColor = com.example.ui.theme.AppleTeal,
+                                    contentColor = AppleTextPrimary
                                 )
                             ) {
                                 Icon(
@@ -891,9 +965,9 @@ private fun AssistantRoleCard(
     onRequestRole: () -> Unit,
     onOpenDefaultAppsSettings: () -> Unit
 ) {
-    CyberPanelCard(
-        containerColor = CyberSurfaceNavy,
-        borderColor = if (held) StatusSuccess.copy(alpha = 0.6f) else CyberElectricCyan.copy(alpha = 0.45f),
+    ApplePanelCard(
+        containerColor = AppleCardSurface,
+        borderColor = if (held) StatusSuccess.copy(alpha = 0.6f) else AppleTeal.copy(alpha = 0.45f),
         modifier = Modifier.testTag("assistant_role_card")
     ) {
         Column(
@@ -909,7 +983,7 @@ private fun AssistantRoleCard(
                 Icon(
                     imageVector = Icons.Rounded.Apps,
                     contentDescription = null,
-                    tint = if (held) StatusSuccess else CyberElectricCyan,
+                    tint = if (held) StatusSuccess else AppleTeal,
                     modifier = Modifier.size(28.dp)
                 )
                 Column(modifier = Modifier.weight(1f, fill = false)) {
@@ -917,13 +991,13 @@ private fun AssistantRoleCard(
                         text = stringResource(R.string.assistant_role_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = CyberTextPrimary,
+                        color = AppleTextPrimary,
                         softWrap = true
                     )
                     Text(
                         text = stringResource(R.string.assistant_role_subtitle),
                         style = MaterialTheme.typography.bodySmall,
-                        color = CyberTextSecondary,
+                        color = AppleTextSecondary,
                         softWrap = true
                     )
                 }
@@ -949,14 +1023,14 @@ private fun AssistantRoleCard(
             Text(
                 text = stringResource(R.string.assistant_role_desc),
                 style = MaterialTheme.typography.bodyMedium,
-                color = CyberTextSecondary,
+                color = AppleTextSecondary,
                 softWrap = true
             )
 
             Text(
                 text = stringResource(R.string.assistant_role_limit_note),
                 style = MaterialTheme.typography.bodySmall,
-                color = CyberTextSecondary,
+                color = AppleTextSecondary,
                 softWrap = true
             )
 
@@ -992,9 +1066,9 @@ private fun GrantsManagementCard(
     grantDisplayName: (String) -> String,
     onRevokeGrant: (String) -> Unit
 ) {
-    CyberPanelCard(
-        containerColor = CyberSurfaceNavy,
-        borderColor = CyberElectricCyan.copy(alpha = 0.45f),
+    ApplePanelCard(
+        containerColor = AppleCardSurface,
+        borderColor = AppleTeal.copy(alpha = 0.45f),
         modifier = Modifier.testTag("grants_management_card")
     ) {
         Column(
@@ -1007,20 +1081,20 @@ private fun GrantsManagementCard(
                 text = stringResource(R.string.grants_title),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = CyberTextPrimary,
+                color = AppleTextPrimary,
                 softWrap = true
             )
             Text(
                 text = stringResource(R.string.grants_subtitle),
                 style = MaterialTheme.typography.bodySmall,
-                color = CyberTextSecondary,
+                color = AppleTextSecondary,
                 softWrap = true
             )
             if (grants.isEmpty()) {
                 Text(
                     text = stringResource(R.string.grants_empty),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = CyberTextSecondary,
+                    color = AppleTextSecondary,
                     softWrap = true
                 )
             } else {
@@ -1035,7 +1109,7 @@ private fun GrantsManagementCard(
                                 text = grantDisplayName(grant.fingerprint),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = CyberTextPrimary,
+                                color = AppleTextPrimary,
                                 softWrap = true
                             )
                             Text(
@@ -1044,7 +1118,7 @@ private fun GrantsManagementCard(
                                 else
                                     stringResource(R.string.grants_session_badge),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = CyberTextSecondary,
+                                color = AppleTextSecondary,
                                 softWrap = true
                             )
                         }
@@ -1073,10 +1147,10 @@ private fun WakeWordCard(
     statsAr: String,
     onToggle: (Boolean) -> Unit
 ) {
-    CyberPanelCard(
-        containerColor = CyberSurfaceNavy,
+    ApplePanelCard(
+        containerColor = AppleCardSurface,
         borderColor = if (enabled && modelPresent) StatusSuccess.copy(alpha = 0.6f)
-        else CyberElectricCyan.copy(alpha = 0.45f),
+        else AppleTeal.copy(alpha = 0.45f),
         modifier = Modifier.testTag("wake_word_card")
     ) {
         Column(
@@ -1092,7 +1166,7 @@ private fun WakeWordCard(
                 Icon(
                     imageVector = Icons.Rounded.Mic,
                     contentDescription = null,
-                    tint = if (enabled && modelPresent) StatusSuccess else CyberElectricCyan,
+                    tint = if (enabled && modelPresent) StatusSuccess else AppleTeal,
                     modifier = Modifier.size(28.dp)
                 )
                 Column(modifier = Modifier.weight(1f, fill = false)) {
@@ -1100,13 +1174,13 @@ private fun WakeWordCard(
                         text = stringResource(R.string.wakeword_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = CyberTextPrimary,
+                        color = AppleTextPrimary,
                         softWrap = true
                     )
                     Text(
                         text = stringResource(R.string.wakeword_subtitle),
                         style = MaterialTheme.typography.bodySmall,
-                        color = CyberTextSecondary,
+                        color = AppleTextSecondary,
                         softWrap = true
                     )
                 }
@@ -1135,7 +1209,7 @@ private fun WakeWordCard(
             Text(
                 text = stringResource(R.string.wakeword_desc),
                 style = MaterialTheme.typography.bodyMedium,
-                color = CyberTextSecondary,
+                color = AppleTextSecondary,
                 softWrap = true
             )
 
@@ -1152,7 +1226,7 @@ private fun WakeWordCard(
                 Text(
                     text = statsAr,
                     style = MaterialTheme.typography.bodySmall,
-                    color = CyberTextSecondary,
+                    color = AppleTextSecondary,
                     softWrap = true
                 )
             }
@@ -1166,7 +1240,7 @@ private fun WakeWordCard(
                     text = stringResource(R.string.wakeword_toggle_label),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = CyberTextPrimary,
+                    color = AppleTextPrimary,
                     softWrap = true,
                     modifier = Modifier.weight(1f, fill = false)
                 )
@@ -1188,10 +1262,10 @@ private fun ExecutionArrowCard(
     // v1.0.29 (arrow): السهم المرئي للتنفيذ — مفتاح الإظهار/الإخفاء.
     // يظهر السهم أثناء التنفيذ فقط، ويشير إلى العنصر الذي سيعمل
     // عليه الوكيل قبل كل فعل؛ لا يلمس شيئاً ولا يغطّي الهدف.
-    CyberPanelCard(
-        containerColor = CyberSurfaceNavy,
+    ApplePanelCard(
+        containerColor = AppleCardSurface,
         borderColor = if (enabled) StatusSuccess.copy(alpha = 0.6f)
-        else CyberElectricCyan.copy(alpha = 0.45f),
+        else AppleTeal.copy(alpha = 0.45f),
         modifier = Modifier.testTag("execution_arrow_card")
     ) {
         Column(
@@ -1207,7 +1281,7 @@ private fun ExecutionArrowCard(
                 Icon(
                     imageVector = Icons.Rounded.Navigation,
                     contentDescription = null,
-                    tint = if (enabled) StatusSuccess else CyberElectricCyan,
+                    tint = if (enabled) StatusSuccess else AppleTeal,
                     modifier = Modifier.size(28.dp)
                 )
                 Column(modifier = Modifier.weight(1f, fill = false)) {
@@ -1215,13 +1289,13 @@ private fun ExecutionArrowCard(
                         text = stringResource(R.string.arrow_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = CyberTextPrimary,
+                        color = AppleTextPrimary,
                         softWrap = true
                     )
                     Text(
                         text = stringResource(R.string.arrow_subtitle),
                         style = MaterialTheme.typography.bodySmall,
-                        color = CyberTextSecondary,
+                        color = AppleTextSecondary,
                         softWrap = true
                     )
                 }
@@ -1230,7 +1304,7 @@ private fun ExecutionArrowCard(
             Text(
                 text = stringResource(R.string.arrow_desc),
                 style = MaterialTheme.typography.bodyMedium,
-                color = CyberTextSecondary,
+                color = AppleTextSecondary,
                 softWrap = true
             )
 
@@ -1243,7 +1317,7 @@ private fun ExecutionArrowCard(
                     text = stringResource(R.string.arrow_toggle_label),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = CyberTextPrimary,
+                    color = AppleTextPrimary,
                     softWrap = true,
                     modifier = Modifier.weight(1f, fill = false)
                 )
