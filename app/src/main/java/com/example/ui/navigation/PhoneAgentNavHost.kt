@@ -55,7 +55,6 @@ import com.example.di.AppContainer
 import com.example.game.GeneralGameEngine
 import com.example.overlay.AgentExecutionController
 import com.example.overlay.AgentFloatingControlManager
-import com.example.ui.components.AgentSafetyWarningBanner
 import com.example.ui.components.AppleBackground
 import com.example.ui.screens.ActionLogScreen
 import com.example.ui.screens.AppsScreen
@@ -310,10 +309,9 @@ fun PhoneAgentApp(
                     }
 
                     Column(modifier = Modifier.fillMaxSize()) {
-                        // شريط التحذير الأصفر ثابت وظاهر دائماً في كل الشاشات الخمس (بما فيها شاشة الدردشة)
-                        AgentSafetyWarningBanner()
-                        HorizontalDivider(color = AppleSeparator.copy(alpha = 0.25f), thickness = 0.5.dp)
-
+                        // v1.0.31 (§7.1.2): لا شريط تحذير ثابت بعد اليوم —
+                        // التحذير يظهر مرة واحدة كرسالة دردشة عند أول فتح
+                        // للمحادثة (ChatUiPreferences + CommandsViewModel).
                         NavHost(
                             navController = navController,
                             startDestination = AgentDestination.Commands.route,
