@@ -36,6 +36,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.game.PlaySubMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -115,6 +116,8 @@ interface FloatingControlCallbacks {
     fun onMiniChatSubmit(command: String) {}
     fun onMiniChatMicClick() {}
     fun onApproveSensitiveAction(approved: Boolean) {}
+    // v1.0.31 (N7): تبديل وضع اللعب الفرعي من شريط الدردشة المصغّر.
+    fun onPlaySubModeSelected(mode: PlaySubMode) {}
 }
 
 enum class FloatingOverlayMode {
@@ -168,6 +171,9 @@ class AgentFloatingControlManager(private val context: Context) {
     private var miniInputEditText: EditText? = null
     private var miniMicBtn: ImageButton? = null
     private var miniSendBtn: ImageButton? = null
+    // v1.0.31 (N7): الوضع الفرعي الحالي + شرائح المبدّل.
+    private var currentPlaySubMode: PlaySubMode = PlaySubMode.DEFAULT
+    private var subModeChipViews: List<Pair<PlaySubMode, TextView>> = emptyList()
 
     // بطاقة الموافقة العائمة على الإجراءات الحساسة فوق التطبيقات الخارجية
     private var approvalContainer: LinearLayout? = null
@@ -681,6 +687,57 @@ class AgentFloatingControlManager(private val context: Context) {
             )
             inputRow.addView(sendBtn, LinearLayout.LayoutParams(dp(38), dp(38)))
             addView(inputRow)
+
+            // v1.0.31 (N7): مبدّل أوضاع اللعب الفرعية — 3 شرائح
+            // (مساعد / مدرب / لاعب) تحت حقل الإدخال؛ الشريحة النشطة
+            // ملوّنة، والضغط على النشطة لا يفعل شيئاً. تمرير أفقي
+            // إن ضاق العرض (360dp).
+            val subModeRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, 0)
+            }
+            val chips = PlaySubMode.entries.map { mode ->
+                val chip = TextView(context).apply {
+                    text = mode.shortBadgeAr
+                    setTextColor(Color.parseColor("#AEAEB2"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setPadding(dp(14), dp(6), dp(14), dp(6))
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#2C2C2E"))
+                        cornerRadius = dp(14).toFloat()
+                        setStroke(dp(1), Color.argb(52, 255, 255, 255))
+                    }
+                    setOnClickListener {
+                        if (mode != currentPlaySubMode) {
+                            callbacks.onPlaySubModeSelected(mode)
+                        }
+                    }
+                }
+                subModeRow.addView(
+                    chip,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = dp(6) }
+                )
+                mode to chip
+            }
+            subModeChipViews = chips
+            refreshSubModeChips()
+            val subModeScroll = android.widget.HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(subModeRow)
+            }
+            addView(
+                subModeScroll,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
         }
     }
 
@@ -767,6 +824,34 @@ class AgentFloatingControlManager(private val context: Context) {
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             )
             addView(actionsRow)
+        }
+    }
+
+    /**
+     * v1.0.31 (N7): يحدّث الوضع الفرعي الحالي ويعيد تلوين شرائح
+     * المبدّل إن كان الشريط مبنياً. لا يلمس تفضيل السهم أبداً.
+     */
+    fun setPlaySubMode(mode: PlaySubMode) {
+        currentPlaySubMode = mode
+        refreshSubModeChips()
+    }
+
+    private fun refreshSubModeChips() {
+        subModeChipViews.forEach { (mode, view) ->
+            val active = mode == currentPlaySubMode
+            view.background = GradientDrawable().apply {
+                setColor(
+                    if (active) Color.parseColor("#0E7C7B") else Color.parseColor("#2C2C2E")
+                )
+                cornerRadius = dp(14).toFloat()
+                setStroke(
+                    dp(1),
+                    if (active) Color.parseColor("#2DD4BF") else Color.argb(52, 255, 255, 255)
+                )
+            }
+            view.setTextColor(
+                if (active) Color.WHITE else Color.parseColor("#AEAEB2")
+            )
         }
     }
 
