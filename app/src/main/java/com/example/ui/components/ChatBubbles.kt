@@ -78,16 +78,16 @@ import com.example.data.local.ChatMessageType
 import com.example.data.local.ChatSender
 import com.example.organizer.AppOrganizer
 import com.example.organizer.InstalledAppInfo
-import com.example.ui.theme.CyberBgDeep
-import com.example.ui.theme.CyberBorderGlow
-import com.example.ui.theme.CyberElectricBlue
-import com.example.ui.theme.CyberElectricCyan
-import com.example.ui.theme.CyberOnCyan
-import com.example.ui.theme.CyberSoftCyan
-import com.example.ui.theme.CyberSurfaceElevated
-import com.example.ui.theme.CyberSurfaceNavy
-import com.example.ui.theme.CyberTextPrimary
-import com.example.ui.theme.CyberTextSecondary
+import com.example.ui.theme.AppleBgNavy
+import com.example.ui.theme.AppleSeparator
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTealSoft
+import com.example.ui.theme.AppleCardSecondary
+import com.example.ui.theme.AppleCardSurface
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCancelledContainer
 import com.example.ui.theme.StatusPending
@@ -168,9 +168,9 @@ fun ChatLiveExecutionBubble(
         bottomEnd = 16.dp
     )
     val borderColor = when {
-        isHandedOver -> CyberElectricCyan.copy(alpha = 0.65f)
+        isHandedOver -> AppleTeal.copy(alpha = 0.65f)
         isPaused -> StatusPending.copy(alpha = 0.65f)
-        else -> CyberBorderGlow
+        else -> AppleSeparator
     }
 
     Row(
@@ -185,7 +185,7 @@ fun ChatLiveExecutionBubble(
                 .widthIn(max = 320.dp)
                 .clip(bubbleShape),
             shape = bubbleShape,
-            color = CyberSurfaceNavy,
+            color = AppleCardSurface,
             border = BorderStroke(0.85.dp, borderColor)
         ) {
             Column(
@@ -204,7 +204,7 @@ fun ChatLiveExecutionBubble(
                         Icon(
                             imageVector = Icons.Rounded.SmartToy,
                             contentDescription = null,
-                            tint = if (isPaused) StatusPending else CyberElectricCyan,
+                            tint = if (isPaused) StatusPending else AppleTeal,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
@@ -215,7 +215,7 @@ fun ChatLiveExecutionBubble(
                             },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (isPaused) StatusPending else CyberElectricCyan,
+                            color = if (isPaused) StatusPending else AppleTeal,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                     }
@@ -228,7 +228,7 @@ fun ChatLiveExecutionBubble(
                             Text(
                                 text = "${elapsedSeconds}ث / ${timeoutSeconds}ث",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CyberSoftCyan,
+                                color = AppleTealSoft,
                                 modifier = Modifier
                                     .weight(1f, fill = false)
                                     .testTag("live_elapsed_timer")
@@ -256,17 +256,17 @@ fun ChatLiveExecutionBubble(
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = CyberSurfaceElevated.copy(alpha = 0.85f),
-                    border = BorderStroke(0.7.dp, CyberBorderGlow.copy(alpha = 0.45f)),
+                    color = AppleCardSecondary.copy(alpha = 0.85f),
+                    border = BorderStroke(0.7.dp, AppleSeparator.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        LiveStatusRow(label = "ماذا أفعل الآن:", value = resolvedDoingNow, accent = CyberElectricCyan)
-                        LiveStatusRow(label = "الخطوة التالية:", value = resolvedNext, accent = CyberSoftCyan)
-                        LiveStatusRow(label = "ماذا أنتظر منك:", value = resolvedWaiting, accent = if (isPaused) StatusPending else CyberTextSecondary)
+                        LiveStatusRow(label = "ماذا أفعل الآن:", value = resolvedDoingNow, accent = AppleTeal)
+                        LiveStatusRow(label = "الخطوة التالية:", value = resolvedNext, accent = AppleTealSoft)
+                        LiveStatusRow(label = "ماذا أنتظر منك:", value = resolvedWaiting, accent = if (isPaused) StatusPending else AppleTextSecondary)
                     }
                 }
 
@@ -284,8 +284,8 @@ fun ChatLiveExecutionBubble(
                                 .testTag("resume_agent_button"),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = CyberElectricBlue,
-                                contentColor = CyberOnCyan
+                                containerColor = AppleTeal,
+                                contentColor = AppleTextPrimary
                             ),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                         ) {
@@ -344,21 +344,21 @@ fun ChatLiveExecutionBubble(
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(
                                 0.8.dp,
-                                if (isPaused) StatusSuccess.copy(alpha = 0.7f) else CyberBorderGlow
+                                if (isPaused) StatusSuccess.copy(alpha = 0.7f) else AppleSeparator
                             ),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Icon(
                                 imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                                 contentDescription = if (isPaused) "استئناف" else "إيقاف مؤقت",
-                                tint = if (isPaused) StatusSuccess else CyberElectricCyan,
+                                tint = if (isPaused) StatusSuccess else AppleTeal,
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(Modifier.width(3.dp))
                             Text(
                                 text = if (isPaused) "استئناف" else "مؤقت",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isPaused) StatusSuccess else CyberElectricCyan,
+                                color = if (isPaused) StatusSuccess else AppleTeal,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -371,20 +371,20 @@ fun ChatLiveExecutionBubble(
                                 .height(32.dp)
                                 .testTag("user_takeover_button"),
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(0.8.dp, CyberElectricCyan.copy(alpha = 0.55f)),
+                            border = BorderStroke(0.8.dp, AppleTeal.copy(alpha = 0.55f)),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PanTool,
                                 contentDescription = "أكمل بنفسي",
-                                tint = CyberElectricCyan,
+                                tint = AppleTeal,
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(Modifier.width(3.dp))
                             Text(
                                 text = "أكمل بنفسي",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CyberElectricCyan,
+                                color = AppleTeal,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -460,7 +460,7 @@ private fun AnimatedTypingDots() {
         Text(
             text = "جارٍ الكتابة",
             style = MaterialTheme.typography.labelSmall,
-            color = CyberSoftCyan,
+            color = AppleTealSoft,
             modifier = Modifier.weight(1f, fill = false)
         )
         listOf(dot1, dot2, dot3).forEach { alphaVal ->
@@ -468,7 +468,7 @@ private fun AnimatedTypingDots() {
                 modifier = Modifier
                     .size(5.dp)
                     .background(
-                        color = CyberElectricCyan.copy(alpha = alphaVal),
+                        color = AppleTeal.copy(alpha = alphaVal),
                         shape = CircleShape
                     )
             )
@@ -504,18 +504,18 @@ fun ChatMessageBubble(
     }
 
     val containerColor = when {
-        isUser -> CyberElectricBlue
+        isUser -> AppleTeal
         msgType == ChatMessageType.ERROR -> StatusCancelledContainer
         msgType == ChatMessageType.STOPPED -> StatusPendingContainer
-        else -> CyberSurfaceNavy
+        else -> AppleCardSurface
     }
 
     val borderColor = when {
         isUser -> Color.Transparent
         msgType == ChatMessageType.ERROR -> StatusCancelled.copy(alpha = 0.6f)
         msgType == ChatMessageType.STOPPED -> StatusPending.copy(alpha = 0.65f)
-        msgType == ChatMessageType.SCREEN_READ || msgType == ChatMessageType.PLAN -> CyberElectricCyan.copy(alpha = 0.45f)
-        else -> CyberBorderGlow.copy(alpha = 0.30f)
+        msgType == ChatMessageType.SCREEN_READ || msgType == ChatMessageType.PLAN -> AppleTeal.copy(alpha = 0.45f)
+        else -> AppleSeparator.copy(alpha = 0.30f)
     }
 
     Row(
@@ -554,7 +554,7 @@ fun ChatMessageBubble(
                             tint = when (msgType) {
                                 ChatMessageType.ERROR -> StatusCancelled
                                 ChatMessageType.STOPPED -> StatusPending
-                                else -> CyberElectricCyan
+                                else -> AppleTeal
                             },
                             modifier = Modifier.size(16.dp)
                         )
@@ -572,7 +572,7 @@ fun ChatMessageBubble(
                             color = when (msgType) {
                                 ChatMessageType.ERROR -> StatusCancelled
                                 ChatMessageType.STOPPED -> StatusPending
-                                else -> CyberElectricCyan
+                                else -> AppleTeal
                             },
                             modifier = Modifier.weight(1f, fill = false)
                         )
@@ -594,7 +594,7 @@ fun ChatMessageBubble(
                 Text(
                     text = displayedText,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (isUser) CyberOnCyan else CyberTextPrimary,
+                    color = if (isUser) AppleTextPrimary else AppleTextPrimary,
                     softWrap = true
                 )
 
@@ -610,7 +610,7 @@ fun ChatMessageBubble(
                             text = if (isExpanded) "عرض أقل" else "اقرأ المزيد",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = CyberElectricCyan
+                            color = AppleTeal
                         )
                     }
                 }
@@ -683,7 +683,7 @@ fun ChatMessageBubble(
                 Text(
                     text = timeStr,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isUser) Color.White.copy(alpha = 0.78f) else CyberTextSecondary
+                    color = if (isUser) Color.White.copy(alpha = 0.78f) else AppleTextSecondary
                 )
             }
         }
@@ -704,8 +704,8 @@ private fun ChatAppLauncherCard(
             .clickable(onClick = onClick)
             .testTag("chat_app_card_${item.packageName}"),
         shape = MaterialTheme.shapes.small,
-        color = CyberSurfaceElevated,
-        border = BorderStroke(1.dp, CyberElectricCyan.copy(alpha = 0.45f))
+        color = AppleCardSecondary,
+        border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.45f))
     ) {
         Row(
             modifier = Modifier
@@ -727,14 +727,14 @@ private fun ChatAppLauncherCard(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(CyberBgDeep)
-                        .border(1.dp, CyberBorderGlow, RoundedCornerShape(8.dp)),
+                        .background(AppleBgNavy)
+                        .border(1.dp, AppleSeparator, RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Apps,
                         contentDescription = "أيقونة ${item.label}",
-                        tint = CyberElectricCyan,
+                        tint = AppleTeal,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -745,21 +745,21 @@ private fun ChatAppLauncherCard(
                     text = item.label,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
-                    color = CyberTextPrimary,
+                    color = AppleTextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = item.folderAr,
                     style = MaterialTheme.typography.labelSmall,
-                    color = CyberSoftCyan
+                    color = AppleTealSoft
                 )
             }
 
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                 contentDescription = "تشغيل ${item.label}",
-                tint = CyberElectricCyan,
+                tint = AppleTeal,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -782,10 +782,10 @@ private fun ChatTaskCardRow(
             .fillMaxWidth()
             .testTag("chat_task_card_${task.id}"),
         shape = MaterialTheme.shapes.small,
-        color = CyberSurfaceElevated,
+        color = AppleCardSecondary,
         border = BorderStroke(
             1.dp,
-            if (task.isCompleted) StatusSuccess.copy(alpha = 0.5f) else CyberBorderGlow
+            if (task.isCompleted) StatusSuccess.copy(alpha = 0.5f) else AppleSeparator
         )
     ) {
         Row(
@@ -802,7 +802,7 @@ private fun ChatTaskCardRow(
                 Icon(
                     imageVector = if (task.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                     contentDescription = if (task.isCompleted) "مكتمل" else "تحديد كمكتمل",
-                    tint = if (task.isCompleted) StatusSuccess else CyberElectricCyan
+                    tint = if (task.isCompleted) StatusSuccess else AppleTeal
                 )
             }
 
@@ -811,7 +811,7 @@ private fun ChatTaskCardRow(
                     text = task.title,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (task.isCompleted) CyberTextSecondary else CyberTextPrimary,
+                    color = if (task.isCompleted) AppleTextSecondary else AppleTextPrimary,
                     textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -827,7 +827,7 @@ private fun ChatTaskCardRow(
                             AgentTaskType.TASK -> Icons.Rounded.TaskAlt
                         },
                         contentDescription = null,
-                        tint = CyberSoftCyan,
+                        tint = AppleTealSoft,
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
@@ -838,7 +838,7 @@ private fun ChatTaskCardRow(
                             }
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = CyberSoftCyan,
+                        color = AppleTealSoft,
                         modifier = Modifier.weight(1f, fill = false)
                     )
                 }
@@ -924,7 +924,7 @@ private fun LiveStatusRow(
         Text(
             text = value,
             style = MaterialTheme.typography.bodySmall,
-            color = CyberTextPrimary,
+            color = AppleTextPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             softWrap = true
