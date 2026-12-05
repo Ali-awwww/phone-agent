@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
@@ -25,6 +26,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -54,8 +56,8 @@ import com.example.ui.theme.AppleQuietNote
 import com.example.ui.theme.AppleTeal
 import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTextSecondary
-import com.example.ui.theme.CyberBorderGlow
-import com.example.ui.theme.CyberSurfaceElevated
+import com.example.ui.theme.AppleSeparator
+import com.example.ui.theme.AppleCardSecondary
 import com.example.ui.viewmodel.TeachPhase
 import com.example.ui.viewmodel.TestLoopPhase
 import com.example.ui.viewmodel.TestLoopViewModel
@@ -147,7 +149,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                 focusedTextColor = AppleTextPrimary,
                                 unfocusedTextColor = AppleTextPrimary,
                                 focusedBorderColor = AppleTeal,
-                                unfocusedBorderColor = CyberBorderGlow.copy(alpha = 0.3f)
+                                unfocusedBorderColor = AppleSeparator.copy(alpha = 0.3f)
                             )
                         )
 
@@ -157,7 +159,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                 containerColor = if (selected) {
                                     AppleTeal.copy(alpha = 0.12f)
                                 } else {
-                                    CyberSurfaceElevated
+                                    AppleCardSecondary
                                 },
                                 onClick = { if (!isBusy) viewModel.selectApp(app) }
                             ) {
@@ -201,7 +203,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                 focusedTextColor = AppleTextPrimary,
                                 unfocusedTextColor = AppleTextPrimary,
                                 focusedBorderColor = AppleTeal,
-                                unfocusedBorderColor = CyberBorderGlow.copy(alpha = 0.3f)
+                                unfocusedBorderColor = AppleSeparator.copy(alpha = 0.3f)
                             )
                         )
 
@@ -240,7 +242,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                         enabled = !isBusy,
                                         border = BorderStroke(
                                             1.dp,
-                                            CyberBorderGlow.copy(alpha = 0.3f)
+                                            AppleSeparator.copy(alpha = 0.3f)
                                         ),
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = AppleTextSecondary
@@ -275,7 +277,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                         onClick = { viewModel.cancelTest() },
                                         border = BorderStroke(
                                             1.dp,
-                                            CyberBorderGlow.copy(alpha = 0.3f)
+                                            AppleSeparator.copy(alpha = 0.3f)
                                         ),
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = AppleTextSecondary
@@ -342,7 +344,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                             onClick = { viewModel.dismissReport() },
                                             border = BorderStroke(
                                                 1.dp,
-                                                CyberBorderGlow.copy(alpha = 0.3f)
+                                                AppleSeparator.copy(alpha = 0.3f)
                                             ),
                                             colors = ButtonDefaults.outlinedButtonColors(
                                                 contentColor = AppleTextSecondary
@@ -438,7 +440,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                     modifier = Modifier.fillMaxWidth(),
                                     border = BorderStroke(
                                         1.dp,
-                                        CyberBorderGlow.copy(alpha = 0.3f)
+                                        AppleSeparator.copy(alpha = 0.3f)
                                     ),
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         contentColor = AppleTextSecondary
@@ -464,7 +466,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                     modifier = Modifier.fillMaxWidth(),
                                     border = BorderStroke(
                                         1.dp,
-                                        CyberBorderGlow.copy(alpha = 0.3f)
+                                        AppleSeparator.copy(alpha = 0.3f)
                                     ),
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         contentColor = AppleTextSecondary
@@ -542,7 +544,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                             modifier = Modifier.fillMaxWidth(),
                                             border = BorderStroke(
                                                 1.dp,
-                                                CyberBorderGlow.copy(alpha = 0.3f)
+                                                AppleSeparator.copy(alpha = 0.3f)
                                             ),
                                             colors = ButtonDefaults.outlinedButtonColors(
                                                 contentColor = AppleTextSecondary
@@ -640,7 +642,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                             ),
                                             border = BorderStroke(
                                                 1.dp,
-                                                CyberBorderGlow.copy(alpha = 0.3f)
+                                                AppleSeparator.copy(alpha = 0.3f)
                                             ),
                                             colors = ButtonDefaults.outlinedButtonColors(
                                                 contentColor = AppleTextSecondary
@@ -650,6 +652,21 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                                 Icons.Rounded.Delete,
                                                 contentDescription = stringResource(R.string.testloop_teach_delete),
                                                 modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        // v1.0.30: اختصار شاشة رئيسية
+                                        // للإجراء — بطلب المستخدم الصريح
+                                        // (النظام يعرض تأكيد التثبيت).
+                                        IconButton(
+                                            onClick = { viewModel.pinProcedureShortcut(procedure.id) },
+                                            enabled = !isTeachRunning,
+                                            modifier = Modifier.size(40.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Home,
+                                                contentDescription = "أضف إلى الشاشة الرئيسية",
+                                                tint = AppleTeal,
+                                                modifier = Modifier.size(20.dp)
                                             )
                                         }
                                     }
@@ -666,7 +683,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
     if (state.teachPhase == TeachPhase.NAMING) {
         AlertDialog(
             onDismissRequest = { viewModel.cancelTeaching() },
-            containerColor = CyberSurfaceElevated,
+            containerColor = AppleCardSecondary,
             title = {
                 Text(
                     stringResource(R.string.testloop_teach_name_title),
@@ -691,7 +708,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                         focusedTextColor = AppleTextPrimary,
                         unfocusedTextColor = AppleTextPrimary,
                         focusedBorderColor = AppleTeal,
-                        unfocusedBorderColor = CyberBorderGlow.copy(alpha = 0.3f)
+                        unfocusedBorderColor = AppleSeparator.copy(alpha = 0.3f)
                     )
                 )
             },
@@ -733,7 +750,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
     state.pendingTeachConfirmationAr?.let { question ->
         AlertDialog(
             onDismissRequest = { /* لا يُغلق إلا بإجابة صريحة — الفعل حساس */ },
-            containerColor = CyberSurfaceElevated,
+            containerColor = AppleCardSecondary,
             title = {
                 Text(
                     stringResource(R.string.testloop_teach_confirm_title),
@@ -775,7 +792,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
     state.pendingConfirmationReport?.let { pending ->
         AlertDialog(
             onDismissRequest = { /* لا يُغلق إلا بإجابة صريحة — الفعل حساس */ },
-            containerColor = CyberSurfaceElevated,
+            containerColor = AppleCardSecondary,
             title = {
                 Text(
                     stringResource(R.string.testloop_bugreport_confirm_title),
