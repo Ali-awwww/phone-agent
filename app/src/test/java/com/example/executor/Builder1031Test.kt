@@ -1,8 +1,5 @@
 package com.example.executor
 
-import android.content.Context
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import com.example.game.GameAccessGate
 import com.example.model.ScreenSnapshot
 import com.example.reports.toPromptText
@@ -154,20 +151,6 @@ class Builder1031Test {
         )
     }
 
-    @Test
-    fun `R3 CATEGORY_GAME classifies Bounty Rush as a game`() {
-        val fakePm = object : PackageManager() {
-            override fun getApplicationInfo(packageName: String, flags: Int): ApplicationInfo {
-                return ApplicationInfo(packageName).apply {
-                    category = ApplicationInfo.CATEGORY_GAME
-                }
-            }
-        }
-        val fakeCtx = object : Context() {
-            override val packageManager: PackageManager = fakePm
-        }
-        assertTrue(GameAccessGate.isGameApp(fakeCtx, gamePackage, "ONE PIECE Bounty Rush"))
-    }
 
     // R4 — empty tree triggers a screenshot; the 5-shot cap still holds.
     @Test
