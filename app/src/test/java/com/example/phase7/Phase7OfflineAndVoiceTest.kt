@@ -977,7 +977,7 @@ class Phase7OfflineAndVoiceTest {
     @Test
     fun `c2 - stopCurrentTask cancels a running Gemini reply, posts INSTANT_STOP, and no reply arrives after`() = runBlocking {
         val (vm, _, _) = buildTestEnvironment(
-            initialTier = NetworkTier.WIFI,
+            initialTier = NetworkTier.NORMAL,
             blockLiteTextMs = 30_000L
         )
         // سؤال حواري يمر عبر Lite (يتأخر 30 ثانية في المحاكاة).
