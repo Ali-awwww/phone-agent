@@ -1,61 +1,17 @@
 package com.example.game
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
-import com.example.data.ai.GeminiModelClient
-import com.example.data.ai.GeminiRepository
-import com.example.data.local.ActionLogDao
-import com.example.data.local.ActionLogEntity
-import com.example.data.local.ActionLogRepository
 import com.example.model.ScreenSnapshot
-import com.example.security.AppCheckTokenClient
 import com.example.service.GameElementBound
 import com.example.service.GameScreenObservation
 import com.example.service.ScreenStateBridge
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
 class GameTapSafetyTest {
 
-    private fun createEngine(): GeneralGameEngine {
-        val context: Context = ApplicationProvider.getApplicationContext()
-        val fakeAppCheck = object : AppCheckTokenClient {
-            override suspend fun getToken(forceRefresh: Boolean) = "test-token"
-            override suspend fun clearStoredTokens() {}
-        }
-        val fakeClient = object : GeminiModelClient {
-            override suspend fun generatePlanJson(prompt: String) = "{}"
-            override suspend fun generateAudioPlanJson(audioBytes: ByteArray, mimeType: String, prompt: String) = "{}"
-            override suspend fun generateVerificationJson(prompt: String) = "{}"
-            override suspend fun generateCategorizationJson(prompt: String) = "{}"
-            override suspend fun generateGeneralArabicText(prompt: String) = "{}"
-        }
-        val fakeDao = object : ActionLogDao {
-            override fun observeAllLogs(): Flow<List<ActionLogEntity>> = flowOf(emptyList())
-            override fun observePagedLogs(limit: Int): Flow<List<ActionLogEntity>> = flowOf(emptyList())
-            override fun observeLogsCount(): Flow<Int> = flowOf(0)
-            override suspend fun insertLog(log: ActionLogEntity): Long = 1L
-            override suspend fun updateStatus(id: Long, status: String, canUndo: Boolean) {}
-            override suspend fun markUndone(id: Long, status: String) {}
-            override suspend fun getLogsSince(sinceTimestamp: Long): List<ActionLogEntity> = emptyList()
-            override suspend fun clearAllLogs() {}
-        }
-        return GeneralGameEngine(
-            context = context,
-            geminiRepository = GeminiRepository(fakeAppCheck, fakeClient),
-            actionLogRepository = ActionLogRepository(fakeDao)
-        )
-    }
 
     @Test
     fun `isNearEmptyTree returns true for Unity-like blank tree and false for real UI tree`() {
@@ -99,17 +55,7 @@ class GameTapSafetyTest {
     }
 
     @Test
-    fun `resolveObservedCoordinatesForTap never falls back blindly to 0_5_0_5`() {
-        val engine = createEngine()
-
-        val noObsCoords = engine.resolveObservedCoordinatesForTap(
-            observation = null,
-            targetText = "ابدأ",
-            requestedX = 0.5f,
-            requestedY = 0.5f
-        )
-        assertNull(noObsCoords)
-
+    fun `revalidateTarget never falls back blindly to 0_5_0_5`() {
         val obsWithButton = GameScreenObservation(
             snapshot = ScreenSnapshot(
                 packageName = "com.example.app",
@@ -128,21 +74,13 @@ class GameTapSafetyTest {
             )
         )
 
-        val unmatched = engine.resolveObservedCoordinatesForTap(
-            observation = obsWithButton,
-            targetText = "ابدأ",
-            requestedX = 0.5f,
-            requestedY = 0.5f
+        assertNull(PlayModeGates.revalidateTarget(null, "ابدأ", 0.5f, 0.5f))
+        assertNull(PlayModeGates.revalidateTarget(obsWithButton, "ابدأ", 0.5f, 0.5f))
+        assertEquals(
+            0.85f to 0.14f,
+            PlayModeGates.revalidateTarget(obsWithButton, "إعدادات", 0.83f, 0.12f)
         )
-        assertNull(unmatched)
-
-        val matchedByLabel = engine.resolveObservedCoordinatesForTap(
-            observation = obsWithButton,
-            targetText = "إعدادات",
-            requestedX = 0.5f,
-            requestedY = 0.5f
-        )
-        assertEquals(0.85f to 0.14f, matchedByLabel)
+        assertNull(PlayModeGates.revalidateTarget(obsWithButton, "إعدادات", 0.5f, 0.5f))
     }
 
     @Test
