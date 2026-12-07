@@ -96,9 +96,9 @@ class AgentExecutionControllerTest {
         assertTrue(rules.contains("العربية"))
         assertTrue(rules.contains("الشاشة الحقيقية"))
         assertTrue(rules.contains("فعل حساس"))
-        assertTrue(rules.contains("خطوة بخطوة"))
+        assertTrue(rules.contains("لا تشرح خطواتك"))
         assertTrue(rules.contains("كالإنسان"))
-        assertTrue(rules.contains("لست لحظياً"))
+        assertTrue(rules.contains("الصمت أثناء العمل يكفي"))
         assertTrue(rules.contains("غير متأكد"))
         assertTrue(rules.contains("التوضيح"))
 
