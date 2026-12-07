@@ -32,12 +32,76 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          # v1.0.31 fix round 5 (CI runs #52-#54): the old key hashed
+          # gradle/libs.versions.toml, so ANY dependency change (fix
+          # round 3's org.json addition did exactly this) invalidated
+          # the android-all cache even though the Robolectric artifact
+          # never changed — and every cancelled run saved NO cache at
+          # all, because GitHub saves a cache only "if the job completes
+          # successfully". Pin the key to what the cached artifact
+          # actually is — Robolectric 4.16.1, android-all for SDK 34
+          # (14-robolectric-10818077-i7; see
+          # .github/scripts/pre-download-android-all.sh). Bump the
+          # version strings in this key when the Robolectric version or
+          # the pinned test SDKs change; unrelated dependency changes
+          # must NOT invalidate it. The restore-keys fallback still
+          # restores the most recent entry under the prefix.
+          key: robolectric-${{ runner.os }}-robolectric-4.16.1-android-all-14-robolectric-10818077-i7
           restore-keys: |
             robolectric-${{ runner.os }}-
-      - name: Run unit tests
+      # v1.0.31 fix round 5, D1 — make the next run self-diagnosing.
+      # PROBE (in addition to, never instead of, the full suite): run
+      # ONLY ExampleUnitTest — plain JUnit, no Robolectric, no
+      # android-all download. If even this never finishes, the hang is
+      # Gradle/worker-level, not Robolectric at all. Healthy probe:
+      # ~1-2 min including Gradle configuration + test compilation,
+      # so the 8-min watchdog / 10-min step bound is ~5x headroom.
+      - name: Probe — plain-JUnit ExampleUnitTest only
+        timeout-minutes: 10
         run: |
-          gradle testDebugUnitTest --stacktrace
+          bash .github/scripts/test-watchdog.sh test-diagnostics/probe 480 -- \
+            gradle testDebugUnitTest --tests "com.example.ExampleUnitTest" --stacktrace
+      # v1.0.31 fix round 5, D2 — fix candidate (a): take the 144 MB
+      # android-all download OUT of the test task. Robolectric's own
+      # fetcher has no timeout and no retry, so a stalled download
+      # hangs testDebugUnitTest forever with zero output. This step
+      # downloads it first with visible progress, 3 retries, a 300 s
+      # per-attempt cap, and size + SHA-512 verification, into exactly
+      # the local Maven layout Robolectric reads
+      # (~/.m2/repository/org/robolectric/...). If the jar is already
+      # there (cache hit) and verifies, the step skips the download.
+      # A failure here fails FAST with a clear error; after this step
+      # succeeds the test step cannot stall on the download.
+      - name: Pre-download Robolectric android-all (SDK 34)
+        timeout-minutes: 10
+        run: |
+          bash .github/scripts/pre-download-android-all.sh
+      # Full suite — the release gate: must pass before the APK build.
+      # The watchdog fires at 25 min (5 min before the 30-min step
+      # bound), captures thread dumps of the still-alive Gradle
+      # test-worker JVM(s), then kills Gradle so the step ends
+      # promptly; the 60-min job timeout stays as the outer bound.
+      # 30 min is ~3x a generous healthy-suite estimate (48 classes,
+      # mostly fast unit tests; compile + tests plausibly < 10 min),
+      # and leaves room for the dump + artifact upload inside the job.
+      - name: Run unit tests
+        timeout-minutes: 30
+        run: |
+          bash .github/scripts/test-watchdog.sh test-diagnostics/suite 1500 -- \
+            gradle testDebugUnitTest --stacktrace
+      # Always runs — even when a test step times out or fails — so the
+      # thread dumps and per-class test results survive cancellation.
+      - name: Upload test diagnostics (thread dumps + test results)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-diagnostics
+          path: |
+            test-diagnostics/
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 30
       - name: Decode release keystore
         run: |
           if [ -z "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
