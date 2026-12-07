@@ -58,6 +58,14 @@ workRuntimeKtx = "2.12.0"
 # onnxruntime-android 1.22.0 AAR verified on Maven Central 2026-12-04.
 voskAndroid = "0.3.75"
 onnxruntimeAndroid = "1.22.0"
+# v1.0.31 fix round 3 (CI run #52, F1): org.json is part of android.jar,
+# whose methods are stubs that throw RuntimeException in plain-JUnit
+# local unit tests (Builder1031Test P0-6). The real library is added as
+# a testImplementation dependency so it shadows the stub on the
+# unit-test classpath. Version 20260814 verified on Maven Central
+# 2026-12-07; jar sha256
+# 7dd2de1533e766e2b6c07d8194da85145ad313a167a4760050f5c9b6839604fe.
+orgJson = "20260814"
 
 
 [libraries]
@@ -115,6 +123,7 @@ androidx-credentials-play-services = { group = "androidx.credentials", name = "c
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workRuntimeKtx" }
 vosk-android = { group = "com.alphacephei", name = "vosk-android", version.ref = "voskAndroid" }
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntimeAndroid" }
+org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleid" }
 
 
