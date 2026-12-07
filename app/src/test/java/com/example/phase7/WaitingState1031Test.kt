@@ -51,7 +51,30 @@ class WaitingState1031Test {
 
     @Test
     fun c1_waitingBubbleShowsDotsOnly() {
+        // v1.0.31 fix round 4 (run #53 hang hunt, D2):
+        // c1 is the only test composing the infinite typing-dots animation
+        // (ChatLiveExecutionBubble -> AnimatedTypingDots ->
+        // rememberInfiniteTransition, ChatBubbles.kt:410-411). Compose
+        // 1.7.0 installs an InfiniteAnimationPolicy on the
+        // createComposeRule() path that CANCELS infinite animations while
+        // mainClock.autoAdvance is true (ui-test-android 1.7.0,
+        // AndroidComposeUiTestEnvironment: "Infinite animations are
+        // disabled on tests"), so the dots cannot block waitForIdle —
+        // D2 is REFUTED as the hang cause. This clock control is kept
+        // anyway as a hardening change: it is the documented pattern
+        // (developer.android.com/develop/ui/compose/testing/synchronization)
+        // and is correct under either policy behaviour — with autoAdvance
+        // false the policy lets the animation run and the clock is driven
+        // manually below, and idle checks ignore pending animations.
+        // Applied to c1 only (not the shared setBubble helper): the other
+        // two tests compose the paused / handed-over branches, never the
+        // dots, and their synchronisation semantics must not change.
+        // The rule instance is fresh per test, so no restore is needed.
+        composeRule.mainClock.autoAdvance = false
         setBubble(isPaused = false, isHandedOver = false)
+        // Drive the dots a couple of frames (520 ms tweens) so the
+        // composed bubble is the animated one, not a frozen first frame.
+        composeRule.mainClock.advanceTimeBy(1000L)
 
         // النقاط المتحركة وحدها هي إشارة الانتظار.
         composeRule.onNodeWithText("جارٍ الكتابة").assertIsDisplayed()
