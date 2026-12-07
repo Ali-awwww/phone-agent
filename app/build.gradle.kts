@@ -151,6 +151,13 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
+    // v1.0.31 fix round 3 (CI run #52, F1): org.json ships inside
+    // android.jar as stubs that throw RuntimeException in plain-JUnit
+    // local unit tests (Builder1031Test P0-6 AppReport JSON round trip).
+    // The real library shadows the stub on the unit-test classpath;
+    // it is test-scoped only — production keeps using the framework
+    // org.json on-device. See gradle/libs.versions.toml (orgJson).
+    testImplementation(libs.org.json)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
