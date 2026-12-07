@@ -1,4 +1,6 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import org.gradle.api.tasks.testing.Test
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
     alias(libs.plugins.android.application)
@@ -72,6 +74,37 @@ android {
         includeInApk = false
         includeInBundle = true
     }
+}
+
+// v1.0.31 fix round 5 (CI runs #52-#54: testDebugUnitTest hung to the
+// 60-min job timeout with zero per-class output). Gradle's default test
+// logging prints nothing while classes run, so the log could not tell a
+// hang BEFORE any test class runs (Robolectric android-all download /
+// sandbox init) from a hang INSIDE a test class. Log every test start /
+// finish, with full failure detail, and surface the test workers'
+// standard streams. Robolectric's download log ("Transferring ...",
+// "Found ... in local maven repository") is gated on
+// robolectric.logging.enabled (org.robolectric.util.Logger.info) and
+// goes to the worker's stdout, which the standard_out event surfaces
+// in the CI log.
+// NOTE on the lambda shape: the lambdas below name their parameter
+// explicitly (testTask ->, logging ->) instead of the bare receiver
+// style (configureEach { testLogging { ... } }). The receiver style
+// relies on Gradle's Kotlin DSL script compiler accepting a receiver
+// lambda for Java's Action<T>; plain kotlinc 2.4.21 does NOT resolve
+// it (verified: "unresolved reference 'testLogging'"), so this file
+// uses the explicit-parameter form, which kotlinc proves against the
+// real Gradle 9.3.1 API jars — see BUILD-1.0.31-FIX5.md §5.
+tasks.withType<Test>().configureEach { testTask ->
+    testTask.testLogging { logging ->
+        logging.events("started", "passed", "failed", "skipped", "standard_out", "standard_error")
+        logging.exceptionFormat = TestExceptionFormat.FULL
+        logging.showExceptions = true
+        logging.showCauses = true
+        logging.showStackTraces = true
+        logging.showStandardStreams = true
+    }
+    testTask.systemProperty("robolectric.logging.enabled", "true")
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
