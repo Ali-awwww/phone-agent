@@ -11,6 +11,11 @@ permissions:
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
+    # v1.0.31 fix round 3 (CI run #52, H): run #52 hung ~6h in
+    # testDebugUnitTest before GitHub's 6h job timeout killed it.
+    # A normal suite run completes in well under an hour — fail fast
+    # instead of burning 6h if a test ever hangs again.
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
