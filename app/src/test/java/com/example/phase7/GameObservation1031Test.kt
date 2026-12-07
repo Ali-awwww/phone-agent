@@ -1,5 +1,6 @@
 package com.example.phase7
 
+import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.service.PhoneAgentAccessibilityService
 import org.junit.Assert.assertEquals
@@ -29,12 +30,18 @@ class GameObservation1031Test {
             isVisibleToUser = true
             isEnabled = true
             isClickable = true
+            // v1.0.31 fix round 3 (CI run #52, F3): traverse only
+            // records an element when getBoundsInScreen returns a
+            // non-empty rect — a real button always has bounds, so the
+            // fake node must too (was boundless -> never collected).
+            setBoundsInScreen(Rect(100, 1400, 300, 1500))
         }
         val chatText = AccessibilityNodeInfo.obtain().apply {
             text = "مرحباً، كيف حالك؟"
             isVisibleToUser = true
             isEnabled = true
             isClickable = false
+            setBoundsInScreen(Rect(100, 300, 800, 400))
         }
         val hiddenButton = AccessibilityNodeInfo.obtain().apply {
             text = "زر مخفي"
@@ -54,6 +61,10 @@ class GameObservation1031Test {
             isVisibleToUser = true
             isEnabled = true
             packageName = "com.whatsapp"
+            // A real root window always has screen bounds; the root
+            // itself is never added to elements (no text, not clickable),
+            // so this only makes the fixture realistic.
+            setBoundsInScreen(Rect(0, 0, 1080, 1920))
         }
 
         val obs = PhoneAgentAccessibilityService.extractScreenObservationFromRoot(root)
