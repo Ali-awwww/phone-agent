@@ -13,11 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -29,7 +27,6 @@ import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -116,32 +113,6 @@ fun PredictiveSuggestionCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (suggestion.isFromGemini) {
-                        Surface(
-                            shape = CircleShape,
-                            color = AppleCardSurface,
-                            border = BorderStroke(0.75.dp, AppleTeal.copy(alpha = 0.45f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = AppleTeal,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = "ملخص مجهول الهوية",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = AppleTeal,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                            }
-                        }
-                    }
                 }
 
                 IconButton(
@@ -305,10 +276,8 @@ fun MemoryAndHabitsDialog(
     habits: List<HabitLogEntity>,
     isPrivacyModeEnabled: Boolean,
     predictiveLearningEnabled: Boolean,
-    anonymizedHabitGeminiConsent: Boolean,
     morningRoutineApproved: Boolean,
     onTogglePredictiveLearning: (Boolean) -> Unit,
-    onToggleAnonymizedGeminiConsent: (Boolean) -> Unit,
     onResetMorningRoutineApproval: () -> Unit,
     onForgetMemoryFact: (Long) -> Unit,
     onClearAllMemory: () -> Unit,
@@ -351,10 +320,8 @@ fun MemoryAndHabitsDialog(
                     habits = habits,
                     isPrivacyModeEnabled = isPrivacyModeEnabled,
                     predictiveLearningEnabled = predictiveLearningEnabled,
-                    anonymizedHabitGeminiConsent = anonymizedHabitGeminiConsent,
                     morningRoutineApproved = morningRoutineApproved,
                     onTogglePredictiveLearning = onTogglePredictiveLearning,
-                    onToggleAnonymizedGeminiConsent = onToggleAnonymizedGeminiConsent,
                     onResetMorningRoutineApproval = onResetMorningRoutineApproval,
                     onForgetMemoryFact = onForgetMemoryFact,
                     onClearAllMemory = onClearAllMemory,
@@ -381,10 +348,8 @@ fun MemoryAndHabitsManagementSection(
     habits: List<HabitLogEntity>,
     isPrivacyModeEnabled: Boolean,
     predictiveLearningEnabled: Boolean,
-    anonymizedHabitGeminiConsent: Boolean,
     morningRoutineApproved: Boolean,
     onTogglePredictiveLearning: (Boolean) -> Unit,
-    onToggleAnonymizedGeminiConsent: (Boolean) -> Unit,
     onResetMorningRoutineApproval: () -> Unit,
     onForgetMemoryFact: (Long) -> Unit,
     onClearAllMemory: () -> Unit,
@@ -492,35 +457,6 @@ fun MemoryAndHabitsManagementSection(
                             enabled = !isPrivacyModeEnabled,
                             onCheckedChange = onTogglePredictiveLearning,
                             modifier = Modifier.testTag("predictive_learning_switch")
-                        )
-                    }
-
-                    HorizontalDivider(color = AppleSeparator.copy(alpha = 0.6f))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "مشاركة ملخص عادات مجهول الهوية مع Gemini",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = AppleTextPrimary
-                            )
-                            Text(
-                                text = "تبقى بيانات العادات الخام على الجهاز دائماً؛ لا يُرسل إلى Gemini إلا ملخص مجهول الهوية بموافقتك المعلنة.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AppleTextSecondary
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Switch(
-                            checked = anonymizedHabitGeminiConsent,
-                            enabled = predictiveLearningEnabled && !isPrivacyModeEnabled,
-                            onCheckedChange = onToggleAnonymizedGeminiConsent,
-                            modifier = Modifier.testTag("anonymized_gemini_consent_switch")
                         )
                     }
                 }
