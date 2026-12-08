@@ -29,11 +29,6 @@ class MemoryAndHabitPreferences(context: Context) {
     )
     val predictiveLearningEnabled: StateFlow<Boolean> = _predictiveLearningEnabled.asStateFlow()
 
-    private val _anonymizedHabitGeminiConsent = MutableStateFlow(
-        prefs.getBoolean(KEY_ANONYMIZED_HABIT_GEMINI_CONSENT, false)
-    )
-    val anonymizedHabitGeminiConsent: StateFlow<Boolean> = _anonymizedHabitGeminiConsent.asStateFlow()
-
     private val _activeAgentMode = MutableStateFlow(
         AgentMode.fromName(prefs.getString(KEY_ACTIVE_AGENT_MODE, AgentMode.NORMAL.name))
     )
@@ -45,8 +40,6 @@ class MemoryAndHabitPreferences(context: Context) {
                 _morningRoutineApproved.value = prefs.getBoolean(KEY_MORNING_ROUTINE_APPROVED, false)
             KEY_PREDICTIVE_LEARNING_ENABLED ->
                 _predictiveLearningEnabled.value = prefs.getBoolean(KEY_PREDICTIVE_LEARNING_ENABLED, false)
-            KEY_ANONYMIZED_HABIT_GEMINI_CONSENT ->
-                _anonymizedHabitGeminiConsent.value = prefs.getBoolean(KEY_ANONYMIZED_HABIT_GEMINI_CONSENT, false)
             KEY_ACTIVE_AGENT_MODE ->
                 _activeAgentMode.value = AgentMode.fromName(
                     prefs.getString(KEY_ACTIVE_AGENT_MODE, AgentMode.NORMAL.name)
@@ -72,17 +65,6 @@ class MemoryAndHabitPreferences(context: Context) {
     fun setPredictiveLearningEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_PREDICTIVE_LEARNING_ENABLED, enabled).commit()
         _predictiveLearningEnabled.value = enabled
-        if (!enabled && isAnonymizedHabitGeminiConsent()) {
-            setAnonymizedHabitGeminiConsent(false)
-        }
-    }
-
-    fun isAnonymizedHabitGeminiConsent(): Boolean =
-        prefs.getBoolean(KEY_ANONYMIZED_HABIT_GEMINI_CONSENT, false)
-
-    fun setAnonymizedHabitGeminiConsent(consented: Boolean) {
-        prefs.edit().putBoolean(KEY_ANONYMIZED_HABIT_GEMINI_CONSENT, consented).commit()
-        _anonymizedHabitGeminiConsent.value = consented
     }
 
     fun getTurnsSinceLastSummary(): Int =
@@ -137,7 +119,6 @@ class MemoryAndHabitPreferences(context: Context) {
         const val PREFS_NAME = "wakeel_memory_habit_settings"
         const val KEY_MORNING_ROUTINE_APPROVED = "morning_routine_approved"
         const val KEY_PREDICTIVE_LEARNING_ENABLED = "predictive_learning_enabled"
-        const val KEY_ANONYMIZED_HABIT_GEMINI_CONSENT = "anonymized_habit_gemini_consent"
         const val KEY_TURNS_SINCE_LAST_SUMMARY = "turns_since_last_summary"
         const val KEY_LAST_SYNCED_ACTION_LOG_TS = "last_synced_action_log_ts"
         const val KEY_LAST_SYNCED_USAGE_TS = "last_synced_usage_ts"
