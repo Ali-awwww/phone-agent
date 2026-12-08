@@ -103,7 +103,6 @@ fun PermissionsScreen(
     val habits by viewModel.habits.collectAsStateWithLifecycle()
     val isPrivacyMode by viewModel.isPrivacyModeEnabled.collectAsStateWithLifecycle()
     val predictiveLearningEnabled by viewModel.predictiveLearningEnabled.collectAsStateWithLifecycle()
-    val anonymizedHabitGeminiConsent by viewModel.anonymizedHabitGeminiConsent.collectAsStateWithLifecycle()
     val morningRoutineApproved by viewModel.morningRoutineApproved.collectAsStateWithLifecycle()
     val assistantRoleAvailable by viewModel.assistantRoleAvailable.collectAsStateWithLifecycle()
     val assistantRoleHeld by viewModel.assistantRoleHeld.collectAsStateWithLifecycle()
@@ -427,10 +426,8 @@ fun PermissionsScreen(
                     habits = habits,
                     isPrivacyModeEnabled = isPrivacyMode,
                     predictiveLearningEnabled = predictiveLearningEnabled,
-                    anonymizedHabitGeminiConsent = anonymizedHabitGeminiConsent,
                     morningRoutineApproved = morningRoutineApproved,
                     onTogglePredictiveLearning = { viewModel.setPredictiveLearningEnabled(it) },
-                    onToggleAnonymizedGeminiConsent = { viewModel.setAnonymizedHabitGeminiConsent(it) },
                     onResetMorningRoutineApproval = { viewModel.resetMorningRoutineApproval() },
                     onForgetMemoryFact = { id -> viewModel.forgetMemoryFact(id) },
                     onClearAllMemory = { viewModel.clearAllUserMemory() },
