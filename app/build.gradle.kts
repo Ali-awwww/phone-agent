@@ -18,10 +18,27 @@ android {
         applicationId = "com.aistudio.phoneagent.wakeel"
         minSdk = 24
         targetSdk = 36
-        versionCode = 32
-        versionName = "1.0.31"
+        versionCode = 33
+        versionName = "1.0.32"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // v1.0.32 (APK size): ABI split — a phone uses only ONE ABI, so ship
+    // one APK per ABI instead of all four copies of the native libs
+    // (Vosk + ONNX Runtime) in a single 130 MB APK. arm64 APK ≈ 47 MB.
+    // Official docs: developer.android.com/build/configure-apk-splits.
+    // NO versionCodeOverride: by default every split APK carries the SAME
+    // version info as this file (versionCode 33 / versionName 1.0.32);
+    // the override exists only because Google Play forbids same-versionCode
+    // APKs — we distribute via GitHub releases, not Play.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = true
+        }
     }
 
     // Do not remove or modify these signingConfigs. They are necessary for building, installing,
