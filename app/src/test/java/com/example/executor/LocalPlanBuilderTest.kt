@@ -8,6 +8,7 @@ import com.example.model.extractAppInfoTarget
 import com.example.model.parseBrightnessDelta
 import com.example.model.parseBrightnessPercent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -143,7 +144,11 @@ class LocalPlanBuilderTest {
         val step = plan.steps[0]
         assertEquals(StepActionType.SET_BRIGHTNESS, step.actionType)
         assertTrue(step.targetQueryOrText.contains("70"))
-        assertTrue(plan.spokenReplyAr.contains("محلية"))
+        // v1.0.35 (U-09): the spoken reply is the result only — no «محلية» /
+        // «دون الحاجة إلى الشبكة» narration of the process.
+        assertTrue(plan.spokenReplyAr.contains("سطوع"))
+        assertTrue(plan.spokenReplyAr.contains("70"))
+        assertFalse(plan.spokenReplyAr.contains("دون الحاجة إلى الشبكة"))
     }
 
     @Test
