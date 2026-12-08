@@ -1639,9 +1639,9 @@ object ChatIntentRouter {
         val buttonNoise = isGameNoiseName(button)
         val gameNoise = isGameNoiseName(game)
         return when {
-            buttonNoise && gameNoise -> "أي زر وفي أي لعبة؟ قل مثلاً «اضغط زر ابدأ في لعبة سباق المعلومات»."
-            buttonNoise -> "أي زر تريد أن أضغطه في لعبة «$game»؟ قل مثلاً «اضغط زر ابدأ في لعبة $game»."
-            gameNoise -> "في أي لعبة تريد أن أضغط زر «$button»؟ قل مثلاً «اضغط زر $button في لعبة سباق المعلومات»."
+            buttonNoise && gameNoise -> "أي زر وفي أي لعبة؟"
+            buttonNoise -> "أي زر تريد أن أضغطه في لعبة «$game»؟"
+            gameNoise -> "في أي لعبة تريد أن أضغط زر «$button»؟"
             else -> null
         }
     }

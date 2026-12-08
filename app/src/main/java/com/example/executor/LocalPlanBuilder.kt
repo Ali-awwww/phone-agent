@@ -69,7 +69,7 @@ object LocalPlanBuilder {
             return AgentPlan(
                 originalCommand = command,
                 understandingSummaryAr = "ضبط سطوع الشاشة على $percent% مباشرة.",
-                spokenReplyAr = "جهّزت خطة محلية من خطوة واحدة لضبط السطوع على $percent% دون الحاجة إلى الشبكة — راجعها ثم نفّذها.",
+                spokenReplyAr = "سأضبط السطوع على $percent% — راجع ثم نفّذ.",
                 steps = listOf(step)
             )
         }
@@ -86,7 +86,7 @@ object LocalPlanBuilder {
         return AgentPlan(
             originalCommand = command,
             understandingSummaryAr = "$direction سطوع الشاشة ${kotlin.math.abs(delta)}%.",
-            spokenReplyAr = "جهّزت خطة محلية من خطوة واحدة لـ$direction السطوع دون الحاجة إلى الشبكة — راجعها ثم نفّذها.",
+            spokenReplyAr = "سأ$direction السطوع — راجع ثم نفّذ.",
             steps = listOf(step)
         )
     }
@@ -105,7 +105,7 @@ object LocalPlanBuilder {
         return AgentPlan(
             originalCommand = command,
             understandingSummaryAr = "فتح صفحة معلومات تطبيق «$target» لمسح الكاش.",
-            spokenReplyAr = "جهّزت خطة محلية من خطوة واحدة لفتح صفحة معلومات «$target» دون الحاجة إلى الشبكة — راجعها ثم نفّذها.",
+            spokenReplyAr = "سأفتح صفحة معلومات «$target» — راجع ثم نفّذ.",
             steps = listOf(step)
         )
     }
@@ -134,7 +134,7 @@ object LocalPlanBuilder {
         return AgentPlan(
             originalCommand = command,
             understandingSummaryAr = "${panel.second} مباشرة.",
-            spokenReplyAr = "جهّزت خطة محلية من خطوة واحدة لـ${panel.second} دون الحاجة إلى الشبكة — راجعها ثم نفّذها.",
+            spokenReplyAr = "سأفتح ${panel.second} — راجع ثم نفّذ.",
             steps = listOf(step)
         )
     }
