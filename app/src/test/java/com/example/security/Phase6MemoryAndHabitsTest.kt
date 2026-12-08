@@ -87,7 +87,6 @@ class Phase6MemoryAndHabitsTest {
         privacyPrefs = PrivacyPreferences(context).apply { setPrivacyModeEnabled(false) }
         memoryPrefs = MemoryAndHabitPreferences(context).apply {
             setPredictiveLearningEnabled(false)
-            setAnonymizedHabitGeminiConsent(false)
             setMorningRoutineApproved(false)
             setTurnsSinceLastSummary(0)
             setLastSyncedActionLogTimestamp(0L)
@@ -353,7 +352,7 @@ class Phase6MemoryAndHabitsTest {
     }
 
     @Test
-    fun `predictive learning emits dismissible non-auto-executing local-only suggestion even with anonymized-summary consent (v1033 R7)`() = runBlocking {
+    fun `predictive learning emits dismissible non-auto-executing local-only suggestion (v1033 R7)`() = runBlocking {
         val cal = Calendar.getInstance()
         val hour = cal.get(Calendar.HOUR_OF_DAY)
         val day = HabitLearningEngine.calendarDayToIso(cal.get(Calendar.DAY_OF_WEEK))
@@ -385,13 +384,12 @@ class Phase6MemoryAndHabitsTest {
         assertNull(vm.state.value.activePredictiveSuggestion)
         assertEquals(0, sentPrompts.count(habitPromptFilter))
 
-        // 2) تفعيل التعلّم التنبؤي محلياً فقط بدون موافقة Gemini -> اقتراح محلي، و0 نداء عادات لـ Gemini
+        // 2) تفعيل التعلّم التنبؤي محلياً فقط -> اقتراح محلي، و0 نداء عادات لـ Gemini
         memoryPrefs.setPredictiveLearningEnabled(true)
         vm.refreshPredictiveSuggestion(cal.timeInMillis)
         val localSuggestion = vm.state.value.activePredictiveSuggestion
         assertNotNull(localSuggestion)
-        assertFalse(localSuggestion!!.isFromGemini)
-        assertEquals("افتح واتساب", localSuggestion.suggestedCommand)
+        assertEquals("افتح واتساب", localSuggestion!!.suggestedCommand)
         assertEquals(0, sentPrompts.count(habitPromptFilter))
 
         // 3) الضغط على «تجهيز الأمر» يملأ مربع النص فقط ولا ينفذ تلقائياً
@@ -400,19 +398,11 @@ class Phase6MemoryAndHabitsTest {
         assertNull(vm.state.value.activePredictiveSuggestion)
         assertFalse(vm.state.value.isExecuting)
 
-        // 4) [v1.0.33 R7] تفعيل الموافقة المعلنة لمشاركة ملخص مجهول
-        // الهوية مع Gemini -> الاقتراح يبقى محلياً متتبعاً، بلا أي نداء
-        // عادات إلى Gemini وبلا جملة مولّدة (فرع Gemini محذوف §10.2).
-        memoryPrefs.setAnonymizedHabitGeminiConsent(true)
+        // 4) الإغلاق يحفظ مفتاح التجاهل ولا يظهر مرة أخرى — يعاد توليد
+        // الاقتراح أولاً لأن خطوة 3 («تجهيز الأمر») أخلت البطاقة، وdismiss
+        // على بطاقة فارغة لا يحفظ شيئاً.
         vm.refreshPredictiveSuggestion(cal.timeInMillis)
-        val localOnlySuggestion = vm.state.value.activePredictiveSuggestion
-        assertNotNull(localOnlySuggestion)
-        assertFalse(localOnlySuggestion!!.isFromGemini)
-        assertEquals("افتح واتساب", localOnlySuggestion.suggestedCommand)
-        assertTrue(localOnlySuggestion.reasonAr.contains("واتساب"))
-        assertEquals(0, sentPrompts.count(habitPromptFilter))
-
-        // 5) الإغلاق يحفظ مفتاح التجاهل ولا يظهر مرة أخرى
+        assertNotNull(vm.state.value.activePredictiveSuggestion)
         vm.dismissPredictiveSuggestion()
         assertNull(vm.state.value.activePredictiveSuggestion)
         vm.refreshPredictiveSuggestion(cal.timeInMillis)
@@ -497,10 +487,8 @@ class Phase6MemoryAndHabitsTest {
                         ),
                         isPrivacyModeEnabled = false,
                         predictiveLearningEnabled = true,
-                        anonymizedHabitGeminiConsent = false,
                         morningRoutineApproved = true,
                         onTogglePredictiveLearning = {},
-                        onToggleAnonymizedGeminiConsent = {},
                         onResetMorningRoutineApproval = {},
                         onForgetMemoryFact = { forgottenId = it },
                         onClearAllMemory = { clearedAll = true },
@@ -530,8 +518,7 @@ class Phase6MemoryAndHabitsTest {
             key = "open_whatsapp@9",
             titleAr = "اقتراح ذكي معتاد (صباحاً)",
             suggestedCommand = "افتح واتساب",
-            reasonAr = "لاحظت تكرار فتح التطبيق في هذا الوقت.",
-            isFromGemini = false
+            reasonAr = "لاحظت تكرار فتح التطبيق في هذا الوقت."
         )
 
         composeRule.setContent {
