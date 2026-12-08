@@ -46,18 +46,13 @@ class RemindersAndRebootTest {
     }
 
     @Test
-    fun `ReminderPolicyManager checks exact alarm permission and provides proactive suggestions (F34 + S2-2)`() {
+    fun `ReminderPolicyManager checks exact alarm permission (F34)`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val canAlarm = ReminderPolicyManager.checkExactAlarmPermission(context)
         // على محاكي اختبارات Robolectric، النتيجة منطقية
         assertTrue(canAlarm || !canAlarm)
-
-        val suggestions = ReminderPolicyManager.getProactiveSuggestions()
-        assertNotNull(suggestions)
-        assertTrue(suggestions.isNotEmpty())
-        assertTrue(suggestions.any { it.id == "morning_summary" })
-        assertTrue(suggestions.any { it.id == "whatsapp_conditional" })
-        assertTrue(suggestions.all { it.dismissible })
+        // v1.0.33: getProactiveSuggestions محذوفة (كود ميت بلا مستدعٍ) —
+        // هذا الاختبار يتحقق الآن من فحص إذن المنبه فقط.
     }
 
     @Test

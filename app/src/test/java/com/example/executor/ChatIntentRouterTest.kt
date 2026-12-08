@@ -160,4 +160,36 @@ class ChatIntentRouterTest {
         assertTrue(intent is ChatRouteIntent.LocalOpenApp)
         assertEquals("واتساب", (intent as ChatRouteIntent.LocalOpenApp).appQuery)
     }
+
+    // ---- v1.0.33 (R1a/R3/R6): استخراج اسم اللعبة في الموجّه ----
+
+    @Test
+    fun `play request extracts named game query`() {
+        val intent = route("العب معي في لعبة ببجي") as? ChatRouteIntent.StartGameplay
+        assertTrue(intent != null)
+        assertEquals("ببجي", intent?.gameQuery)
+    }
+
+    @Test
+    fun `bare play request has no game query`() {
+        assertEquals(null, (route("العب لعبة") as? ChatRouteIntent.StartGameplay)?.gameQuery)
+        assertEquals(null, (route("العب") as? ChatRouteIntent.StartGameplay)?.gameQuery)
+        assertEquals(null, (route("تولي اللعب") as? ChatRouteIntent.StartGameplay)?.gameQuery)
+    }
+
+    @Test
+    fun `play request with full game name extracts it`() {
+        assertEquals(
+            "سباق المعلومات",
+            (route("العب لعبة سباق المعلومات") as? ChatRouteIntent.StartGameplay)?.gameQuery
+        )
+    }
+
+    @Test
+    fun `play requests never route to conversational chat`() {
+        listOf("العب", "العب لعبة", "العب معي في لعبة ببجي", "تولي اللعب", "شغل اللعب").forEach {
+            assertFalse(route(it) is ChatRouteIntent.ConversationalChat)
+            assertTrue(route(it) is ChatRouteIntent.StartGameplay)
+        }
+    }
 }
