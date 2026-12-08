@@ -379,7 +379,10 @@ class Phase7OfflineAndVoiceTest {
         assertNotNull(started)
         assertEquals("com.whatsapp", started.`package`)
         val msgs = chatHistoryRepo.messagesFlow.first()
-        assertTrue(msgs.any { it.sender == ChatSender.AGENT.name && it.text.contains("محلياً") })
+        // v1.0.35 (U-09): the reply is the result only — «تم فتح …» with no
+        // «محلياً دون الحاجة إلى الشبكة» narration of the process.
+        assertTrue(msgs.any { it.sender == ChatSender.AGENT.name && it.text.contains("تم فتح") })
+        assertFalse(msgs.any { it.sender == ChatSender.AGENT.name && it.text.contains("دون الحاجة إلى الشبكة") })
     }
 
     @Test
