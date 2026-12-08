@@ -131,12 +131,12 @@
     <string name="testloop_section_test">اختبار تطبيق</string>
     <string name="testloop_section_teach">علّم الوكيل</string>
     <string name="testloop_quiet_warning">الوكيل قد يخطئ أحياناً — راجع التقرير قبل مشاركته.</string>
-    <string name="testloop_teach_desc">علّم الوكيل تدفقاً بنفسك مرة واحدة، فيعيده وحده بعدها: اضغط «ابدأ التعليم»، نفّذ الخطوات (مثل طلب تقرير الأخطاء من الإعدادات)، ثم أوقف التسجيل وسمِّ الإجراء — يظهر زراً في «أزراري» يشغّله بضغطة واحدة.</string>
+    <string name="testloop_teach_desc">علّم الوكيل تدفقاً بنفسك مرة واحدة، فيعيده وحده بعدها: اضغط «ابدأ التعليم»، نفّذ الخطوات، ثم أوقف التسجيل وسمِّ الإجراء — يظهر زراً في «أزراري» يشغّله بضغطة واحدة.</string>
     <string name="testloop_teach_start">ابدأ التعليم</string>
     <string name="testloop_teach_stop">إيقاف التسجيل</string>
     <string name="testloop_teach_cancel">إلغاء التعليم</string>
     <string name="testloop_teach_name_title">سمِّ الإجراء</string>
-    <string name="testloop_teach_name_hint">اسم الإجراء (مثال: تقرير الأخطاء)</string>
+    <string name="testloop_teach_name_hint">اسم الإجراء</string>
     <string name="testloop_teach_save">حفظ</string>
     <string name="testloop_teach_my_buttons">أزراري</string>
     <string name="testloop_teach_empty">لا إجراءات متعلَّمة بعد — علّم الوكيل أول تدفق وسيظهر هنا.</string>
