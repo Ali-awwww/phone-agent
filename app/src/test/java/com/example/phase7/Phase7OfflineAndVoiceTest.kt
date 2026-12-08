@@ -123,7 +123,6 @@ class Phase7OfflineAndVoiceTest {
         privacyPrefs = PrivacyPreferences(context).apply { setPrivacyModeEnabled(false) }
         memoryPrefs = MemoryAndHabitPreferences(context).apply {
             setPredictiveLearningEnabled(false)
-            setAnonymizedHabitGeminiConsent(false)
             setMorningRoutineApproved(false)
             setTurnsSinceLastSummary(0)
         }
