@@ -253,7 +253,6 @@ data class CommandsScreenState(
     val activePredictiveSuggestion: PredictiveSuggestion? = null,
     val showMemoryHabitsDialog: Boolean = false,
     val predictiveLearningEnabled: Boolean = false,
-    val anonymizedHabitGeminiConsent: Boolean = false,
     val morningRoutineApproved: Boolean = false,
     val networkTier: NetworkTier = NetworkTier.NORMAL,
     val queuedCommandsCount: Int = 0,
@@ -634,7 +633,6 @@ class CommandsViewModel(
                 activeProjectId = projId,
                 isPrivacyModeEnabled = privacyPreferences.isPrivacyModeEnabled(),
                 predictiveLearningEnabled = memoryAndHabitPreferences.isPredictiveLearningEnabled(),
-                anonymizedHabitGeminiConsent = memoryAndHabitPreferences.isAnonymizedHabitGeminiConsent(),
                 morningRoutineApproved = memoryAndHabitPreferences.isMorningRoutineApproved(),
                 activeAgentMode = memoryAndHabitPreferences.getActiveAgentMode(),
                 networkTier = initialTier,
@@ -711,11 +709,6 @@ class CommandsViewModel(
                 if (enabled) {
                     refreshPredictiveSuggestion()
                 }
-            }
-        }
-        viewModelScope.launch {
-            memoryAndHabitPreferences.anonymizedHabitGeminiConsent.collect { consented ->
-                _state.update { it.copy(anonymizedHabitGeminiConsent = consented) }
             }
         }
         viewModelScope.launch {
@@ -5909,14 +5902,6 @@ class CommandsViewModel(
             )
         }
         if (enabled) {
-            viewModelScope.launch { refreshPredictiveSuggestion() }
-        }
-    }
-
-    fun setAnonymizedHabitGeminiConsent(consented: Boolean) {
-        memoryAndHabitPreferences.setAnonymizedHabitGeminiConsent(consented)
-        _state.update { it.copy(anonymizedHabitGeminiConsent = consented) }
-        if (consented && memoryAndHabitPreferences.isPredictiveLearningEnabled()) {
             viewModelScope.launch { refreshPredictiveSuggestion() }
         }
     }

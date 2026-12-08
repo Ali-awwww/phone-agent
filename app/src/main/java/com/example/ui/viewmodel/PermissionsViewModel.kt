@@ -56,7 +56,6 @@ class PermissionsViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val predictiveLearningEnabled: StateFlow<Boolean> = memoryAndHabitPreferences.predictiveLearningEnabled
-    val anonymizedHabitGeminiConsent: StateFlow<Boolean> = memoryAndHabitPreferences.anonymizedHabitGeminiConsent
     val morningRoutineApproved: StateFlow<Boolean> = memoryAndHabitPreferences.morningRoutineApproved
 
     fun setPrivacyMode(enabled: Boolean) {
@@ -85,10 +84,6 @@ class PermissionsViewModel(
 
     fun setPredictiveLearningEnabled(enabled: Boolean) {
         memoryAndHabitPreferences.setPredictiveLearningEnabled(enabled)
-    }
-
-    fun setAnonymizedHabitGeminiConsent(consented: Boolean) {
-        memoryAndHabitPreferences.setAnonymizedHabitGeminiConsent(consented)
     }
 
     fun resetMorningRoutineApproval() {
