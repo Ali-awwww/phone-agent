@@ -14,13 +14,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
-import com.example.organizer.InstalledAppInfo
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cancel
@@ -42,12 +40,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -585,117 +580,3 @@ fun SensitiveStepApprovalDialog(
         }
     )
 }
-
-@Composable
-fun AppPickerForGameplayDialog(
-    installedApps: List<InstalledAppInfo>,
-    onDismiss: () -> Unit,
-    onAppSelected: (InstalledAppInfo) -> Unit,
-    // v1.0.31 (N10): الوضع الفرعي الحالي + مبدّل قبل اختيار اللعبة.
-    playSubMode: com.example.game.PlaySubMode = com.example.game.PlaySubMode.DEFAULT,
-    onSelectPlaySubMode: (com.example.game.PlaySubMode) -> Unit = {}
-) {
-    var searchQuery by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
-    val filtered = androidx.compose.runtime.remember(installedApps, searchQuery) {
-        if (searchQuery.isBlank()) installedApps
-        else installedApps.filter { it.label.contains(searchQuery, ignoreCase = true) || it.packageName.contains(searchQuery, ignoreCase = true) }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = AppleCardSurface,
-        shape = MaterialTheme.shapes.large,
-        title = {
-            Text("اختر التطبيق أو اللعبة ليبدأ الوكيل اللعب والتفاعل", color = AppleTeal, fontWeight = FontWeight.Bold)
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 400.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // v1.0.31 (N10): اختر الوضع الفرعي قبل اللعبة —
-                // الشريحة النشطة ملوّنة؛ الضغط على النشطة لا يفعل شيئاً.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    com.example.game.PlaySubMode.entries.forEach { mode ->
-                        val active = mode == playSubMode
-                        FilterChip(
-                            selected = active,
-                            onClick = { if (!active) onSelectPlaySubMode(mode) },
-                            label = {
-                                Text(
-                                    text = mode.shortBadgeAr,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = AppleTeal,
-                                selectedLabelColor = AppleTextPrimary,
-                                containerColor = AppleCardSecondary,
-                                labelColor = AppleTextPrimary
-                            ),
-                            border = BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.65f))
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("بحث عن تطبيق...", color = AppleTextSecondary) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.small
-                )
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(filtered, key = { it.packageName }) { app ->
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.small)
-                                .clickable { onAppSelected(app) },
-                            color = AppleCardSecondary,
-                            shape = MaterialTheme.shapes.small,
-                            border = BorderStroke(1.dp, AppleSeparator)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = app.label, fontWeight = FontWeight.Bold, color = AppleTextPrimary)
-                                    Text(text = app.folder.titleAr, style = MaterialTheme.typography.labelSmall, color = AppleTealSoft)
-                                }
-                                Button(
-                                    onClick = { onAppSelected(app) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = AppleTeal, contentColor = AppleTextPrimary),
-                                    shape = MaterialTheme.shapes.small
-                                ) {
-                                    Text("ابدأ اللعب")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("إلغاء", color = AppleTeal)
-            }
-        }
-    )
-}
-
