@@ -109,7 +109,6 @@ import com.example.permissions.AgentPermissionType
 import com.example.permissions.PermissionHelper
 import com.example.policy.AgentPromptRules
 import com.example.policy.ApprovalScope
-import com.example.ui.components.AppPickerForGameplayDialog
 import com.example.ui.components.ChatLiveExecutionActions
 import com.example.ui.components.ChatLiveExecutionBubble
 import com.example.ui.components.ChatMessageBubble
@@ -481,7 +480,7 @@ fun CommandsScreen(
                                 )
                             }
                             IconButton(
-                                onClick = { viewModel.analyzeAndPlanCommand("العب لعبة") },
+                                onClick = { viewModel.playLastGameOrAsk() },
                                 modifier = Modifier
                                     .size(48.dp)
                                     .testTag("header_take_over_play_button")
@@ -614,7 +613,7 @@ fun CommandsScreen(
 
                 item(key = "play_promo_card") {
                     PlayWithAgentPromoCard(
-                        onTakeOverPlayClick = { viewModel.analyzeAndPlanCommand("العب لعبة") },
+                        onTakeOverPlayClick = { viewModel.playLastGameOrAsk() },
                         onExplainFeatureClick = { viewModel.openPlayFeatureDialog() },
                         compact = displayMessages.isNotEmpty()
                     )
@@ -649,7 +648,7 @@ fun CommandsScreen(
                         onLaunchApp = { pkg, label -> viewModel.launchAppFromChat(pkg, label) },
                         onToggleTaskCompleted = { id, done -> viewModel.toggleTaskCompleted(id, done) },
                         onCancelTask = { id -> viewModel.cancelTaskById(id) },
-                        onTakeOverPlayClick = { viewModel.analyzeAndPlanCommand("العب لعبة") },
+                        onTakeOverPlayClick = { viewModel.playLastGameOrAsk() },
                         onExplainFeatureClick = { viewModel.openPlayFeatureDialog() }
                     )
                 }
@@ -735,7 +734,10 @@ fun CommandsScreen(
                         FilterChip(
                             selected = false,
                             enabled = !isAnyTaskRunning,
-                            onClick = { viewModel.analyzeAndPlanCommand(suggestion) },
+                            onClick = {
+                                if (suggestion == "تولّي اللعب") viewModel.playLastGameOrAsk()
+                                else viewModel.analyzeAndPlanCommand(suggestion)
+                            },
                             modifier = Modifier.heightIn(min = 38.dp),
                             shape = CircleShape,
                             colors = FilterChipDefaults.filterChipColors(
@@ -1104,27 +1106,12 @@ fun CommandsScreen(
             onDismiss = { viewModel.dismissPlayFeatureDialog() },
             onStartGameplay = {
                 viewModel.dismissPlayFeatureDialog()
-                viewModel.analyzeAndPlanCommand("العب لعبة")
+                viewModel.playLastGameOrAsk()
             },
             onOpenPermissions = {
                 viewModel.dismissPlayFeatureDialog()
                 onOpenPermissionsTab()
             }
-        )
-    }
-
-    if (state.showAppPickerForGameplay) {
-        val installedAppsList = remember(installedAppsByPackage) {
-            installedAppsByPackage.values.toList().sortedBy { it.label }
-        }
-        AppPickerForGameplayDialog(
-            installedApps = installedAppsList,
-            onDismiss = { viewModel.dismissAppPickerForGameplay() },
-            onAppSelected = { app ->
-                viewModel.selectAppForGameplay(app)
-            },
-            playSubMode = state.playSubMode,
-            onSelectPlaySubMode = { mode -> viewModel.selectPlaySubMode(mode) }
         )
     }
 
