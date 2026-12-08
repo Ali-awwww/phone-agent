@@ -66,37 +66,4 @@ object ReminderPolicyManager {
         }
         missedTasks
     }
-
-    /**
-     * S2-2: اقتراحات استباقية مبنية على الاستخدام وملخص صباحي اختياري (قابلة للتجاهل ولا تُنفذ تلقائياً).
-     */
-    fun getProactiveSuggestions(): List<ProactiveSuggestion> {
-        return listOf(
-            ProactiveSuggestion(
-                id = "morning_summary",
-                titleAr = "ملخص صباحي ذكي",
-                descriptionAr = "هل ترغب في تلخيص مهامك وجدولك لهذا اليوم بضغطة زر؟",
-                dismissible = true
-            ),
-            ProactiveSuggestion(
-                id = "clean_storage_tip",
-                titleAr = "توصية تنظيم التخزين",
-                descriptionAr = "تم رصد مجلدات مؤقتة غير محجوزة، هل تود فحص الملفات الآن؟",
-                dismissible = true
-            ),
-            ProactiveSuggestion(
-                id = "whatsapp_conditional",
-                titleAr = "مهمة مشروطة بـ واتساب",
-                descriptionAr = "يمكنك تفعيل تذكير يظهر فور فتحك لتطبيق واتساب.",
-                dismissible = true
-            )
-        )
-    }
 }
-
-data class ProactiveSuggestion(
-    val id: String,
-    val titleAr: String,
-    val descriptionAr: String,
-    val dismissible: Boolean = true
-)

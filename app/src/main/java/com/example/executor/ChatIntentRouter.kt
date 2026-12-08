@@ -61,7 +61,7 @@ sealed interface ChatRouteIntent {
         val failed: List<BatchReminderFailure>
     ) : ChatRouteIntent
 
-    data class StartGameplay(val goalText: String) : ChatRouteIntent
+    data class StartGameplay(val goalText: String, val gameQuery: String? = null) : ChatRouteIntent
 
     data object ShowActionHistory : ChatRouteIntent
 
@@ -426,7 +426,7 @@ object ChatIntentRouter {
 
         // 2. وضع اللعب العام المجاني
         if (isGameplayRequest(norm)) {
-            return ChatRouteIntent.StartGameplay(raw)
+            return ChatRouteIntent.StartGameplay(raw, extractPlayGameQuery(raw, norm))
         }
 
         // 3. عرض التطبيقات والألعاب من الدردشة
@@ -779,6 +779,54 @@ object ChatIntentRouter {
         )
         return playPhrases.any { norm.contains(it) } ||
             Regex("^(?:العب|ساعدني في اللعب)(?:\\s|$)").containsMatchIn(norm)
+    }
+
+    /**
+     * v1.0.33: استخراج اسم اللعبة من أمر اللعب (SPEC-1.0.33 §7.2).
+     * يجرّد بادئات اللعب (الأطول أولاً) ثم حشو «في/لعبة/اللعبة» البادئ
+     * وأدب الطلب اللاحق والتنصيص، ويعيد الباقي منظفاً، أو null إن لم
+     * يبقَ شيء يسمّي لعبة. أمثلة ملزمة: «العب لعبة» → null؛ «العب» →
+     * null؛ «العب معي في لعبة ببجي» → «ببجي»؛ «العب لعبة سباق
+     * المعلومات» → «سباق المعلومات»؛ «تولي اللعب» → null.
+     */
+    internal fun extractPlayGameQuery(raw: String, norm: String): String? {
+        var rest = norm.trim()
+        val prefixes = listOf(
+            "العب معي في لعبة",
+            "العب مع الوكيل في لعبة",
+            "العب هذه اللعبة",
+            "العب اللعبة",
+            "العب معي",
+            "العب مع الوكيل",
+            "العب لعبة",
+            "ساعدني في اللعب",
+            "تولي اللعب",
+            "شغل اللعب",
+            "ابدا اللعب",
+            "وضع اللعب",
+            "محرك اللعب",
+            "play with agent",
+            "play game",
+            "العب"
+        )
+        for (prefix in prefixes) {
+            if (rest.startsWith(prefix)) {
+                rest = rest.removePrefix(prefix).trim()
+                break
+            }
+        }
+        var previous: String
+        do {
+            previous = rest
+            rest = rest.replace(LEADING_APP_WORD_REGEX, "").trim()
+                .replace(Regex("^(?:في)\\s+"), "").trim()
+        } while (rest != previous)
+        rest = stripQuotes(rest)
+            .replace(TRAILING_POLITENESS_REGEX, "").trim()
+            .replace(Regex("[؟?.!]+$"), "").trim()
+        if (rest.isBlank()) return null
+        if (rest in setOf("لعبة", "لعبه", "اللعبة", "اللعبه")) return null
+        return rest
     }
 
     private fun detectShowAppsIntent(norm: String): ChatRouteIntent.ShowApps? {

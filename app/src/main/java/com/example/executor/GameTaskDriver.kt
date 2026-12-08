@@ -230,12 +230,35 @@ class GameTaskDriver(
         packageName: String,
         timeoutMs: Long
     ): Boolean {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            val foreground = runCatching { service.getActivePackageName() }.getOrDefault("")
-            if (foreground == packageName) return true
-            delay(500L)
-        }
-        return false
+        val observed = waitForForegroundPackage(
+            foregroundProvider = { runCatching { service.getActivePackageName() }.getOrDefault("") },
+            packageName = packageName,
+            timeoutMs = timeoutMs
+        )
+        return observed == packageName
     }
+}
+
+/**
+ * v1.0.33: انتظار ظهور حزمة في المقدمة — دالة مشتركة يعيد استخدامها
+ * GameTaskDriver ومسار اللعب الجديد (SPEC-1.0.33 §7.4؛ النسخ الحرفي
+ * مرفوض). تحلّق على مزوّد المقدمة كل 500ms حتى تطابق الحزمة أو تنتهي
+ * المهلة، وتعيد الحزمة المرصودة عند انتهاء الانتظار: حزمة اللعبة عند
+ * النجاح، أو آخر حزمة مرصودة (مثلاً حزمة المتجر «com.android.vending»
+ * حين يفتح المتجر بدل اللعبة) عند الفشل — ليميز المتصل «المتجر ظهر
+ * بدل اللعبة» عن «لا شيء ظهر».
+ */
+suspend fun waitForForegroundPackage(
+    foregroundProvider: () -> String,
+    packageName: String,
+    timeoutMs: Long
+): String {
+    val deadline = System.currentTimeMillis() + timeoutMs
+    var observed = ""
+    while (System.currentTimeMillis() < deadline) {
+        observed = runCatching { foregroundProvider() }.getOrDefault("")
+        if (observed == packageName) return observed
+        delay(500L)
+    }
+    return observed
 }
