@@ -87,24 +87,32 @@ android {
 // robolectric.logging.enabled (org.robolectric.util.Logger.info) and
 // goes to the worker's stdout, which the standard_out event surfaces
 // in the CI log.
-// NOTE on the lambda shape: the lambdas below name their parameter
-// explicitly (testTask ->, logging ->) instead of the bare receiver
-// style (configureEach { testLogging { ... } }). The receiver style
-// relies on Gradle's Kotlin DSL script compiler accepting a receiver
-// lambda for Java's Action<T>; plain kotlinc 2.4.21 does NOT resolve
-// it (verified: "unresolved reference 'testLogging'"), so this file
-// uses the explicit-parameter form, which kotlinc proves against the
-// real Gradle 9.3.1 API jars — see BUILD-1.0.31-FIX5.md §5.
-tasks.withType<Test>().configureEach { testTask ->
-    testTask.testLogging { logging ->
-        logging.events("started", "passed", "failed", "skipped", "standard_out", "standard_error")
-        logging.exceptionFormat = TestExceptionFormat.FULL
-        logging.showExceptions = true
-        logging.showCauses = true
-        logging.showStackTraces = true
-        logging.showStandardStreams = true
+// NOTE on the lambda shape (corrected in fix round 6, see
+// SPEC-1.0.31-FIX6.md §2 and BUILD-1.0.31-FIX6.md): the lambdas below
+// MUST be receiver lambdas (configureEach { testLogging { ... } }),
+// NOT explicit-parameter lambdas ({ testTask -> ... }). The reason:
+// org.gradle.api.Action carries @HasImplicitReceiver, and Gradle's
+// kotlin-dsl plugin configures Kotlin's sam-with-receiver compiler
+// plugin with that annotation, so a lambda where Action<Test> is
+// expected must be Test.() -> Unit. An explicit parameter is a
+// Function2 and does not conform — CI run #55 failed with exactly 11
+// script compilation errors on the explicit form. WARNING: plain
+// kotlinc WITHOUT the sam-with-receiver plugin gives the OPPOSITE
+// answer (explicit passes, receiver fails) — never verify this block
+// with plain kotlinc. The corrected harness
+// (harness/verify-build-script.sh) compiles it with kotlinc 2.4.21 +
+// its own sam-with-receiver plugin jar and the
+// org.gradle.api.HasImplicitReceiver annotation argument.
+tasks.withType<Test>().configureEach {
+    testLogging {
+        events("started", "passed", "failed", "skipped", "standard_out", "standard_error")
+        exceptionFormat = TestExceptionFormat.FULL
+        showExceptions = true
+        showCauses = true
+        showStackTraces = true
+        showStandardStreams = true
     }
-    testTask.systemProperty("robolectric.logging.enabled", "true")
+    systemProperty("robolectric.logging.enabled", "true")
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
