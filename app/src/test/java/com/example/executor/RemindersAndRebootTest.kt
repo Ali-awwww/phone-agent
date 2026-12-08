@@ -11,6 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlarmManager
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -45,14 +46,22 @@ class RemindersAndRebootTest {
         assertTrue(task.dueAtMillis!! > System.currentTimeMillis())
     }
 
+    // v1.0.34 (F1): تأكيد حقيقي عبر ShadowAlarmManager.setCanScheduleExactAlarms
+    // (موجود في Robolectric 4.16.1 — shadows-framework-4.16.1.jar، تحقق منه
+    // الباني بـ javap). الاختبار الفارغ السابق (assertTrue(canAlarm || !canAlarm))
+    // حُذف — لا اختبار تحصيل حاصل.
     @Test
-    fun `ReminderPolicyManager checks exact alarm permission (F34)`() {
+    fun `ReminderPolicyManager returns false when exact alarms cannot be scheduled (F34)`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val canAlarm = ReminderPolicyManager.checkExactAlarmPermission(context)
-        // على محاكي اختبارات Robolectric، النتيجة منطقية
-        assertTrue(canAlarm || !canAlarm)
-        // v1.0.33: getProactiveSuggestions محذوفة (كود ميت بلا مستدعٍ) —
-        // هذا الاختبار يتحقق الآن من فحص إذن المنبه فقط.
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        assertFalse(ReminderPolicyManager.checkExactAlarmPermission(context))
+    }
+
+    @Test
+    fun `ReminderPolicyManager returns true when exact alarms can be scheduled (F34)`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        assertTrue(ReminderPolicyManager.checkExactAlarmPermission(context))
     }
 
     @Test
