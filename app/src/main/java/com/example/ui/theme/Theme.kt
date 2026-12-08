@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 // teal primary, subtle 0.5–1dp separator outlines. No neon, no glow.
 private val AppleDarkColorScheme = darkColorScheme(
     primary = AppleTeal,
-    onPrimary = AppleTextPrimary,
+    onPrimary = AppleOnTeal,
     primaryContainer = Color(0xFF0F3D3A),
     onPrimaryContainer = AppleTeal,
     secondary = AppleTealSoft,

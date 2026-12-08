@@ -65,6 +65,7 @@ val AppleSeparator = Color(0xFF38383A)         // iOS separator
 val AppleTextPrimary = Color(0xFFFFFFFF)       // iOS label
 val AppleTextSecondary = Color(0xFF98989F)     // iOS secondaryLabel
 val AppleTeal = Color(0xFF14B8A6)              // MA home teal accent — primary actions
+val AppleOnTeal = Color(0xFF04211D)          // v1.0.35 (U-02): near-black text/icons ON teal — 6.8:1, passes WCAG AA 4.5:1 (white on teal was 2.49:1)
 val AppleTealSoft = Color(0xFF2DD4BF)         // softer teal for small accent text
 val AppleBlue = Color(0xFF0A84FF)              // iOS systemBlue
 val AppleGreen = Color(0xFF30D158)             // iOS systemGreen
@@ -168,7 +169,7 @@ fun AppleInsetDivider() {
 
 // ---------- Buttons ----------
 
-/** Primary action: teal fill, white text, 48dp min height, wraps freely. */
+/** Primary action: teal fill, dark text, 48dp min height, wraps freely. */
 @Composable
 fun ApplePrimaryButton(
     text: String,
@@ -186,7 +187,7 @@ fun ApplePrimaryButton(
         shape = AppleShapes.control,
         colors = ButtonDefaults.buttonColors(
             containerColor = AppleTeal,
-            contentColor = Color.White,
+            contentColor = AppleOnTeal,
             disabledContainerColor = AppleCardSecondary,
             disabledContentColor = AppleTextSecondary
         ),
