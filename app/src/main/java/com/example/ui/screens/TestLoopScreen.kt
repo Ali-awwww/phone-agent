@@ -56,6 +56,7 @@ import com.example.ui.theme.AppleGroupedSection
 import com.example.ui.theme.ApplePrimaryButton
 import com.example.ui.theme.AppleQuietNote
 import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleOnTeal
 import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.AppleSeparator
@@ -236,7 +237,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                         enabled = !isBusy,
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = AppleTeal,
-                                            contentColor = androidx.compose.ui.graphics.Color.White
+                                            contentColor = AppleOnTeal
                                         )
                                     ) {
                                         Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -335,7 +336,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                             onClick = { viewModel.shareReport() },
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = AppleTeal,
-                                                contentColor = androidx.compose.ui.graphics.Color.White
+                                                contentColor = AppleOnTeal
                                             )
                                         ) {
                                             Icon(Icons.Rounded.Share, contentDescription = null)
@@ -564,7 +565,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                                 modifier = Modifier.fillMaxWidth(),
                                                 colors = ButtonDefaults.buttonColors(
                                                     containerColor = AppleTeal,
-                                                    contentColor = androidx.compose.ui.graphics.Color.White
+                                                    contentColor = AppleOnTeal
                                                 )
                                             ) {
                                                 Text("فهمت", softWrap = true)
@@ -578,7 +579,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                                 modifier = Modifier.fillMaxWidth(),
                                                 colors = ButtonDefaults.buttonColors(
                                                     containerColor = AppleTeal,
-                                                    contentColor = androidx.compose.ui.graphics.Color.White
+                                                    contentColor = AppleOnTeal
                                                 )
                                             ) {
                                                 Text(
@@ -677,7 +678,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                             ),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = AppleTeal,
-                                                contentColor = androidx.compose.ui.graphics.Color.White
+                                                contentColor = AppleOnTeal
                                             )
                                         ) {
                                             Text(
@@ -774,7 +775,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                     enabled = teachName.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppleTeal,
-                        contentColor = androidx.compose.ui.graphics.Color.White
+                        contentColor = AppleOnTeal
                     )
                 ) {
                     Text(
@@ -820,7 +821,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                     onClick = { viewModel.answerTeachConfirmation(true) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppleTeal,
-                        contentColor = androidx.compose.ui.graphics.Color.White
+                        contentColor = AppleOnTeal
                     )
                 ) {
                     Text(
@@ -869,7 +870,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                     onClick = { viewModel.answerBugReportConfirmation(true) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppleTeal,
-                        contentColor = androidx.compose.ui.graphics.Color.White
+                        contentColor = AppleOnTeal
                     )
                 ) {
                     Text(

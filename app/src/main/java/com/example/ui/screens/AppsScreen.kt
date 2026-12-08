@@ -77,12 +77,11 @@ import com.example.ui.components.PlayWithAgentPromoCard
 import com.example.ui.theme.AppleBgNavy
 import com.example.ui.theme.AppleSeparator
 import com.example.ui.theme.AppleTeal
-import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleOnTeal
 import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTealSoft
 import com.example.ui.theme.AppleCardSecondary
 import com.example.ui.theme.AppleCardSurface
-import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCyanInfoContainer
@@ -144,7 +143,7 @@ fun AppsScreen(
                         containerColor = AppleCardSurface,
                         labelColor = AppleTextPrimary,
                         selectedContainerColor = AppleTeal,
-                        selectedLabelColor = AppleTextPrimary
+                        selectedLabelColor = AppleOnTeal
                     ),
                     border = BorderStroke(0.8.dp, if (state.showHiddenApps) AppleTeal else AppleSeparator),
                     leadingIcon = {
@@ -193,7 +192,7 @@ fun AppsScreen(
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppleTeal,
-                    contentColor = AppleTextPrimary
+                    contentColor = AppleOnTeal
                 )
             ) {
                 if (state.isAutoCategorizing) {
@@ -249,7 +248,7 @@ fun AppsScreen(
                             containerColor = AppleCardSurface,
                             labelColor = AppleTextPrimary,
                             selectedContainerColor = AppleTeal,
-                            selectedLabelColor = AppleTextPrimary
+                            selectedLabelColor = AppleOnTeal
                         ),
                         border = BorderStroke(0.8.dp, if (state.selectedFolder == null) AppleTeal else AppleSeparator),
                         leadingIcon = {
@@ -269,7 +268,7 @@ fun AppsScreen(
                             containerColor = AppleCardSurface,
                             labelColor = AppleTextPrimary,
                             selectedContainerColor = AppleTeal,
-                            selectedLabelColor = AppleTextPrimary
+                            selectedLabelColor = AppleOnTeal
                         ),
                         border = BorderStroke(0.8.dp, if (selected) AppleTeal else AppleSeparator),
                         leadingIcon = {
@@ -428,7 +427,7 @@ fun AppsScreen(
                         PermissionHelper.openPermissionSettings(context, type)
                     },
                     shape = MaterialTheme.shapes.small,
-                    colors = ButtonDefaults.buttonColors(containerColor = AppleTeal, contentColor = AppleTextPrimary)
+                    colors = ButtonDefaults.buttonColors(containerColor = AppleTeal, contentColor = AppleOnTeal)
                 ) {
                     Text(buttonText, fontWeight = FontWeight.Bold)
                 }
@@ -504,7 +503,7 @@ fun AppsScreen(
                     shape = MaterialTheme.shapes.small,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppleTeal,
-                        contentColor = AppleTextPrimary
+                        contentColor = AppleOnTeal
                     )
                 ) {
                     Text("تم", fontWeight = FontWeight.Bold)
@@ -552,6 +551,12 @@ private fun AppItemCard(
     onMoveClick: () -> Unit,
     onToggleHide: () -> Unit
 ) {
+    // v1.0.35 (U-12): «read more» expansion for the app summary.
+    var isSummaryExpanded by remember(app.packageName) { mutableStateOf(false) }
+    // v1.0.35 fix round 2 (F1): لا نستخدم lineCount — فهو مقيّد بـ maxLines (3) من
+    // الإطار نفسه فلا يتجاوز 3 أبداً. الإشارة الصحيحة هي hasVisualOverflow
+    // (تُحسب من didExceedMaxLines، أي من ellipsis السطر الأخير الظاهر).
+    var summaryOverflows by remember(app.packageName) { mutableStateOf(false) }
     ApplePanelCard {
         Column(
             modifier = Modifier
@@ -633,16 +638,32 @@ private fun AppItemCard(
                     color = AppleBgNavy,
                     border = BorderStroke(1.dp, AppleSeparator)
                 ) {
-                    Text(
-                        text = app.lastSummary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AppleTextSecondary,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(10.dp)
-                    )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = app.lastSummary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppleTextSecondary,
+                            maxLines = if (isSummaryExpanded) Int.MAX_VALUE else 3,
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { summaryOverflows = it.hasVisualOverflow },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp)
+                        )
+                        if (isSummaryExpanded || summaryOverflows) {
+                            TextButton(
+                                onClick = { isSummaryExpanded = !isSummaryExpanded },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    text = if (isSummaryExpanded) "عرض أقل" else "عرض المزيد",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AppleTeal
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -655,7 +676,7 @@ private fun AppItemCard(
                     shape = MaterialTheme.shapes.small,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppleTeal,
-                        contentColor = AppleTextPrimary
+                        contentColor = AppleOnTeal
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -681,7 +702,7 @@ private fun AppItemCard(
                 ) {
                     Icon(Icons.Rounded.Summarize, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.apps_try_and_summarize), maxLines = 1)
+                    Text(stringResource(R.string.apps_try_and_summarize), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
 

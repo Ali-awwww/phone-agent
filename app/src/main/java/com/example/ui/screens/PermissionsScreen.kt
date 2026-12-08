@@ -80,10 +80,10 @@ import com.example.ui.theme.AppleTextAction
 import com.example.ui.components.MemoryAndHabitsManagementSection
 import com.example.ui.theme.AppleSeparator
 import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleOnTeal
 import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleCardSecondary
 import com.example.ui.theme.AppleCardSurface
-import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCyanInfoContainer
@@ -244,7 +244,7 @@ fun PermissionsScreen(
                             shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = com.example.ui.theme.AppleTeal,
-                                contentColor = AppleTextPrimary
+                                contentColor = AppleOnTeal
                             )
                         ) {
                             Icon(
@@ -492,7 +492,7 @@ fun PermissionsScreen(
                                 shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = AppleTeal,
-                                    contentColor = AppleTextPrimary
+                                    contentColor = AppleOnTeal
                                 )
                             ) {
                                 Text("إيقاف الجسر", fontWeight = FontWeight.Bold, softWrap = true)
@@ -507,7 +507,7 @@ fun PermissionsScreen(
                                 shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = AppleTeal,
-                                    contentColor = AppleTextPrimary
+                                    contentColor = AppleOnTeal
                                 )
                             ) {
                                 Text("تشغيل الجسر", fontWeight = FontWeight.Bold, softWrap = true)
@@ -707,7 +707,7 @@ private fun PermissionItemCard(
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = com.example.ui.theme.AppleTeal,
-                        contentColor = AppleTextPrimary
+                        contentColor = AppleOnTeal
                     )
                 ) {
                     Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -899,7 +899,7 @@ private fun UpdatesSectionCard(
                                 shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = com.example.ui.theme.AppleTeal,
-                                    contentColor = AppleTextPrimary
+                                    contentColor = AppleOnTeal
                                 )
                             ) {
                                 Icon(

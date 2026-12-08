@@ -130,12 +130,11 @@ import com.example.ui.theme.AppleCard
 import com.example.ui.theme.AppleBgNavy
 import com.example.ui.theme.AppleSeparator
 import com.example.ui.theme.AppleTeal
-import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleOnTeal
 import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTealSoft
 import com.example.ui.theme.AppleCardSecondary
 import com.example.ui.theme.AppleCardSurface
-import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCancelledContainer
@@ -601,7 +600,7 @@ fun CommandsScreen(
                                     color = AppleTextPrimary
                                 )
                                 Text(
-                                    text = "جميع الميزات مجانية 100%: الدردشة النصية والصوتية، عرض ألعابك وتطبيقاتك وتشغيلها، قراءة شاشتك الحقيقية، إدارة المهام والتذكيرات والمنبهات، وتنفيذ الأوامر خطوة بخطوة.",
+                                    text = "اكتب أمرك أو تحدّث بالصوت، وسأنفّذه خطوة بخطوة.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = AppleTextSecondary,
                                     softWrap = true
@@ -786,6 +785,46 @@ fun CommandsScreen(
                         )
                     }
 
+                    // v1.0.35 (U-15, Ali 2026-12-08: «التحسين يكون ايضا ينقل
+                    // الازرار لمكان افضل وارتب وشكل افضل»): زر «شرح ذكي»
+                    // انتقل من داخل صف الإدخال — حيث كان يضيّق حقل الكتابة
+                    // إلى ~116dp عند 360dp — إلى صفّ خاص به فوق الحقل، بمحاذاة
+                    // البداية. ما زال زراً واحداً يستخدم الإدخال الرئيسي نفسه
+                    // (onClick وenabled بلا أي تغيير)، وصار حقل الكتابة
+                    // يمتد على كامل عرض الصف مع الميكروفون والإرسال فقط.
+                    // v1.0.31 (§7.1.5): زر «شرح ذكي» واحد يستخدم الإدخال
+                    // الرئيسي (لا حقل خاص به).
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp),
+                        horizontalArrangement = Arrangement.Start
+                    ) {
+                        Button(
+                            onClick = { viewModel.explainSmart(state.inputText) },
+                            enabled = state.inputText.isNotBlank() && !isAnyTaskRunning,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("smart_explain_button"),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AppleCardSecondary,
+                                contentColor = AppleTeal,
+                                disabledContainerColor = AppleCardSecondary,
+                                disabledContentColor = AppleTextSecondary
+                            )
+                        ) {
+                            Text(
+                                text = stringResource(R.string.smart_explain_title),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -851,32 +890,6 @@ fun CommandsScreen(
                             shape = RoundedCornerShape(20.dp)
                         )
 
-                        // v1.0.31 (§7.1.5): زر «شرح ذكي» واحد في شريط
-                        // الإدخال يستخدم الإدخال الرئيسي (لا حقل خاص به).
-                        Button(
-                            onClick = { viewModel.explainSmart(state.inputText) },
-                            enabled = state.inputText.isNotBlank() && !isAnyTaskRunning,
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("smart_explain_button"),
-                            shape = RoundedCornerShape(16.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = AppleCardSecondary,
-                                contentColor = AppleTeal,
-                                disabledContainerColor = AppleCardSecondary,
-                                disabledContentColor = AppleTextSecondary
-                            )
-                        ) {
-                            Text(
-                                text = stringResource(R.string.smart_explain_title),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-
                         // v1.0.31 (§7.3.1): أثناء تنفيذ أي مهمة يتحول زر
                         // الإرسال إلى زر إيقاف — هو الإيقاف الوحيد الظاهر.
                         if (isAnyTaskRunning) {
@@ -917,7 +930,7 @@ fun CommandsScreen(
                                         imageVector = Icons.AutoMirrored.Rounded.Send,
                                         contentDescription = "إرسال",
                                         tint = if (state.inputText.isNotBlank()) {
-                                            AppleTextPrimary
+                                            AppleOnTeal
                                         } else {
                                             AppleTextSecondary
                                         }
@@ -1284,7 +1297,7 @@ private fun CompactErrorCard(
                         shape = MaterialTheme.shapes.small,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AppleTeal,
-                            contentColor = AppleTextPrimary
+                            contentColor = AppleOnTeal
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp)
                     ) {
@@ -1433,7 +1446,7 @@ fun NetworkConnectivityIndicator(
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = style.contentColor,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -1848,7 +1861,7 @@ private fun DebugAppCheckTokenBox(
                     shape = MaterialTheme.shapes.small,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppleTeal,
-                        contentColor = AppleTextPrimary
+                        contentColor = AppleOnTeal
                     ),
                     contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
@@ -1987,22 +2000,30 @@ private fun UndoLastTrashBanner(
         color = StatusPendingContainer,
         border = BorderStroke(1.dp, StatusPending.copy(alpha = 0.7f))
     ) {
-        Row(
+        // v1.0.35 (U-16, Ali 2026-12-08: «التحسين يكون ايضا ينقل الازرار
+        // لمكان افضل وارتب وشكل افضل»): الزرّان انتقلا من صفّ واحد مع الرسالة
+        // — حيث كانا يضيّقانها — إلى صفّ خاص بهما تحت الرسالة، بمحاذاة النهاية.
+        // الرسالة صارت بعرض كامل؛ الزرّان نفسيهما (تراجع / السلة) بلا تغيير.
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "نُقل $count عنصر إلى سلة 7 أيام",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = AppleTextPrimary,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             Button(
                 onClick = onUndo,
                 modifier = Modifier
@@ -2011,7 +2032,7 @@ private fun UndoLastTrashBanner(
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppleTeal,
-                    contentColor = AppleTextPrimary
+                    contentColor = AppleOnTeal
                 ),
                 contentPadding = PaddingValues(horizontal = 10.dp)
             ) {
@@ -2021,7 +2042,7 @@ private fun UndoLastTrashBanner(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(4.dp))
-                Text("تراجع / استعادة", fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("تراجع", fontWeight = FontWeight.Bold, maxLines = 1)
             }
             OutlinedButton(
                 onClick = onOpenTrash,
@@ -2033,6 +2054,7 @@ private fun UndoLastTrashBanner(
                 contentPadding = PaddingValues(horizontal = 10.dp)
             ) {
                 Text("السلة", color = AppleTeal, maxLines = 1)
+            }
             }
         }
     }
@@ -2115,7 +2137,7 @@ fun AccessibilityOneClickRecoveryCard(
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppleTeal,
-                    contentColor = AppleTextPrimary
+                    contentColor = AppleOnTeal
                 )
             ) {
                 Icon(
@@ -2125,9 +2147,10 @@ fun AccessibilityOneClickRecoveryCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "تفعيل خدمة الوكيل مباشرة (بنقرة واحدة)",
+                    text = "تفعيل خدمة الوكيل",
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -2201,7 +2224,7 @@ fun InAppUpdateCard(
                 text = info.changelogLine,
                 style = MaterialTheme.typography.bodySmall,
                 color = AppleTextPrimary,
-                maxLines = 1,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
 
@@ -2218,7 +2241,7 @@ fun InAppUpdateCard(
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppleTeal,
-                        contentColor = AppleTextPrimary
+                        contentColor = AppleOnTeal
                     )
                 ) {
                     Icon(

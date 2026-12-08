@@ -55,11 +55,10 @@ import com.example.ui.components.ApplePanelCard
 import com.example.ui.components.TrashBinContent
 import com.example.ui.theme.AppleSeparator
 import com.example.ui.theme.AppleTeal
-import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleOnTeal
 import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleCardSecondary
 import com.example.ui.theme.AppleCardSurface
-import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCancelledContainer
@@ -135,7 +134,7 @@ fun ActionLogScreen(
                         containerColor = AppleCardSurface,
                         labelColor = AppleTextPrimary,
                         selectedContainerColor = AppleTeal,
-                        selectedLabelColor = AppleTextPrimary
+                        selectedLabelColor = AppleOnTeal
                     ),
                     border = BorderStroke(0.8.dp, if (!showTrashSection) AppleTeal else AppleSeparator),
                     leadingIcon = {
@@ -158,7 +157,7 @@ fun ActionLogScreen(
                         containerColor = AppleCardSurface,
                         labelColor = AppleTextPrimary,
                         selectedContainerColor = AppleTeal,
-                        selectedLabelColor = AppleTextPrimary
+                        selectedLabelColor = AppleOnTeal
                     ),
                     border = BorderStroke(0.8.dp, if (showTrashSection) AppleTeal else AppleSeparator),
                     leadingIcon = {
@@ -229,7 +228,7 @@ fun ActionLogScreen(
                                 containerColor = AppleCardSurface,
                                 labelColor = AppleTextPrimary,
                                 selectedContainerColor = AppleTeal,
-                                selectedLabelColor = AppleTextPrimary
+                                selectedLabelColor = AppleOnTeal
                             ),
                             border = BorderStroke(0.8.dp, if (state.selectedFilter == null) AppleTeal else AppleSeparator),
                             label = { Text("الكل") }
@@ -252,7 +251,7 @@ fun ActionLogScreen(
                                 containerColor = AppleCardSurface,
                                 labelColor = AppleTextPrimary,
                                 selectedContainerColor = AppleTeal,
-                                selectedLabelColor = AppleTextPrimary
+                                selectedLabelColor = AppleOnTeal
                             ),
                             border = BorderStroke(0.8.dp, if (selected) AppleTeal else AppleSeparator),
                             label = { Text(status.labelAr) }
