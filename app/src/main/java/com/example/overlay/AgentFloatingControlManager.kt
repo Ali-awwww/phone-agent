@@ -132,7 +132,7 @@ enum class FloatingOverlayMode {
  *    تحتوي باتجاه RTL على نص الحالة الأبيض مع نقاط متحركة، ثم 3 أزرار دائرية 40dp
  *    (إيقاف مؤقت رمادي داكن، إيقاف أحمر مصمت، يد/تسليم رمادي داكن).
  * 2) وضع الفقاعة (Bubble): فقاعة دائرية 56dp على حافة الشاشة مع أيقونة الوكيل (وزر «استئناف الوكيل» عند التسليم).
- * 3) شريط الدردشة المصغّر (Mini Chat Bar): صف رد الوكيل + صف الإدخال (حقل نص + ميكروفون + إرسال أزرق #007AFF)
+ * 3) شريط الدردشة المصغّر (Mini Chat Bar): صف رد الوكيل + صف الإدخال (حقل نص + ميكروفون + إرسال بتيل #14B8A6)
  *    مع إبقاء أزرار التحكم الثلاثة المصغّرة في أعلى الشريط.
  */
 class AgentFloatingControlManager(private val context: Context) {
@@ -167,6 +167,8 @@ class AgentFloatingControlManager(private val context: Context) {
     private var miniHandBtn: ImageButton? = null
     private var miniCloseBtn: ImageButton? = null
     private var miniReplyBubble: TextView? = null
+    // v1.0.35 fix round (D6): تلميح صغير بأن رد الشريط المصغّر قابل للتوسيع بالضغط.
+    private var miniExpandHint: TextView? = null
     private var miniRetryBtn: TextView? = null
     private var miniInputEditText: EditText? = null
     private var miniMicBtn: ImageButton? = null
@@ -447,12 +449,12 @@ class AgentFloatingControlManager(private val context: Context) {
 
             val resumeBtn = TextView(context).apply {
                 text = "استئناف الوكيل"
-                setTextColor(Color.WHITE)
+                setTextColor(Color.parseColor("#04211D"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setPadding(dp(14), dp(10), dp(14), dp(10))
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#007AFF"))
+                    setColor(Color.parseColor("#14B8A6"))
                     cornerRadius = dp(22).toFloat()
                     setStroke(dp(1), Color.argb(70, 255, 255, 255))
                 }
@@ -561,8 +563,16 @@ class AgentFloatingControlManager(private val context: Context) {
                 text = "أكتب أو تحدّث لأوجّه الوكيل فوراً على هذه الشاشة"
                 setTextColor(Color.WHITE)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                maxLines = 3
+                // v1.0.35 (U-05): 6 lines + tap to expand to the full reply.
+                maxLines = 6
                 ellipsize = TextUtils.TruncateAt.END
+                setOnClickListener {
+                    val expanding = maxLines != Int.MAX_VALUE
+                    maxLines = if (expanding) Int.MAX_VALUE else 6
+                    // v1.0.35 fix round 2 (F2): أعد حساب التلميح بعد التوسيع/الطي —
+                    // يتبدّل بين «اضغط لعرض المزيد» و«اضغط لعرض أقل»، ويختفي للردود القصيرة.
+                    updateMiniExpandHint()
+                }
                 setPadding(dp(12), dp(7), dp(12), dp(7))
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#2C2C2E"))
@@ -578,14 +588,34 @@ class AgentFloatingControlManager(private val context: Context) {
                 )
             )
 
+            // v1.0.35 fix round (D6): تلميح اكتشاف صغير — يظهر فقط عندما يتجاوز الرد
+            // 6 أسطر فعلاً (يُحدَّث من updateMiniExpandHint بعد كل رد جديد)؛ الضغط عليه
+            // يوسّع الرد نفسه. لا يغيّر سلوك الرد ولا شكله عندما يكون قصيراً.
+            val expandHintTv = TextView(context).apply {
+                text = "اضغط لعرض المزيد"
+                setTextColor(Color.parseColor("#98989F"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                visibility = View.GONE
+                setPadding(dp(12), dp(2), dp(12), dp(2))
+                setOnClickListener { replyTv.performClick() }
+            }
+            miniExpandHint = expandHintTv
+            replyContainer.addView(
+                expandHintTv,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+
             val retryTv = TextView(context).apply {
                 text = "إعادة المحاولة"
-                setTextColor(Color.WHITE)
+                setTextColor(Color.parseColor("#04211D"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setPadding(dp(12), dp(5), dp(12), dp(5))
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#007AFF"))
+                    setColor(Color.parseColor("#14B8A6"))
                     cornerRadius = dp(12).toFloat()
                 }
                 visibility = View.GONE
@@ -611,7 +641,7 @@ class AgentFloatingControlManager(private val context: Context) {
                 }
             )
 
-            // الصف السفلي باتجاه RTL: حقل نص مستدير داكن + زر ميكروفون دائري + زر إرسال دائري أزرق #007AFF
+            // الصف السفلي باتجاه RTL: حقل نص مستدير داكن + زر ميكروفون دائري + زر إرسال دائري بتيل #14B8A6
             val inputRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -660,7 +690,7 @@ class AgentFloatingControlManager(private val context: Context) {
 
             val sendBtn = createCircularIconButton(
                 sizeDp = 38,
-                bgColor = Color.parseColor("#007AFF"),
+                bgColor = Color.parseColor("#14B8A6"),
                 iconRes = R.drawable.ic_pill_send,
                 contentDesc = "إرسال"
             ) {
@@ -672,6 +702,7 @@ class AgentFloatingControlManager(private val context: Context) {
                 }
             }
             miniSendBtn = sendBtn
+            sendBtn.setColorFilter(Color.parseColor("#04211D")) // v1.0.35 (U-14): dark icon on teal (white vector was 2.49:1)
 
             inputRow.addView(
                 inputEt,
@@ -784,12 +815,12 @@ class AgentFloatingControlManager(private val context: Context) {
             val approveBtn = TextView(context).apply {
                 text = "موافق، نفّذ"
                 gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
+                setTextColor(Color.parseColor("#04211D"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setPadding(dp(14), dp(10), dp(14), dp(10))
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#007AFF"))
+                    setColor(Color.parseColor("#14B8A6"))
                     cornerRadius = dp(12).toFloat()
                 }
                 setOnClickListener {
@@ -987,8 +1018,10 @@ class AgentFloatingControlManager(private val context: Context) {
     private fun buildArrowView(): LinearLayout {
         val label = TextView(context).apply {
             textSize = 13f
-            setTextColor(Color.WHITE)
-            maxLines = 2
+            // v1.0.35 (U-04): dark text on the teal label — same value as the
+            // Compose token AppleOnTeal (#04211D, 6.8:1 on #14B8A6); white was 2.49:1.
+            setTextColor(Color.parseColor("#04211D"))
+            maxLines = 4
             ellipsize = TextUtils.TruncateAt.END
             val bg = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -1100,12 +1133,35 @@ class AgentFloatingControlManager(private val context: Context) {
         }
     }
 
+    // v1.0.35 fix round 2 (F2): يُظهر تلميح «اضغط لعرض المزيد» فقط عندما يكون الرد
+    // مقصوصاً فعلاً. لا نستخدم lineCount — فهو مقيّد بـ maxLines (6) من محرك
+    // StaticLayout نفسه فلا يتجاوز 6 أبداً. الإشارة الصحيحة هي ellipsis السطر
+    // الأخير الظاهر (getEllipsisCount)، أو تجاوز عدد الأسطر 6 عند التوسيع.
+    // الفحص مزدوج ليصحّ سواء قُرئ التخطيط قبل إعادة التخطيط بعد تغيير maxLines
+    // أو بعدها. لا يغيّر سلوك التوسيع.
+    private fun updateMiniExpandHint() {
+        val bubble = miniReplyBubble ?: return
+        val hint = miniExpandHint ?: return
+        bubble.post {
+            val layout = bubble.layout
+            val truncated = layout != null && layout.lineCount > 0 &&
+                (layout.lineCount > 6 || layout.getEllipsisCount(layout.lineCount - 1) > 0)
+            if (truncated) {
+                hint.visibility = View.VISIBLE
+                hint.text = if (bubble.maxLines == Int.MAX_VALUE) "اضغط لعرض أقل" else "اضغط لعرض المزيد"
+            } else {
+                hint.visibility = View.GONE
+            }
+        }
+    }
+
     suspend fun showMiniChatReply(
         replyOneLine: String,
         onRetry: (() -> Unit)? = null
     ) {
         withContext(Dispatchers.Main) {
             miniReplyBubble?.text = replyOneLine
+            updateMiniExpandHint()
             val retryBtn = miniRetryBtn
             if (retryBtn != null) {
                 if (onRetry != null) {
@@ -1134,6 +1190,7 @@ class AgentFloatingControlManager(private val context: Context) {
             }
             if (isListening) {
                 miniReplyBubble?.text = "أستمع إليك الآن…"
+                updateMiniExpandHint()
             }
         }
     }
@@ -1208,6 +1265,7 @@ class AgentFloatingControlManager(private val context: Context) {
                 miniHandBtn = null
                 miniCloseBtn = null
                 miniReplyBubble = null
+                miniExpandHint = null
                 miniRetryBtn = null
                 miniInputEditText = null
                 miniMicBtn = null
