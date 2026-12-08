@@ -136,7 +136,6 @@ class Phase8GameGateModesTrashTest {
         memoryPrefs = MemoryAndHabitPreferences(context).apply {
             setActiveAgentMode(AgentMode.NORMAL)
             setPredictiveLearningEnabled(false)
-            setAnonymizedHabitGeminiConsent(false)
             setMorningRoutineApproved(false)
             setTurnsSinceLastSummary(0)
         }
