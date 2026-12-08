@@ -1565,39 +1565,6 @@ class GeminiRepository internal constructor(
         )
     }
 
-    /**
-     * المرحلة 6 (g): اقتراح خطوة قادمة من ملخص عادات مجهول الهوية فقط وبموافقة صريحة.
-     */
-    suspend fun suggestNextHabitStepFromAnonymizedSummary(
-        anonymizedSummary: String,
-        timeBucketAr: String
-    ): ModelResponseMetadata<String> {
-        val scrubbed = com.example.security.SensitiveDataScrubber.scrub(anonymizedSummary).trim()
-        val prompt = """
-            أمامك ملخص مجهول الهوية لأنماط استخدام عامة في الفترة ($timeBucketAr) دون أي بيانات شخصية أو أسماء حزم:
-            $scrubbed
-
-            اقترح جملة عربية قصيرة ولطيفة واحدة فقط تقترح على المستخدم الخطوة القادمة المفيدة دون تنفيذ أي شيء تلقائياً.
-        """.trimIndent()
-
-        val chain = getModelChainForTier(ModelRouteTier.LITE)
-        val result = withModelChainResilience(
-            timeoutMs = 25_000L,
-            candidates = listOf(
-                ModelCallCandidate(chain[0]) { modelClient.generateLiteGeneralArabicText(prompt) },
-                ModelCallCandidate(chain[1]) { modelClient.generateGeneralArabicText(prompt) },
-                ModelCallCandidate(chain[2]) { modelClient.generateGeneralArabicTextThird(prompt) }
-            )
-        )
-        return ModelResponseMetadata(
-            value = result.value.trim(),
-            tier = ModelRouteTier.LITE,
-            intendedModel = chain[0],
-            modelUsed = result.modelUsed,
-            usedFallback = result.usedFallback
-        )
-    }
-
     data class MiniChatDirectiveResult(
         val shouldAct: Boolean,
         val action: String,
