@@ -162,7 +162,7 @@ class GeneralGameEngine(
             GameplayLoopDecision.DECLINE_ASSISTANT_NO_LOOP -> return@coroutineScope GameLoopResult(
                 completedNaturally = false,
                 stepsExecuted = 0,
-                summaryAr = PlayModeGates.assistantInMatchDeclineAr()
+                summaryAr = "توقف اللعب — الوضع الحالي «مساعد اللعبة» لا يدخل حلقة اللعب."
             )
             GameplayLoopDecision.DECLINE_FAST_GAME -> return@coroutineScope GameLoopResult(
                 completedNaturally = false,
@@ -309,7 +309,7 @@ class GeneralGameEngine(
                     return@coroutineScope GameLoopResult(
                         completedNaturally = false,
                         stepsExecuted = executedCount,
-                        summaryAr = PlayModeGates.assistantInMatchDeclineAr()
+                        summaryAr = "توقفت عن اللعب — بدّلت إلى «مساعد اللعبة»."
                     )
                 }
                 if (subMode == PlaySubMode.SLOW_PLAYER &&
