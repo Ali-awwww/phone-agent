@@ -331,7 +331,7 @@ fun PhoneAgentApp(
                                     viewModel = appsViewModel,
                                     onStartGameplayFromApps = {
                                         navigateTo(AgentDestination.Commands.route)
-                                        commandsViewModel.analyzeAndPlanCommand("العب لعبة")
+                                        commandsViewModel.playLastGameOrAsk()
                                     },
                                     onOpenPermissionsTab = { navigateTo(AgentDestination.Permissions.route) }
                                 )
