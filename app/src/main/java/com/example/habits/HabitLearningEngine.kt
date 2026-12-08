@@ -22,15 +22,14 @@ data class PredictiveSuggestion(
     val key: String,
     val titleAr: String,
     val suggestedCommand: String,
-    val reasonAr: String,
-    val isFromGemini: Boolean = false
+    val reasonAr: String
 )
 
 /**
  * محرك تعلّم العادات والروتين الصباحي والتنبؤ المحلي (المرحلة 6):
  * - يجمع العادات محلياً من UsageStatsManager وسجل الإجراءات (action_logs).
  * - يكتشف الأنماط المتكررة (تطبيق / أمر / وقت) ويولّد اقتراحاً قابلاً للإغلاق فقط (لا ينفّذ تلقائياً أبداً).
- * - يحفظ بيانات العادات الخام محلياً على الجهاز فقط، ولا يُنتج سوى ملخص مجهول الهوية عند موافقة المستخدم المعلنة.
+ * - يحفظ بيانات العادات الخام محلياً على الجهاز فقط، ولا يُرسل أي ملخص إلى أي خدمة خارجية.
  */
 class HabitLearningEngine(
     private val appContext: Context,
@@ -187,23 +186,6 @@ class HabitLearningEngine(
         )
     }
 
-    suspend fun getAnonymizedSummaryIfConsented(
-        nowMillis: Long = System.currentTimeMillis()
-    ): Pair<String, String>? {
-        if (privacyPreferences.isPrivacyModeEnabled()) return null
-        if (!memoryPrefs.isPredictiveLearningEnabled()) return null
-        if (!memoryPrefs.isAnonymizedHabitGeminiConsent()) return null
-
-        val habits = userMemoryRepository.getTopHabits()
-        if (habits.isEmpty()) return null
-
-        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
-        val hour = cal.get(Calendar.HOUR_OF_DAY)
-        val summary = buildAnonymizedHabitSummary(habits, hour)
-        if (summary.isBlank()) return null
-        return summary to timeBucketArabic(hour)
-    }
-
     companion object {
         const val PREFIX_OPEN_APP = "فتح تطبيق: "
         private const val MIN_RECURRING_FREQUENCY = 2
@@ -288,51 +270,10 @@ class HabitLearningEngine(
                     key = suggestionKey,
                     titleAr = "اقتراح ذكي معتاد ($timeBucket)",
                     suggestedCommand = command,
-                    reasonAr = "لاحظت تكرار «${best.actionName}» (${best.frequencyCount} مرات) في هذا الوقت تقريباً ($timeBucket). هل تود تجهيز هذا الأمر؟ (لن أنفذ شيئاً تلقائياً).",
-                    isFromGemini = false
+                    reasonAr = "لاحظت تكرار «${best.actionName}» (${best.frequencyCount} مرات) في هذا الوقت تقريباً ($timeBucket). هل تود تجهيز هذا الأمر؟ (لن أنفذ شيئاً تلقائياً)."
                 )
             }
             return null
-        }
-
-        /**
-         * يبني ملخصاً مجهول الهوية تماماً لعادات الاستخدام (دون أسماء حزم، ودون بيانات شخصية أو نصوص خاصة)
-         * لإرساله إلى Gemini فقط عند موافقة المستخدم المعلنة.
-         */
-        fun buildAnonymizedHabitSummary(habits: List<HabitLogEntity>, currentHour: Int): String {
-            if (habits.isEmpty()) return ""
-            val currentBucket = timeBucketArabic(currentHour)
-            val relevant = habits
-                .filter { it.frequencyCount >= MIN_RECURRING_FREQUENCY }
-                .sortedByDescending { it.frequencyCount }
-                .take(6)
-            if (relevant.isEmpty()) return ""
-
-            return buildString {
-                appendLine("ملخص أنماط استخدام مجهول الهوية (الفترة الحالية: $currentBucket):")
-                relevant.forEach { habit ->
-                    val categoryToken = anonymizeActionCategory(habit.actionName)
-                    val bucket = timeBucketArabic(habit.hourOfDay)
-                    appendLine("- النمط: $categoryToken | الفترة: $bucket | التكرار: ${habit.frequencyCount}")
-                }
-            }.trim()
-        }
-
-        fun anonymizeActionCategory(actionName: String): String {
-            val lower = SensitiveDataScrubber.scrub(actionName).lowercase()
-            return when {
-                lower.contains("روتين صباحي") || lower.contains("morning") -> "إجراء روتيني صباحي"
-                lower.contains("منبه") || lower.contains("alarm") -> "إدارة المنبهات"
-                lower.contains("تذكير") || lower.contains("مهمة") || lower.contains("reminder") -> "تنظيم المهام والتذكيرات"
-                lower.contains("واتساب") || lower.contains("تيليجرام") || lower.contains("تواصل") ||
-                    lower.contains("رسالة") || lower.contains("whatsapp") || lower.contains("telegram") -> "تطبيق تواصل"
-                lower.contains("يوتيوب") || lower.contains("فيديو") || lower.contains("موسيقى") ||
-                    lower.contains("youtube") || lower.contains("spotify") -> "تطبيق وسائط"
-                lower.contains("تقويم") || lower.contains("ملاحظات") || lower.contains("بريد") ||
-                    lower.contains("calendar") || lower.contains("notes") -> "تطبيق إنتاجية"
-                lower.startsWith(PREFIX_OPEN_APP.lowercase()) -> "فتح تطبيق معتاد"
-                else -> "أمر استخدام متكرر"
-            }
         }
 
         fun toSuggestedCommand(actionName: String): String {
