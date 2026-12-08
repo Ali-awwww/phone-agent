@@ -644,9 +644,16 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                 isOverlay = win.type != AccessibilityWindowInfo.TYPE_APPLICATION
             )
         }
+        // v1.0.31 fix round 7: applicationContext throws (mBase null) when
+        // the service was never attached — a bare PhoneAgentAccessibilityService()
+        // in unit tests. Guard it like the `windows` access above: an
+        // unknown own package falls back to "" and the selector still
+        // returns null on empty input, so the caller falls back to
+        // rootInActiveWindow exactly as before. In production the service
+        // is always attached, so this never triggers there.
         val picked = selectForegroundWindow(
             candidates,
-            ownPackage = applicationContext.packageName,
+            ownPackage = runCatching { applicationContext.packageName }.getOrNull().orEmpty(),
             preferredPackage = lastForegroundPackage.takeIf { it.isNotBlank() }
         )
         val pickedIndex = if (picked == null) -1 else candidates.indexOf(picked)
