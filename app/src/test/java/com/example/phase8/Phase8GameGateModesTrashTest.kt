@@ -27,8 +27,11 @@ import com.example.data.local.UserMemoryRepository
 import com.example.executor.ChatIntentRouter
 import com.example.executor.ChatRouteIntent
 import com.example.executor.CommandExecutor
+import com.example.executor.GenericTaskConfig
 import com.example.executor.ModelRouteTier
 import com.example.executor.ToolRegistry
+import com.example.organizer.AppMatchResult
+import com.example.organizer.AppNameMatcher
 import com.example.files.FileCleanupBatch
 import com.example.files.FileScanCategory
 import com.example.files.FileTrashManager
@@ -64,6 +67,7 @@ import com.example.ui.theme.PhoneAgentTheme
 import com.example.ui.viewmodel.ActionLogViewModel
 import com.example.ui.viewmodel.AppsViewModel
 import com.example.ui.viewmodel.CommandsViewModel
+import com.example.ui.viewmodel.VerifiedPlayResult
 import com.example.verifier.ScreenVerifier
 import com.example.voice.VoiceAssistantManager
 import kotlinx.coroutines.cancel
@@ -86,6 +90,7 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -379,6 +384,24 @@ class Phase8GameGateModesTrashTest {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
     }
 
+    // v1.0.33: awaitCondition لا يقدّم الساعة الافتراضية للمهام
+    // المؤجلة على Main (delay(500) في انتظار المقدمة) — idle() وحده
+    // لا يكفي (أثبته RED R2: رسالة «تولّيت اللعب الآن» المؤجلة 1200ms
+    // لم تظهر أبداً خلال 15 ثانية من idle()). هذا المساعد يقدّم
+    // الساعة 500ms في كل دورة فيقدّم التأخيرات فعلياً.
+    private suspend fun awaitConditionWithClock(
+        timeoutMs: Long = 20000L,
+        predicate: suspend () -> Boolean
+    ) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS)
+            if (predicate()) return
+            delay(25)
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+    }
+
     // ==================== (أ) بوابة الألعاب ====================
 
     @Test
@@ -518,20 +541,14 @@ class Phase8GameGateModesTrashTest {
 
         env.commandsVm.dismissGameGateDialog()
 
-        // 3) Start gameplay goal + select app for gameplay
+        // 3) Start gameplay goal + named game flow (v1.0.33: the picker
+        // is gone; the blocked gate is reached through the new flow)
         env.commandsVm.startGameplayGoal("العب مباراة")
         awaitCondition { env.commandsVm.state.value.gameGateBlockedState != null }
-        assertFalse(env.commandsVm.state.value.showAppPickerForGameplay)
         assertNull(shadowApp.nextStartedActivity)
 
         env.commandsVm.dismissGameGateDialog()
-        env.commandsVm.selectAppForGameplay(
-            InstalledAppInfo(
-                packageName = "jp.konami.pesam",
-                label = "eFootball",
-                folder = AppFolder.GAMES
-            )
-        )
+        env.commandsVm.startGameplayGoal("العب معي في لعبة ايفتبول", "ايفتبول")
         awaitCondition { env.commandsVm.state.value.gameGateBlockedState != null }
         assertNull(shadowApp.nextStartedActivity)
 
@@ -992,5 +1009,177 @@ class Phase8GameGateModesTrashTest {
         composeRule.waitForIdle()
         delay(200)
         collectJob.cancel()
+    }
+
+    // ==================== v1.0.33 (R1b/R2/R4/R5/R8) ====================
+
+    @Test
+    fun `v1033 R1b - bare play request asks for the game name and never opens a picker`() = runBlocking {
+        val env = buildTestEnv()
+        setAccessibilityEnabled(true)
+        val shadowApp = Shadows.shadowOf(context as Application)
+        shadowApp.clearNextStartedActivities()
+        env.commandsVm.startGameplayGoal("العب لعبة")
+        awaitCondition(timeoutMs = 8000L) {
+            env.commandsVm.state.value.lastSpokenReply.contains("أي لعبة تريد أن ألعب معك؟")
+        }
+        assertEquals(
+            "أي لعبة تريد أن ألعب معك؟ اذكر اسمها.",
+            env.commandsVm.state.value.lastSpokenReply
+        )
+        assertFalse(env.commandsVm.state.value.isGameplayRunning)
+        assertNull(shadowApp.nextStartedActivity)
+    }
+
+    @Test
+    fun `v1033 R2 - unverified launch reports failure and never claims the agent took over play`() = runBlocking {
+        val env = buildTestEnv()
+        registerFakeLauncherApp("com.chess.app", "Chess Master", isGameCategory = true)
+        setAccessibilityEnabled(true)
+        ScreenStateBridge.attachService(PhoneAgentAccessibilityService())
+        env.commandsVm.selectPlaySubMode(PlaySubMode.SLOW_PLAYER)
+        val shadowApp = Shadows.shadowOf(context as Application)
+        shadowApp.clearNextStartedActivities()
+        val installed = listOf(
+            InstalledAppInfo(
+                packageName = "com.chess.app",
+                label = "Chess Master",
+                folder = AppFolder.GAMES
+            )
+        )
+        env.commandsVm.startGameplayGoal(
+            goal = "العب معي في لعبة Chess Master",
+            gameQuery = "Chess Master",
+            installedApps = installed,
+            launchTimeoutMs = 1500L
+        )
+        awaitConditionWithClock(timeoutMs = 20000L) {
+            env.commandsVm.state.value.lastSpokenReply.contains("لم تظهر في المقدمة")
+        }
+        assertTrue(env.commandsVm.state.value.lastSpokenReply.contains("لم تظهر في المقدمة"))
+        assertFalse(env.commandsVm.state.value.isGameplayRunning)
+        assertFalse(
+            chatHistoryRepo.messagesFlow.first().any { it.text.contains("تولّيت اللعب الآن") }
+        )
+        assertFalse(
+            chatHistoryRepo.messagesFlow.first().any { it.text.contains("تم تشغيل") }
+        )
+        // The launch itself was attempted against the right package —
+        // only the foreground verification failed.
+        assertEquals("com.chess.app", shadowApp.nextStartedActivity?.component?.packageName)
+    }
+
+    @Test
+    fun `v1033 R4 - startActivity success with wrong foreground yields LaunchFailed`() = runBlocking {
+        val env = buildTestEnv()
+        registerFakeLauncherApp("com.chess.app", "Chess Master", isGameCategory = true)
+        setAccessibilityEnabled(true)
+        ScreenStateBridge.attachService(PhoneAgentAccessibilityService())
+        val result = env.commandsVm.launchGameVerified(
+            packageName = "com.chess.app",
+            label = "Chess Master",
+            timeoutMs = 1200L,
+            foregroundProvider = { "com.other.app" }
+        )
+        assertTrue(result is VerifiedPlayResult.LaunchFailed)
+        assertTrue((result as VerifiedPlayResult.LaunchFailed).reasonAr.contains("لم تظهر في المقدمة"))
+        assertFalse(env.commandsVm.state.value.isGameplayRunning)
+    }
+
+    @Test
+    fun `v1033 R5 - saved GAME_ASSISTANT mode never claims a match is running`() = runBlocking {
+        val env = buildTestEnv()
+        registerFakeLauncherApp("jp.konami.pesam", "eFootball", isGameCategory = true)
+        setAccessibilityEnabled(true)
+        ScreenStateBridge.attachService(PhoneAgentAccessibilityService())
+        env.commandsVm.selectPlaySubMode(PlaySubMode.GAME_ASSISTANT)
+        awaitCondition(timeoutMs = 8000L) {
+            env.commandsVm.state.value.playSubMode == PlaySubMode.GAME_ASSISTANT
+        }
+        val installed = listOf(
+            InstalledAppInfo(
+                packageName = "jp.konami.pesam",
+                label = "eFootball",
+                folder = AppFolder.GAMES
+            )
+        )
+        env.commandsVm.startGameplayGoal(
+            goal = "العب معي في لعبة ايفتبول",
+            gameQuery = "ايفتبول",
+            installedApps = installed,
+            launchTimeoutMs = 1500L
+        )
+        awaitConditionWithClock(timeoutMs = 20000L) {
+            env.commandsVm.state.value.lastSpokenReply.isNotBlank()
+        }
+        assertFalse(
+            chatHistoryRepo.messagesFlow.first().any { it.text.contains("المباراة جارية") }
+        )
+        // Entry pins SLOW_PLAYER and plays instead of declining: the
+        // flow reaches the launch attempt (foreground never matches
+        // here, so it reports that failure honestly).
+        assertEquals(PlaySubMode.SLOW_PLAYER, env.commandsVm.state.value.playSubMode)
+        assertTrue(env.commandsVm.state.value.lastSpokenReply.contains("لم تظهر في المقدمة"))
+        assertFalse(env.commandsVm.state.value.isGameplayRunning)
+    }
+
+    @Test
+    fun `v1033 R8a - named Stick War Saga resolves to the installed modded package and launches it`() = runBlocking {
+        val env = buildTestEnv()
+        registerFakeLauncherApp("com.maxgames.stickwar9", "Stick War: Saga", isGameCategory = true)
+        setAccessibilityEnabled(true)
+        ScreenStateBridge.attachService(PhoneAgentAccessibilityService())
+        val installed = listOf(
+            InstalledAppInfo(
+                packageName = "com.maxgames.stickwar9",
+                label = "Stick War: Saga",
+                folder = AppFolder.GAMES
+            )
+        )
+        // (a) Name resolution matches installed packages only.
+        val match = AppNameMatcher.match("Stick War: Saga", installed)
+        assertTrue(match is AppMatchResult.SingleMatch)
+        assertEquals("com.maxgames.stickwar9", (match as AppMatchResult.SingleMatch).app.packageName)
+        val shadowApp = Shadows.shadowOf(context as Application)
+        shadowApp.clearNextStartedActivities()
+        env.commandsVm.startGameplayGoal(
+            goal = "العب معي في لعبة Stick War: Saga",
+            gameQuery = "Stick War: Saga",
+            installedApps = installed,
+            launchTimeoutMs = 1500L
+        )
+        awaitConditionWithClock(timeoutMs = 20000L) {
+            env.commandsVm.state.value.lastSpokenReply.contains("لم تظهر في المقدمة")
+        }
+        assertEquals("com.maxgames.stickwar9", shadowApp.nextStartedActivity?.component?.packageName)
+        assertTrue(env.commandsVm.state.value.lastSpokenReply.contains("لم تظهر في المقدمة"))
+        assertFalse(env.commandsVm.state.value.isGameplayRunning)
+        assertFalse(
+            chatHistoryRepo.messagesFlow.first().any { it.text.contains("تولّيت اللعب الآن") }
+        )
+    }
+
+    @Test
+    fun `v1033 R8b - Play Store in the foreground is a failed launch never claimed as running`() = runBlocking {
+        val env = buildTestEnv()
+        registerFakeLauncherApp("com.maxgames.stickwar9", "Stick War: Saga", isGameCategory = true)
+        setAccessibilityEnabled(true)
+        ScreenStateBridge.attachService(PhoneAgentAccessibilityService())
+        val shadowApp = Shadows.shadowOf(context as Application)
+        shadowApp.clearNextStartedActivities()
+        val result = env.commandsVm.launchGameVerified(
+            packageName = "com.maxgames.stickwar9",
+            label = "Stick War: Saga",
+            timeoutMs = 1200L,
+            foregroundProvider = { GenericTaskConfig.PLAY_STORE_PACKAGE }
+        )
+        assertTrue(result is VerifiedPlayResult.LaunchFailed)
+        val reason = (result as VerifiedPlayResult.LaunchFailed).reasonAr
+        assertTrue(reason.contains("متجر"))
+        assertTrue(reason.contains("لم تُفتح"))
+        assertFalse(env.commandsVm.state.value.isGameplayRunning)
+        // The launch intent itself targeted the installed game — the
+        // Store only appeared in the foreground afterwards.
+        assertEquals("com.maxgames.stickwar9", shadowApp.nextStartedActivity?.component?.packageName)
     }
 }
