@@ -3,6 +3,7 @@ package com.example.game
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.util.Log
+import android.os.Looper
 import com.example.data.ai.GeminiRepository
 import com.example.data.local.ActionLogRepository
 import com.example.data.local.ActionStatus
@@ -73,8 +74,34 @@ class GeneralGameEngine(
     @Volatile
     private var currentOverlayStatusAr: String = "الوكيل جاهز"
 
+    /**
+     * v1.0.31 fix round 7: run a service call on the main thread WITHOUT
+     * posting through Dispatchers.Main when the caller is already on the
+     * main thread. Dispatchers.Main ALWAYS posts (HandlerContext.
+     * invokeImmediately is false for Dispatchers.Main — verified in
+     * kotlinx-coroutines-android 1.10.2 bytecode), so when the calling
+     * thread is the main thread blocked inside runBlocking (Robolectric
+     * unit tests), the posted runnable can never run: the only thread
+     * that pumps the main looper is the blocked one — a deadlock with
+     * no timeout on the fresh-capture path (CI run #56:
+     * SensitiveActionGateTest.kt:205, 24m21s). The Looper check is
+     * evaluated here, in the caller's world — NOT via
+     * Dispatchers.Main.immediate, whose cached Handler can belong to a
+     * different Robolectric sandbox (Dispatchers.Main is a JVM-global
+     * singleton while each test class gets its own sandbox looper). The
+     * call runs on the main thread either way, so production behaviour
+     * is unchanged: off the main thread the hop is kept.
+     */
+    private suspend fun <T> runOnMainThread(block: suspend () -> T): T {
+        return if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            withContext(Dispatchers.Main) { block() }
+        }
+    }
+
     suspend fun resolveForegroundPackage(service: PhoneAgentAccessibilityService): String {
-        val fromAccessibility = withContext(Dispatchers.Main) {
+        val fromAccessibility = runOnMainThread {
             service.getActivePackageName()
         }
         if (fromAccessibility.isNotBlank()) return fromAccessibility
@@ -201,7 +228,7 @@ class GeneralGameEngine(
                     isPaused = executionController.isPaused.value
                 )
 
-                val observation = withContext(Dispatchers.Main) {
+                val observation = runOnMainThread {
                     service.captureDetailedScreenForGame()
                 }
                 if (observation == null) {
@@ -230,7 +257,7 @@ class GeneralGameEngine(
                     consecutiveOwnPackage++
                     if (consecutiveOwnPackage >= 3) {
                         val shot = runCatching {
-                            withContext(Dispatchers.Main) { service.captureScreenshotForModel() }
+                            runOnMainThread { service.captureScreenshotForModel() }
                         }.getOrNull()
                         val (stopMsg, stopTag) = if (shot == null) {
                             com.example.tools.blockedScreenMessage("") to "SCREEN_BLOCKED_SECURE"
@@ -477,7 +504,7 @@ class GeneralGameEngine(
         // v1.0.31 (G1/G5): إعادة التقاط طازجة قبل التنفيذ — لا نقرة
         // تنفَّذ من ملاحظة أقدم من النقرة نفسها؛ وتغيّر مادي في
         // الشاشة يُلغي التوجيه بدل النقر على هدف قديم.
-        val freshObservation = withContext(Dispatchers.Main) {
+        val freshObservation = runOnMainThread {
             service.captureDetailedScreenForGame()
         } ?: observation
         if (isMaterialScreenChange(observation, freshObservation)) {
@@ -529,7 +556,7 @@ class GeneralGameEngine(
         val beforeTexts = freshObservation?.snapshot?.visibleTexts.orEmpty().toSet()
         val executed = when (directive.action) {
             "TAP_TEXT" -> {
-                val clicked = withContext(Dispatchers.Main) {
+                val clicked = runOnMainThread {
                     directive.targetText.isNotBlank() && service.findAndClickHumanLike(directive.targetText)
                 }
                 if (clicked) {
@@ -556,14 +583,14 @@ class GeneralGameEngine(
                 else service.performTapAt(revalidated.first, revalidated.second)
             }
             "SWIPE" -> service.performSwipe(directive.x, directive.y, directive.endX, directive.endY)
-            "SCROLL" -> withContext(Dispatchers.Main) {
+            "SCROLL" -> runOnMainThread {
                 service.scrollForward()
             } || service.performSwipe(0.5f, 0.78f, 0.5f, 0.28f)
-            "INPUT_TEXT" -> withContext(Dispatchers.Main) {
+            "INPUT_TEXT" -> runOnMainThread {
                 val textToType = directive.inputText.ifBlank { directive.targetText }
                 textToType.isNotBlank() && service.findAndInputText(directive.targetText, textToType)
             }
-            "BACK" -> withContext(Dispatchers.Main) {
+            "BACK" -> runOnMainThread {
                 service.navigateBack()
             }
             else -> false
@@ -572,7 +599,7 @@ class GeneralGameEngine(
         // تعني أن النقر لم يفعل شيئاً؛ لا يُسجَّل نجاحاً.
         if (executed && directive.action == "TAP_TEXT") {
             delay(700L)
-            val after = withContext(Dispatchers.Main) { service.captureDetailedScreenForGame() }
+            val after = runOnMainThread { service.captureDetailedScreenForGame() }
             val afterTexts = after?.snapshot?.visibleTexts.orEmpty().toSet()
             if (after != null && afterTexts == beforeTexts) {
                 actionLogRepository.logAction(
@@ -637,7 +664,7 @@ class GeneralGameEngine(
         // v1.0.31 (G1/G5): إعادة التقاط طازجة قبل التنفيذ — لا نقرة
         // تنفَّذ من ملاحظة أقدم من النقرة نفسها؛ وتغيّر مادي في
         // الشاشة يُلغي القرار بدل النقر على هدف قديم.
-        val freshObservation = withContext(Dispatchers.Main) {
+        val freshObservation = runOnMainThread {
             service.captureDetailedScreenForGame()
         } ?: observation
         if (isMaterialScreenChange(observation, freshObservation)) {
@@ -688,7 +715,7 @@ class GeneralGameEngine(
         val beforeTexts = freshObservation?.snapshot?.visibleTexts.orEmpty().toSet()
         val executed = when (decision.action) {
             GameGestureAction.TAP_TEXT -> {
-                val clicked = withContext(Dispatchers.Main) {
+                val clicked = runOnMainThread {
                     decision.targetText.isNotBlank() && service.findAndClickHumanLike(decision.targetText)
                 }
                 if (clicked) {
@@ -715,10 +742,10 @@ class GeneralGameEngine(
                 else service.performTapAt(revalidated.first, revalidated.second)
             }
             GameGestureAction.SWIPE -> service.performSwipe(decision.x, decision.y, decision.endX, decision.endY)
-            GameGestureAction.SCROLL -> withContext(Dispatchers.Main) {
+            GameGestureAction.SCROLL -> runOnMainThread {
                 service.scrollForward()
             } || service.performSwipe(0.5f, 0.78f, 0.5f, 0.28f)
-            GameGestureAction.BACK -> withContext(Dispatchers.Main) {
+            GameGestureAction.BACK -> runOnMainThread {
                 service.navigateBack()
             }
             else -> false
@@ -727,7 +754,7 @@ class GeneralGameEngine(
         // تعني أن النقر لم يفعل شيئاً؛ لا يُسجَّل نجاحاً.
         if (executed && decision.action == GameGestureAction.TAP_TEXT) {
             delay(700L)
-            val after = withContext(Dispatchers.Main) { service.captureDetailedScreenForGame() }
+            val after = runOnMainThread { service.captureDetailedScreenForGame() }
             val afterTexts = after?.snapshot?.visibleTexts.orEmpty().toSet()
             if (after != null && afterTexts == beforeTexts) {
                 actionLogRepository.logAction(
@@ -754,7 +781,7 @@ class GeneralGameEngine(
         observation: GameScreenObservation?
     ) {
         val rect: android.graphics.Rect? = when (decision.action) {
-            GameGestureAction.TAP_TEXT -> withContext(Dispatchers.Main) {
+            GameGestureAction.TAP_TEXT -> runOnMainThread {
                 service.findTargetBounds(decision.targetText)
             }
             GameGestureAction.TAP_XY, GameGestureAction.SWIPE -> {
