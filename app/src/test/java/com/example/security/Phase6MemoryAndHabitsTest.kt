@@ -353,7 +353,7 @@ class Phase6MemoryAndHabitsTest {
     }
 
     @Test
-    fun `predictive learning emits dismissible non-auto-executing suggestion and sends only anonymized summary to Gemini with explicit consent`() = runBlocking {
+    fun `predictive learning emits dismissible non-auto-executing local-only suggestion even with anonymized-summary consent (v1033 R7)`() = runBlocking {
         val cal = Calendar.getInstance()
         val hour = cal.get(Calendar.HOUR_OF_DAY)
         val day = HabitLearningEngine.calendarDayToIso(cal.get(Calendar.DAY_OF_WEEK))
@@ -400,17 +400,17 @@ class Phase6MemoryAndHabitsTest {
         assertNull(vm.state.value.activePredictiveSuggestion)
         assertFalse(vm.state.value.isExecuting)
 
-        // 4) تفعيل الموافقة المعلنة لمشاركة ملخص مجهول الهوية مع Gemini -> يرسل ملخصاً مجهولاً فقط
+        // 4) [v1.0.33 R7] تفعيل الموافقة المعلنة لمشاركة ملخص مجهول
+        // الهوية مع Gemini -> الاقتراح يبقى محلياً متتبعاً، بلا أي نداء
+        // عادات إلى Gemini وبلا جملة مولّدة (فرع Gemini محذوف §10.2).
         memoryPrefs.setAnonymizedHabitGeminiConsent(true)
         vm.refreshPredictiveSuggestion(cal.timeInMillis)
-        val geminiSuggestion = vm.state.value.activePredictiveSuggestion
-        assertNotNull(geminiSuggestion)
-        assertTrue(geminiSuggestion!!.isFromGemini)
-        val habitPrompts = sentPrompts.filter(habitPromptFilter)
-        assertEquals(1, habitPrompts.size)
-        val promptSent = habitPrompts.single()
-        assertTrue(promptSent.contains("تطبيق تواصل"))
-        assertFalse("Raw personal app name must NOT be sent in anonymized summary", promptSent.contains("واتساب"))
+        val localOnlySuggestion = vm.state.value.activePredictiveSuggestion
+        assertNotNull(localOnlySuggestion)
+        assertFalse(localOnlySuggestion!!.isFromGemini)
+        assertEquals("افتح واتساب", localOnlySuggestion.suggestedCommand)
+        assertTrue(localOnlySuggestion.reasonAr.contains("واتساب"))
+        assertEquals(0, sentPrompts.count(habitPromptFilter))
 
         // 5) الإغلاق يحفظ مفتاح التجاهل ولا يظهر مرة أخرى
         vm.dismissPredictiveSuggestion()
