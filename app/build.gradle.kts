@@ -18,8 +18,8 @@ android {
         applicationId = "com.aistudio.phoneagent.wakeel"
         minSdk = 24
         targetSdk = 36
-        versionCode = 34
-        versionName = "1.0.33"
+        versionCode = 35
+        versionName = "1.0.34"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -29,7 +29,7 @@ android {
     // (Vosk + ONNX Runtime) in a single 130 MB APK. arm64 APK ≈ 47 MB.
     // Official docs: developer.android.com/build/configure-apk-splits.
     // NO versionCodeOverride: by default every split APK carries the SAME
-    // version info as this file (versionCode 34 / versionName 1.0.33);
+    // version info as this file (versionCode 35 / versionName 1.0.34);
     // the override exists only because Google Play forbids same-versionCode
     // APKs — we distribute via GitHub releases, not Play.
     splits {
