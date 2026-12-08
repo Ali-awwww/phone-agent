@@ -215,7 +215,6 @@ data class CommandsScreenState(
     val isHandedOver: Boolean = false,
     val statusNoticeAr: String = "",
     val showPlayFeatureDialog: Boolean = false,
-    val showAppPickerForGameplay: Boolean = false,
     val executionTruthReportAr: String? = null,
     val modelConnectionStatus: ModelConnectionStatus = ModelConnectionStatus.NotChecked,
     val appCheckDebugToken: String = "",
@@ -272,6 +271,22 @@ data class CommandsScreenState(
 
     val currentPendingFileBatch: FileCleanupBatch?
         get() = pendingFileBatches.getOrNull(currentFileBatchIndex)
+}
+
+/**
+ * v1.0.33 (SPEC-1.0.33 §8): نتائج تدفق اللعب الموثّقة — كل مسار في
+ * تدفق اللعب ينتهي بواحدة منها ولا شيء غيرها، وكل نتيجة لها نص واحد
+ * ملزم يُرسل عبر postPlayReply. لا نص جاهز ولا رد Gemini محادثة.
+ */
+sealed interface VerifiedPlayResult {
+    data class LaunchedVerified(val label: String) : VerifiedPlayResult
+    data class LaunchFailed(val label: String, val reasonAr: String) : VerifiedPlayResult
+    data class GameNotFound(val query: String) : VerifiedPlayResult
+    data class MultipleMatches(val query: String, val candidates: List<String>) : VerifiedPlayResult
+    data object NeedGameName : VerifiedPlayResult
+    data class FastGameDeclined(val label: String) : VerifiedPlayResult
+    data class GateBlocked(val explanationAr: String) : VerifiedPlayResult
+    data class LoopStopped(val reasonAr: String) : VerifiedPlayResult
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -446,6 +461,9 @@ class CommandsViewModel(
     private var lastSubmittedCommand: String? = null
     private var lastRecordedAudio: Pair<ByteArray, String>? = null
     private var lastGameplayGoal: String? = null
+    // v1.0.33: آخر لعبة أُطلقت بإطلاق موثّق ناجح — تُضبط فقط بعد تحقق
+    // المقدمة (§7.4)، لا قبل. الشريحة/البطاقة/الحوار تطلقها مباشرة.
+    private var lastLaunchedGame: InstalledAppInfo? = null
     private var fileBatchRunMovedCount: Int = 0
     private var fileBatchRunSkippedCount: Int = 0
     private var fileBatchRunFreedBytes: Long = 0L
@@ -1820,7 +1838,7 @@ class CommandsViewModel(
             is ChatRouteIntent.CreateMultipleTasksOrReminders -> handleCreateMultipleTasksOrReminders(route, cmdText)
             ChatRouteIntent.ListTasksAndReminders -> handleListTasks(cmdText)
             is ChatRouteIntent.CancelTaskOrReminder -> handleCancelTaskByQuery(route.queryText, cmdText)
-            is ChatRouteIntent.StartGameplay -> startGameplayGoal(route.goalText)
+            is ChatRouteIntent.StartGameplay -> startGameplayGoal(route.goalText, route.gameQuery, installedApps)
             is ChatRouteIntent.FileManagement -> handleFileManagement(route.queryText, cmdText)
             is ChatRouteIntent.LocalOpenApp -> handleLocalOpenApp(route, installedApps)
             is ChatRouteIntent.LocalDialPhone -> handleLocalDialPhone(route, cmdText)
@@ -3811,7 +3829,24 @@ class CommandsViewModel(
         _state.update { it.copy(showPlayFeatureDialog = false) }
     }
 
-    fun startGameplayGoal(goal: String) {
+    /**
+     * v1.0.33 (SPEC-1.0.33 §7): نقطة دخول تدفق اللعب الوحيدة — بلا منتقي
+     * أبداً. المسار: بوابة إمكانية الوصول → سؤال الاسم الوحيد عند غيابه
+     * → مطابقة الاسم ضد المثبتات فقط → تثبيت SLOW_PLAYER في الذاكرة
+     * فقط → رفض اللعبة السريعة المعروفة → إطلاق موثّق بالمقدمة →
+     * حلقة اللعب. كل رسالة وكيل في هذا التدفق تمر عبر postPlayReply
+     * (§8) ولا شيء غيرها.
+     *
+     * @param launchTimeoutMs مهلة انتظار المقدمة؛ الافتراضي 10 ثوانٍ
+     *   (GenericTaskConfig.GAME_LAUNCH_TIMEOUT_MS) — تُقصَّر في
+     *   الاختبارات فقط لتسريعها، والسلوك الإنتاجي واحد.
+     */
+    fun startGameplayGoal(
+        goal: String,
+        gameQuery: String? = null,
+        installedApps: List<InstalledAppInfo>? = null,
+        launchTimeoutMs: Long = GenericTaskConfig.GAME_LAUNCH_TIMEOUT_MS
+    ) {
         val resolvedGoal = goal.trim().ifBlank { return }
         val gate = GameAccessGate.checkBeforeGameplay(appContext)
         if (!gate.allowed) {
@@ -3825,90 +3860,227 @@ class CommandsViewModel(
             }
             return
         }
-        lastGameplayGoal = resolvedGoal
-        _state.update { it.copy(showPlayFeatureDialog = false, activeError = null, showAppPickerForGameplay = true) }
+        val query = gameQuery?.trim().takeUnless { it.isNullOrBlank() }
+        if (query == null) {
+            lastGameplayGoal = resolvedGoal
+            _state.update { it.copy(showPlayFeatureDialog = false, activeError = null) }
+            postPlayReply(VerifiedPlayResult.NeedGameName, resolvedGoal)
+            return
+        }
+        val installed = installedApps ?: _installedAppsByPackage.value.values.toList()
+        when (val match = AppNameMatcher.match(query, installed)) {
+            is AppMatchResult.NoMatch -> {
+                lastGameplayGoal = resolvedGoal
+                postPlayReply(VerifiedPlayResult.GameNotFound(query), resolvedGoal)
+            }
+            is AppMatchResult.MultipleMatches -> {
+                lastGameplayGoal = resolvedGoal
+                postPlayReply(
+                    VerifiedPlayResult.MultipleMatches(
+                        query = query,
+                        candidates = match.candidates.map { it.label }
+                    ),
+                    resolvedGoal
+                )
+            }
+            is AppMatchResult.SingleMatch -> {
+                val app = match.app
+                lastGameplayGoal = resolvedGoal
+                // تثبيت الوضع SLOW_PLAYER في حالة الذاكرة فقط — دون
+                // الكتابة فوق تفضيل علي المحفوظ (لا setPlaySubMode هنا).
+                // فرع DECLINE_ASSISTANT_NO_LOOP يصبح غير قابل للوصول
+                // عند الدخول؛ يبقى حارس الحلقة الداخلي دفاعاً ثانياً.
+                _state.update {
+                    it.copy(
+                        playSubMode = com.example.game.PlaySubMode.SLOW_PLAYER,
+                        showPlayFeatureDialog = false,
+                        activeError = null
+                    )
+                }
+                when (com.example.game.PlayModeGates.decideGameplayLoopEntry(
+                    com.example.game.PlaySubMode.SLOW_PLAYER,
+                    app.packageName
+                )) {
+                    com.example.game.GameplayLoopDecision.DECLINE_FAST_GAME -> {
+                        postPlayReply(VerifiedPlayResult.FastGameDeclined(app.label), resolvedGoal)
+                    }
+                    com.example.game.GameplayLoopDecision.DECLINE_ASSISTANT_NO_LOOP -> {
+                        // غير قابل للوصول: الوضع مثبّت SLOW_PLAYER أعلاه.
+                    }
+                    com.example.game.GameplayLoopDecision.ENTER -> {
+                        viewModelScope.launch {
+                            when (val result = launchGameVerified(app.packageName, app.label, launchTimeoutMs)) {
+                                is VerifiedPlayResult.LaunchedVerified -> {
+                                    lastLaunchedGame = app
+                                    postPlayReply(result, resolvedGoal)
+                                    delay(1200L)
+                                    startGameplayLoop("$resolvedGoal — التطبيق المختار: ${app.label}")
+                                }
+                                is VerifiedPlayResult.GateBlocked -> {
+                                    handleBlockedGameLaunch(
+                                        appLabel = app.label,
+                                        packageName = app.packageName,
+                                        explanationAr = result.explanationAr,
+                                        userCommand = resolvedGoal
+                                    )
+                                }
+                                else -> postPlayReply(result, resolvedGoal)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
-    fun dismissAppPickerForGameplay() {
-        _state.update { it.copy(showAppPickerForGameplay = false) }
+    /**
+     * v1.0.33 (§7.3): مدخل الشريحة/البطاقة/الحوار — آخر لعبة أُطلقت
+     * بإطلاق موثّق تُطلق مباشرة، وإلا السؤال الوحيد عن اسم اللعبة.
+     * لا ترسل «العب لعبة» كنص بعد اليوم.
+     */
+    fun playLastGameOrAsk() {
+        val last = lastLaunchedGame
+        if (last != null) {
+            startGameplayGoal("العب معي في لعبة ${last.label}", last.label)
+        } else {
+            postPlayReply(VerifiedPlayResult.NeedGameName, null)
+        }
+    }
+
+    /**
+     * v1.0.33 (§7.4): إطلاق لعبة موثّق بالمقدمة — القلب. الخطوات:
+     * بوابة الفتح → بناء الـ Intent → startActivity → خدمة إمكانية
+     * الوصول → انتظار المقدمة (نمط GameTaskDriver المشترك). النجاح =
+     * حزمة اللعبة في المقدمة فعلاً؛ أي فشل يعود LaunchFailed صريحاً
+     * ولا يُضبط isGameplayRunning ولا تُرسل أي رسالة نجاح. لا نية
+     * متجر هنا أبداً: الإطلاق من المثبتات فقط عبر createLaunchIntent،
+     * وإن ظهر المتجر في المقدمة بدل اللعبة فذلك فشل صريح (التعديل
+     * §17: حالة إعادة توجيه المتجر).
+     *
+     * @param foregroundProvider مزوّد المقدمة للاختبار فقط؛ الافتراضي
+     *   يقرأ خدمة إمكانية الوصول الحقيقية.
+     */
+    suspend fun launchGameVerified(
+        packageName: String,
+        label: String,
+        timeoutMs: Long = GenericTaskConfig.GAME_LAUNCH_TIMEOUT_MS,
+        foregroundProvider: (() -> String)? = null
+    ): VerifiedPlayResult {
+        val knownFolder = _installedAppsByPackage.value[packageName]?.folder
+        val gate = GameAccessGate.checkBeforeOpeningApp(
+            context = appContext,
+            packageName = packageName,
+            label = label,
+            knownFolder = knownFolder
+        )
+        if (!gate.allowed) {
+            return VerifiedPlayResult.GateBlocked(gate.explanationAr)
+        }
+        val launchIntent = AppOrganizer.createLaunchIntent(appContext, packageName)
+        if (launchIntent == null) {
+            val reason = "لعبة «$label» مثبّتة لكن لا تملك واجهة تشغيل مباشرة."
+            actionLogRepository.logAction(
+                title = "إطلاق موثّق للعبة «$label» — بلا واجهة تشغيل",
+                details = reason,
+                status = ActionStatus.FAILED,
+                actionType = "VERIFIED_GAME_LAUNCH"
+            )
+            return VerifiedPlayResult.LaunchFailed(label, reason)
+        }
+        runCatching { appContext.startActivity(launchIntent) }.onFailure {
+            val reason = "تعذّر فتح لعبة «$label» من النظام حالياً."
+            actionLogRepository.logAction(
+                title = "إطلاق موثّق للعبة «$label» — تعذّر الفتح",
+                details = reason,
+                status = ActionStatus.FAILED,
+                actionType = "VERIFIED_GAME_LAUNCH"
+            )
+            return VerifiedPlayResult.LaunchFailed(label, reason)
+        }
+        val service = ScreenStateBridge.getService()
+        if (service == null) {
+            val reason = StopRule.SERVICE_NOT_ENABLED.messageAr
+            actionLogRepository.logAction(
+                title = "إطلاق موثّق للعبة «$label» — الخدمة متوقفة",
+                details = reason,
+                status = ActionStatus.FAILED,
+                actionType = "VERIFIED_GAME_LAUNCH"
+            )
+            return VerifiedPlayResult.LaunchFailed(label, reason)
+        }
+        val provider = foregroundProvider
+            ?: { runCatching { service.getActivePackageName() }.getOrDefault("") }
+        val observed = com.example.executor.waitForForegroundPackage(provider, packageName, timeoutMs)
+        if (observed == packageName) {
+            actionLogRepository.logAction(
+                title = "تشغيل لعبة «$label» موثّق بالمقدمة",
+                details = "package=$packageName",
+                status = ActionStatus.SUCCESS,
+                actionType = "VERIFIED_GAME_LAUNCH"
+            )
+            return VerifiedPlayResult.LaunchedVerified(label)
+        }
+        val reason = if (observed == GenericTaskConfig.PLAY_STORE_PACKAGE) {
+            "فتحت لعبة «$label» لكن متجر Google Play ظهر أمامك بدل اللعبة — اللعبة لم تُفتح."
+        } else {
+            "فتحت لعبة «$label» لكنها لم تظهر في المقدمة خلال 10 ثوانٍ — توقفت بدل الاستمرار أعمى."
+        }
+        actionLogRepository.logAction(
+            title = "إطلاق موثّق للعبة «$label» — لم تظهر في المقدمة",
+            details = "observed=$observed | $reason",
+            status = ActionStatus.FAILED,
+            actionType = "VERIFIED_GAME_LAUNCH"
+        )
+        return VerifiedPlayResult.LaunchFailed(label, reason)
+    }
+
+    /**
+     * v1.0.33 (§8): نقطة الاختناق الواحدة لردود تدفق اللعب. كل نص
+     * يراه علي في هذا التدفق يُنتَج هنا فقط، من نتيجة تحقق فعلية،
+     * بنص واحد ملزم لكل نتيجة — لا نص جاهز ولا رد Gemini محادثة.
+     */
+    private fun postPlayReply(result: VerifiedPlayResult, userCommand: String? = null) {
+        val (text, type) = when (result) {
+            is VerifiedPlayResult.LaunchedVerified ->
+                "فتحت لعبة «${result.label}» وهي الآن في المقدمة — ألعب معك الآن." to ChatMessageType.TEXT
+            is VerifiedPlayResult.LaunchFailed ->
+                result.reasonAr to ChatMessageType.ERROR
+            is VerifiedPlayResult.GameNotFound ->
+                "لم أجد أي لعبة مثبّتة تطابق «${result.query}» على جهازك. تأكّد من الاسم أو قل «اعرض ألعابي»." to ChatMessageType.ERROR
+            is VerifiedPlayResult.MultipleMatches ->
+                "وجدت ${result.candidates.size} لعبات مطابقة لـ «${result.query}» (${result.candidates.joinToString("، ")}) — أيها تقصد؟ اكتب اسم اللعبة." to ChatMessageType.TEXT
+            VerifiedPlayResult.NeedGameName ->
+                "أي لعبة تريد أن ألعب معك؟ اذكر اسمها." to ChatMessageType.TEXT
+            is VerifiedPlayResult.FastGameDeclined ->
+                com.example.game.PlayModeGates.fastGameDeclineAr(result.label) to ChatMessageType.TEXT
+            is VerifiedPlayResult.GateBlocked ->
+                result.explanationAr to ChatMessageType.ERROR
+            is VerifiedPlayResult.LoopStopped ->
+                result.reasonAr to ChatMessageType.TEXT
+        }
+        viewModelScope.launch {
+            if (!userCommand.isNullOrBlank()) {
+                recordConversationTurn(userCommand, text)
+            }
+            chatHistoryRepository.addAgentMessage(text, type)
+            _state.update { it.copy(lastSpokenReply = text) }
+            speakIfEnabled(text)
+        }
     }
 
     fun dismissGameGateDialog() {
         _state.update { it.copy(gameGateBlockedState = null) }
     }
 
-    fun selectAppForGameplay(app: InstalledAppInfo) {
-        val chatGoal = lastGameplayGoal?.takeIf { it.isNotBlank() } ?: "العب لعبة"
-        val appGate = GameAccessGate.checkBeforeOpeningApp(
-            context = appContext,
-            packageName = app.packageName,
-            label = app.label,
-            knownFolder = app.folder
-        )
-        val gameplayGate = GameAccessGate.checkBeforeGameplay(appContext, app.label)
-        val blockedDecision = when {
-            !appGate.allowed -> appGate
-            !gameplayGate.allowed -> gameplayGate
-            else -> null
-        }
-        if (blockedDecision != null) {
-            viewModelScope.launch {
-                handleBlockedGameLaunch(
-                    appLabel = app.label,
-                    packageName = app.packageName,
-                    explanationAr = blockedDecision.explanationAr,
-                    userCommand = chatGoal
-                )
-            }
-            return
-        }
-
-        // v1.0.31 (N4): حارس اللعبة السريعة + استثناء «مساعد اللعبة»
-        // من حلقة اللعب (عمله عبر مهام مسمّاة خارج المباراة).
-        when (com.example.game.PlayModeGates.decideGameplayLoopEntry(_state.value.playSubMode, app.packageName)) {
-            com.example.game.GameplayLoopDecision.DECLINE_FAST_GAME -> {
-                _state.update { it.copy(showAppPickerForGameplay = false) }
-                viewModelScope.launch {
-                    chatHistoryRepository.addAgentMessage(
-                        com.example.game.PlayModeGates.fastGameDeclineAr(app.label),
-                        ChatMessageType.TEXT
-                    )
-                }
-                return
-            }
-            com.example.game.GameplayLoopDecision.DECLINE_ASSISTANT_NO_LOOP -> {
-                _state.update { it.copy(showAppPickerForGameplay = false) }
-                viewModelScope.launch {
-                    chatHistoryRepository.addAgentMessage(
-                        com.example.game.PlayModeGates.assistantInMatchDeclineAr(),
-                        ChatMessageType.TEXT
-                    )
-                }
-                return
-            }
-            com.example.game.GameplayLoopDecision.ENTER -> { /* متابعة */ }
-        }
-
-        val effectiveGoal = "$chatGoal — التطبيق المختار: ${app.label}"
-        _state.update { it.copy(showAppPickerForGameplay = false) }
-        val launched = launchAppFromChat(app.packageName, app.label)
-        if (!launched) return
-        viewModelScope.launch {
-            kotlinx.coroutines.delay(1200L)
-            startGameplayLoop(effectiveGoal)
-        }
-    }
-
-    private fun startGameplayLoop(goalText: String, skipIntroMessage: Boolean = false) {
-        // v1.0.31 (N4): «مساعد اللعبة» لا يدخل حلقة اللعب أبداً
-        // (المحرك يرفضه أيضاً عند بدء الحلقة — دفاع مزدوج).
+    private fun startGameplayLoop(goalText: String) {
+        // v1.0.33 (§7.6): «مساعد اللعبة» لا يدخل حلقة اللعب أبداً
+        // (المحرك يرفضه أيضاً عند بدء الحلقة — دفاع مزدوج). إن بدّل
+        // علي إليه أثناء حلقة جارية تتوقف الحلقة برسالة حالة حقيقية.
         if (_state.value.playSubMode == com.example.game.PlaySubMode.GAME_ASSISTANT) {
-            viewModelScope.launch {
-                chatHistoryRepository.addAgentMessage(
-                    com.example.game.PlayModeGates.assistantInMatchDeclineAr(),
-                    ChatMessageType.TEXT
-                )
-            }
+            postPlayReply(
+                VerifiedPlayResult.LoopStopped("توقفت عن اللعب — بدّلت إلى «مساعد اللعبة»."),
+                goalText
+            )
             return
         }
         activeTaskJob?.cancel()
@@ -3930,12 +4102,9 @@ class CommandsViewModel(
                     uiState = CommandsUiState.Idle
                 )
             }
-            if (!skipIntroMessage) {
-                val startMsg = "تولّيت اللعب الآن. يمكنك إيقافي أو إكمالي بنفسك في أي لحظة."
-                chatHistoryRepository.addAgentMessage(startMsg, ChatMessageType.GAME_STATUS)
-                speakIfEnabled(startMsg)
-            }
-
+            // v1.0.33 (§7.5): رسالة البدء الجاهزة «تولّيت اللعب الآن»
+            // محذوفة — رسالة الإطلاق الموثّق في §7.4 قالت ذلك أصلاً
+            // بعد تحقق المقدمة.
             try {
                 val result = generalGameEngine.runObserveAndActLoop(
                     goalAr = goalText,
@@ -4014,20 +4183,17 @@ class CommandsViewModel(
             status = ActionStatus.CANCELLED,
             actionType = "GAME_GATE_BLOCKED_ACCESSIBILITY"
         )
-        if (!userCommand.isNullOrBlank()) {
-            recordConversationTurn(userCommand, explanationAr)
-        }
-        chatHistoryRepository.addAgentMessage(explanationAr, ChatMessageType.ERROR)
+        // v1.0.33 (§8): رسالة المنع تمر عبر نقطة الاختناق الواحدة
+        // (GateBlocked) بصيغتها الحالية — دون تغيير سلوكها.
+        postPlayReply(VerifiedPlayResult.GateBlocked(explanationAr), userCommand)
         _state.update {
             it.copy(
                 uiState = CommandsUiState.Idle,
-                showAppPickerForGameplay = false,
                 showPlayFeatureDialog = false,
                 gameGateBlockedState = appLabel to explanationAr,
                 lastSpokenReply = explanationAr
             )
         }
-        speakIfEnabled(explanationAr)
     }
 
     fun launchAppFromChat(packageName: String, label: String): Boolean {
@@ -5188,8 +5354,7 @@ class CommandsViewModel(
 
                 if (directive.shouldAct && directive.continuePlaying) {
                     startGameplayLoop(
-                        goalText = command.ifBlank { previousGoal ?: "تابع اللعب على الشاشة الحالية" },
-                        skipIntroMessage = true
+                        goalText = command.ifBlank { previousGoal ?: "تابع اللعب على الشاشة الحالية" }
                     )
                 }
             } catch (e: CancellationException) {
@@ -5791,33 +5956,12 @@ class CommandsViewModel(
             return
         }
 
-        // لا يُرسل إلى Gemini أي بيانات خام؛ فقط ملخص مجهول الهوية عند موافقة المستخدم المعلنة
-        val finalSuggestion = if (memoryAndHabitPreferences.isAnonymizedHabitGeminiConsent()) {
-            val anonymized = habitLearningEngine.getAnonymizedSummaryIfConsented(nowMillis)
-            if (anonymized != null) {
-                // v1.0.29 (133): count the habit-refinement call.
-                val habitMeta = runCatching {
-                    geminiRepository.suggestNextHabitStepFromAnonymizedSummary(
-                        anonymizedSummary = anonymized.first,
-                        timeBucketAr = anonymized.second
-                    )
-                }.getOrNull()
-                habitMeta?.let { recordModelRouteUsage(it, "اقتراح عادة (Gemini)") }
-                val refinedReason = habitMeta?.value?.takeIf { it.isNotBlank() }
-                if (refinedReason != null) {
-                    localSuggestion.copy(
-                        reasonAr = "$refinedReason\n(${localSuggestion.suggestedCommand})",
-                        isFromGemini = true
-                    )
-                } else {
-                    localSuggestion
-                }
-            } else {
-                localSuggestion
-            }
-        } else {
-            localSuggestion
-        }
+        // v1.0.33 (§10.2): المصدر الوحيد لنص البطاقة هو القالب المحلي
+        // (اسم العادة + عدد التكرار + الفترة) — كل كلمة فيه قابلة
+        // للتتبع إلى سجل عادة مسجل. فرع تحسين Gemini محذوف: جمله
+        // العامة عن «استراحة» لا علاقة لها بالأمر المقترح، والتركيب
+        // من مصدرين هو التخربط نفسه.
+        val finalSuggestion = localSuggestion
 
         _state.update { it.copy(activePredictiveSuggestion = finalSuggestion) }
     }
