@@ -2008,7 +2008,7 @@ class CommandsViewModel(
                 }
                 val launched = runCatching { appContext.startActivity(launchIntent) }.isSuccess
                 val reply = if (launched) {
-                    "تم فتح «${app.label}» محلياً دون الحاجة إلى الشبكة."
+                    "تم فتح «${app.label}»."
                 } else {
                     "تعذّر فتح «${app.label}» من النظام حالياً."
                 }
@@ -2068,7 +2068,7 @@ class CommandsViewModel(
                     }
                     val opened = runCatching { appContext.startActivity(settingsIntent) }.isSuccess
                     val reply = if (opened) {
-                        "تم فتح إعدادات الجهاز محلياً دون الحاجة إلى الشبكة."
+                        "تم فتح إعدادات الجهاز."
                     } else {
                         "تعذر فتح إعدادات الجهاز حالياً."
                     }
@@ -2159,7 +2159,7 @@ class CommandsViewModel(
             null -> "إعدادات الواي فاي"
         }
         val reply = if (openedFallback) {
-            "فتحت لك لوحة $actionLabel محلياً دون الحاجة إلى الشبكة لتبديله مباشرة."
+            "فتحت لك لوحة $actionLabel لتبديله مباشرة."
         } else {
             "تعذر فتح لوحة إعدادات الواي فاي على هذا الجهاز."
         }
@@ -2193,7 +2193,7 @@ class CommandsViewModel(
         val label = ringerModeLabelAr(route.mode)
         val reply = when {
             audioManager == null -> "تعذّر الوصول إلى خدمة الصوت على هذا الجهاز."
-            applied == route.mode -> "تم ضبط وضع الرنين على «$label» محلياً دون الحاجة إلى الشبكة."
+            applied == route.mode -> "تم ضبط وضع الرنين على «$label»."
             applied != null -> "حاولت ضبط وضع الرنين على «$label» لكن الجهاز أعاد «${ringerModeLabelAr(applied)}» — قد يمنع وضع «عدم الإزعاج» التغيير."
             else -> "تعذّر تغيير وضع الرنين على هذا الجهاز."
         }
@@ -2271,7 +2271,7 @@ class CommandsViewModel(
         }
         val reply = when {
             appliedPercent >= 0 && kotlin.math.abs(appliedPercent - targetPercent) <= 3 ->
-                "تم ضبط سطوع الشاشة على $targetPercent% محلياً دون الحاجة إلى الشبكة.$clampedNote"
+                "تم ضبط سطوع الشاشة على $targetPercent%.$clampedNote"
             appliedPercent >= 0 ->
                 "حاولت ضبط السطوع على $targetPercent% لكن الجهاز أعاد $appliedPercent% — قد يمنع وضع السطوع التلقائي التغيير."
             else -> "تعذّر تغيير السطوع على هذا الجهاز."
@@ -2322,7 +2322,7 @@ class CommandsViewModel(
         }
         val opened = runCatching { appContext.startActivity(infoIntent) }.isSuccess
         val reply = if (opened) {
-            "فتحت لك صفحة معلومات «${targetApp.label}» محلياً دون الحاجة إلى الشبكة — انقر «التخزين» ثم «مسح ذاكرة التخزين المؤقت» لمسح الكاش."
+            "فتحت لك صفحة معلومات «${targetApp.label}» — انقر «التخزين» ثم «مسح ذاكرة التخزين المؤقت» لمسح الكاش."
         } else {
             "تعذّر فتح صفحة معلومات «${targetApp.label}» على هذا الجهاز."
         }
@@ -3114,13 +3114,12 @@ class CommandsViewModel(
     }
 
     private suspend fun handlePromptReminderDetails(userCommand: String) {
-        val reply = "بماذا تريدني أن أذكّرك ومتى؟ مثال: «ذكّرني بعد 10 دقائق بشرب الماء» أو «اضبط منبهاً للساعة 7:30 صباحاً». جهّزت لك بداية العبارة في مربع الكتابة."
+        val reply = "بماذا تريدني أن أذكّرك ومتى؟"
         recordConversationTurn(userCommand, reply)
         chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
         _state.update {
             it.copy(
                 uiState = CommandsUiState.Idle,
-                inputText = "ذكّرني بعد 10 دقائق بـ ",
                 lastSpokenReply = reply
             )
         }
@@ -3534,7 +3533,7 @@ class CommandsViewModel(
     private suspend fun handleListTasks(userCommand: String) {
         val active = chatHistoryRepository.getActiveTasks()
         if (active.isEmpty()) {
-            val reply = "لا توجد لديك تذكيرات أو مهام أو منبهات نشطة حالياً. يمكنك قول: «ذكّرني بعد 10 دقائق بشرب الماء»."
+            val reply = "لا توجد لديك تذكيرات أو مهام أو منبهات نشطة حالياً."
             recordConversationTurn(userCommand, reply)
             chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
             _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply) }
