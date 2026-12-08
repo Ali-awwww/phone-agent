@@ -190,6 +190,19 @@ class HabitLearningEngine(
         const val PREFIX_OPEN_APP = "فتح تطبيق: "
         private const val MIN_RECURRING_FREQUENCY = 2
 
+        /**
+         * v1.0.35 (U-01): اقتطاع عند حدّ كلمة لا وسطها — `take(60)` كان يقصّ
+         * اسم العادة في منتصف الكلمة فيظهر مكسوراً في جملة البطاقة الذكية.
+         * يعيد النص كما هو إن كان ≤ maxLength، وإلا يقصّ عند آخر مسافة
+         * عند الحد أو قبله؛ وإن لم توجد مسافة أصلاً يقصّ قصّاً صلباً.
+         */
+        fun truncateAtWordBoundary(text: String, maxLength: Int = 60): String {
+            val trimmed = text.trim()
+            if (trimmed.length <= maxLength) return trimmed
+            val cutAt = trimmed.lastIndexOf(' ', maxLength)
+            return if (cutAt > 0) trimmed.substring(0, cutAt).trim() else trimmed.take(maxLength)
+        }
+
         fun calendarDayToIso(calendarDayOfWeek: Int): Int = when (calendarDayOfWeek) {
             Calendar.MONDAY -> 1
             Calendar.TUESDAY -> 2
@@ -230,12 +243,12 @@ class HabitLearningEngine(
                         .removePrefix("فتح تطبيق «")
                         .substringBefore("»")
                         .trim()
-                    if (extracted.isNotBlank()) "$PREFIX_OPEN_APP$extracted" else cleanTitle.take(60)
+                    if (extracted.isNotBlank()) "$PREFIX_OPEN_APP$extracted" else truncateAtWordBoundary(cleanTitle)
                 }
                 type.startsWith("CHAT_ALARM") || type == "SET_ALARM" -> "ضبط منبه"
                 type.startsWith("CHAT_REMINDER") || type == "SET_REMINDER" -> "إنشاء تذكير"
                 type.startsWith("CHAT_TASK") -> "إضافة مهمة"
-                else -> cleanTitle.take(60)
+                else -> truncateAtWordBoundary(cleanTitle)
             }
         }
 
@@ -283,9 +296,9 @@ class HabitLearningEngine(
                     val app = clean.removePrefix(PREFIX_OPEN_APP).trim()
                     if (app.isNotBlank()) "افتح $app" else "اعرض تطبيقاتي"
                 }
-                clean == "ضبط منبه" -> "اعرض مهامي"
+                clean == "ضبط منبه" -> "اضبط منبه"
                 clean == "إنشاء تذكير" -> "ذكّرني"
-                clean == "إضافة مهمة" -> "اعرض مهامي"
+                clean == "إضافة مهمة" -> "أضف مهمة"
                 else -> clean
             }
         }
