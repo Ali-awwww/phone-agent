@@ -51,12 +51,11 @@ import com.example.files.formatFileSize
 import com.example.ui.theme.AppleBgNavy
 import com.example.ui.theme.AppleSeparator
 import com.example.ui.theme.AppleTeal
-import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleOnTeal
 import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTealSoft
 import com.example.ui.theme.AppleCardSecondary
 import com.example.ui.theme.AppleCardSurface
-import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCancelledContainer
@@ -138,7 +137,7 @@ fun FilePermissionExplanationDialog(
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppleTeal,
-                    contentColor = AppleTextPrimary
+                    contentColor = AppleOnTeal
                 )
             ) {
                 Text("منح صلاحية كل الملفات", fontWeight = FontWeight.Bold)
@@ -373,7 +372,7 @@ fun TrashBinContent(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AppleTeal,
-                            contentColor = AppleTextPrimary
+                            contentColor = AppleOnTeal
                         )
                     ) {
                         Icon(
@@ -489,7 +488,7 @@ fun TrashBinContent(
                                     shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = AppleTeal,
-                                        contentColor = AppleTextPrimary
+                                        contentColor = AppleOnTeal
                                     )
                                 ) {
                                     Icon(

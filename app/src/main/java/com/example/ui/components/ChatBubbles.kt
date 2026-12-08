@@ -81,12 +81,11 @@ import com.example.organizer.InstalledAppInfo
 import com.example.ui.theme.AppleBgNavy
 import com.example.ui.theme.AppleSeparator
 import com.example.ui.theme.AppleTeal
-import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleOnTeal
 import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTealSoft
 import com.example.ui.theme.AppleCardSecondary
 import com.example.ui.theme.AppleCardSurface
-import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCancelledContainer
@@ -268,7 +267,7 @@ fun ChatLiveExecutionBubble(
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = AppleTeal,
-                                contentColor = AppleTextPrimary
+                                contentColor = AppleOnTeal
                             ),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                         ) {
@@ -578,7 +577,7 @@ fun ChatMessageBubble(
                 Text(
                     text = displayedText,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (isUser) AppleTextPrimary else AppleTextPrimary,
+                    color = if (isUser) AppleOnTeal else AppleTextPrimary,
                     softWrap = true
                 )
 
@@ -667,7 +666,7 @@ fun ChatMessageBubble(
                 Text(
                     text = timeStr,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isUser) Color.White.copy(alpha = 0.78f) else AppleTextSecondary
+                    color = if (isUser) AppleOnTeal.copy(alpha = 0.78f) else AppleTextSecondary
                 )
             }
         }
@@ -909,7 +908,7 @@ private fun LiveStatusRow(
             text = value,
             style = MaterialTheme.typography.bodySmall,
             color = AppleTextPrimary,
-            maxLines = 2,
+            maxLines = 4,
             overflow = TextOverflow.Ellipsis,
             softWrap = true
         )

@@ -54,11 +54,10 @@ import com.example.habits.PredictiveSuggestion
 import com.example.ui.theme.AppleBgNavy
 import com.example.ui.theme.AppleSeparator
 import com.example.ui.theme.AppleTeal
-import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleOnTeal
 import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleCardSecondary
 import com.example.ui.theme.AppleCardSurface
-import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCancelledContainer
@@ -148,7 +147,7 @@ fun PredictiveSuggestionCard(
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppleTeal,
-                        contentColor = AppleTextPrimary
+                        contentColor = AppleOnTeal
                     )
                 ) {
                     Text(
@@ -249,10 +248,10 @@ fun MorningRoutineApprovalDialog(
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppleTeal,
-                    contentColor = AppleTextPrimary
+                    contentColor = AppleOnTeal
                 )
             ) {
-                Text("موافق، اعتمد الروتين الصباحي", fontWeight = FontWeight.Bold)
+                Text("موافق، اعتمد الروتين", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -551,7 +550,9 @@ fun MemoryAndHabitsManagementSection(
                     }
 
                     if (habits.isNotEmpty()) {
-                        habits.take(3).forEach { habit ->
+                        // v1.0.35 (U-07): show ALL habits — the header counts them all
+                        // and the dialog already scrolls; the old take(3) hid the rest.
+                        habits.forEach { habit ->
                             Text(
                                 text = "• ${habit.actionName} (${HabitLearningEngine.timeBucketArabic(habit.hourOfDay)} • ${habit.frequencyCount} مرات)",
                                 style = MaterialTheme.typography.labelSmall,

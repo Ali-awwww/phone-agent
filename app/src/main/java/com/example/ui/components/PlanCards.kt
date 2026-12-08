@@ -65,12 +65,11 @@ import com.example.model.StepActionType
 import com.example.model.StepStatus
 import com.example.ui.theme.AppleSeparator
 import com.example.ui.theme.AppleTeal
-import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleOnTeal
 import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTealSoft
 import com.example.ui.theme.AppleCardSecondary
 import com.example.ui.theme.AppleCardSurface
-import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusCyanInfoContainer
 import com.example.ui.theme.StatusCancelled
@@ -95,8 +94,7 @@ fun ApplePlanCard(
     ApplePanelCard(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("active_plan_card"),
-        glowAccent = true
+            .testTag("active_plan_card")
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -161,7 +159,7 @@ fun ApplePlanCard(
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppleTeal,
-                    contentColor = AppleTextPrimary
+                    contentColor = AppleOnTeal
                 )
             ) {
                 Icon(
@@ -304,8 +302,8 @@ private fun AppleStepRow(step: AgentPlanStep, isExecuting: Boolean) {
             modifier = Modifier.padding(10.dp),
             verticalAlignment = Alignment.Top
         ) {
-            // أيقونة داكنة فوق النيون السماوي، وبيضاء فوق الأخضر/الأحمر/الكهرماني
-            val stepIconTint = if (isDone || isFailed || isUnverified) Color.White else AppleTextPrimary
+            // أيقونة داكنة (AppleOnTeal) فوق التيل للخطوة الجارية/المعلّقة، وبيضاء فوق الأخضر/الأحمر/الكهرماني للمكتملة/الفاشلة/غير المؤكدة
+            val stepIconTint = if (isDone || isFailed || isUnverified) Color.White else AppleOnTeal
             Surface(
                 shape = CircleShape,
                 color = when {
@@ -558,7 +556,7 @@ fun SensitiveStepApprovalDialog(
                     .testTag("approve_sensitive_step_button"),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppleTeal,
-                    contentColor = AppleTextPrimary
+                    contentColor = AppleOnTeal
                 )
             ) {
                 Text(

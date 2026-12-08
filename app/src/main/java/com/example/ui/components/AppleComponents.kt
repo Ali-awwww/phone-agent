@@ -56,13 +56,11 @@ import com.example.ui.theme.AppleBgNavy
 import com.example.ui.theme.AppleCard
 import com.example.ui.theme.AppleSeparator
 import com.example.ui.theme.AppleTeal
-import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleOnTeal
 import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTealSoft
 import com.example.ui.theme.AppleCardSecondary
 import com.example.ui.theme.AppleCardSurface
-import com.example.ui.theme.AppleSeparator
-import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.PhoneAgentTheme
 import com.example.ui.theme.StatusCancelled
@@ -92,13 +90,14 @@ fun ApplePanelCard(
     modifier: Modifier = Modifier,
     containerColor: Color = AppleCardSurface,
     borderColor: Color = AppleSeparator,
-    glowAccent: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    // v1.0.29 Apple dark: ONE shared card (AppleCard). The glowAccent
-    // and borderColor parameters are kept for call-site compatibility
-    // and ignored — no neon outline anywhere. Content is a Column, so
+    // v1.0.29 Apple dark: ONE shared card (AppleCard). Content is a Column, so
     // a button that would squeeze a title goes BELOW it, never beside it.
+    // v1.0.35 (U-17): the dead glowAccent parameter is gone (it was documented
+    // ignored and never reached AppleCard). borderColor STAYS: 10 call sites
+    // pass it, and it is likewise ignored by AppleCard — removing it would
+    // mean touching all 10 for zero benefit.
     AppleCard(
         modifier = modifier,
         containerColor = containerColor,
@@ -212,7 +211,7 @@ fun PlayWithAgentPromoCard(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AppleTeal,
-                            contentColor = AppleTextPrimary
+                            contentColor = AppleOnTeal
                         )
                     ) {
                         Icon(
@@ -399,13 +398,13 @@ fun MiniChatBarShowcaseCard(
                     text = "سأنفّذ خطوة «ابدأ الآن» ثم أواصل اللعب.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                 )
             }
 
-            // الصف السفلي باتجاه RTL: حقل نص مستدير داكن + ميكروفون دائري + إرسال أزرق #007AFF
+            // الصف السفلي باتجاه RTL: حقل نص مستدير داكن + ميكروفون دائري + إرسال بتيل #14B8A6
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -449,7 +448,7 @@ fun MiniChatBarShowcaseCard(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Send,
                             contentDescription = "إرسال",
-                            tint = AppleTextPrimary,
+                            tint = AppleOnTeal,
                             modifier = Modifier.size(17.dp)
                         )
                     }
@@ -549,7 +548,7 @@ fun PlayFeatureInfoDialog(
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppleTeal,
-                    contentColor = AppleTextPrimary
+                    contentColor = AppleOnTeal
                 )
             ) {
                 Text("تولّي اللعب الآن", fontWeight = FontWeight.Bold)
@@ -651,7 +650,7 @@ fun GameAccessibilityGateDialog(
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppleTeal,
-                    contentColor = AppleTextPrimary
+                    contentColor = AppleOnTeal
                 )
             ) {
                 Text("فتح إعدادات إمكانية الوصول", fontWeight = FontWeight.Bold)
