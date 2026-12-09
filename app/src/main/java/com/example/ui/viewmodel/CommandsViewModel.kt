@@ -2366,7 +2366,7 @@ class CommandsViewModel(
         val packageName = route.packageName
         if (!packageName.isNullOrBlank()) {
             if (playStoreDriver.isInstalled(packageName)) {
-                val reply = "تطبيق «${route.appQuery}» مثبّت أصلاً على جهازك — لا حاجة لتنزيله. قل «افتح ${route.appQuery}» لفتحه."
+                val reply = storeAlreadyInstalledReply(route.appQuery)
                 actionLogRepository.logAction(
                     title = "تثبيت «${route.appQuery}» — مثبّت أصلاً",
                     details = "$packageName — لا حاجة لتنزيله.",
@@ -2388,7 +2388,7 @@ class CommandsViewModel(
         }
         // اسم فقط — بلا حزمة: بحث المتجر وعرض النتائج للاختيار.
         if (!playStoreDriver.openSearch(route.appQuery)) {
-            val reply = "تعذّر فتح بحث المتجر لـ «${route.appQuery}» — تأكد من اتصال الشبكة وأن المتجر يعمل."
+            val reply = storeSearchFailedReply(route.appQuery)
             actionLogRepository.logAction(
                 title = "تعذر فتح بحث المتجر: ${route.appQuery}",
                 details = reply,
@@ -2408,7 +2408,7 @@ class CommandsViewModel(
             emptyList()
         }
         if (results.isEmpty()) {
-            val reply = "فتحت بحث المتجر عن «${route.appQuery}» لكني لم أستطع قراءة النتائج من الشاشة — اختر التطبيق بنفسك من المتجر ثم افتح صفحته وقل «ثبّت هذا التطبيق»، أو أرسل اسم حزمته (com.…)."
+            val reply = storeResultsUnreadableReply(route.appQuery)
             actionLogRepository.logAction(
                 title = "بحث المتجر لـ «${route.appQuery}» — نتائج غير مقروءة",
                 details = reply,
@@ -2422,7 +2422,7 @@ class CommandsViewModel(
             return
         }
         val listed = results.mapIndexed { index, name -> "${index + 1}. $name" }.joinToString("\n")
-        val reply = "وجدت في المتجر لـ «${route.appQuery}»:\n$listed\nاختر التطبيق الصحيح — أرسل اسم حزمته (com.…‎) أو افتح صفحته في المتجر ثم قل «ثبّت هذا التطبيق». لن أثبّت أول نتيجة تلقائياً أبداً."
+        val reply = storeResultsFoundReply(route.appQuery, listed)
         actionLogRepository.logAction(
             title = "عرض نتائج بحث المتجر لـ «${route.appQuery}»",
             details = "النتائج: ${results.joinToString("، ")} — بانتظار اختيار علي.",
@@ -5955,7 +5955,7 @@ class CommandsViewModel(
         userCommand: String
     ) {
         if (!memoryAndHabitPreferences.isMorningRoutineApproved()) {
-            val promptMsg = "اختصار «الروتين الصباحي» جاهز! يرجى تأكيد الموافقة لمرة واحدة فقط لتشغيله بأمر واحد مستقبلاً: سأعرض لك مهامك الصباحية وتذكيرات اليوم وأبرز تطبيقاتك الصباحية دون تنفيذ أي إجراء محظور."
+            val promptMsg = morningRoutineApprovalPrompt()
             recordConversationTurn(userCommand, promptMsg)
             chatHistoryRepository.addAgentMessage(promptMsg, ChatMessageType.TEXT)
             _state.update {
@@ -6214,6 +6214,23 @@ class CommandsViewModel(
         internal const val KEEP_AFTER_TRUNCATION_TURNS = 20
         /** v1.0.29 (160): أقصى إعادة تخطيط حي لكل مهمة (واحدة لكل خطوة). */
         internal const val MAX_REPLANS_PER_TASK = 3
+
+        // v1.0.36 (A-02/A-03): نصوص الردود القصيرة — دوال نقية تُفحص
+        // مباشرة في الاختبار؛ الصياغة هنا هي المصدر الوحيد للرد.
+        internal fun morningRoutineApprovalPrompt(): String =
+            "«الروتين الصباحي» جاهز — موافقة واحدة فقط لتشغيله بأمر واحد. سأعرض مهامك وتذكيرات اليوم دون تنفيذ أي إجراء محظور."
+
+        internal fun storeAlreadyInstalledReply(appQuery: String): String =
+            "تطبيق «$appQuery» مثبّت أصلاً — قل «افتح $appQuery» لفتحه."
+
+        internal fun storeSearchFailedReply(appQuery: String): String =
+            "تعذّر فتح بحث المتجر لـ «$appQuery» — تأكد من اتصال الشبكة وأن المتجر يعمل."
+
+        internal fun storeResultsUnreadableReply(appQuery: String): String =
+            "بحث المتجر عن «$appQuery» مفتوح — اختر التطبيق، افتح صفحته ثم قل «ثبّت هذا التطبيق»، أو أرسل اسم حزمته (com.…)."
+
+        internal fun storeResultsFoundReply(appQuery: String, listed: String): String =
+            "وجدت في المتجر لـ «$appQuery»:\n$listed\nاختر التطبيق الصحيح — أرسل اسم حزمته (com.…\u200e) أو افتح صفحته ثم قل «ثبّت هذا التطبيق». لن أثبّت أول نتيجة تلقائياً أبداً."
 
         internal fun resolveTimeoutSeconds(tier: NetworkTier): Int = when (tier) {
             NetworkTier.WEAK_E_2G -> (com.example.data.ai.WEAK_NETWORK_COMMAND_TIMEOUT_MS / 1000L).toInt()
