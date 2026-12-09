@@ -60,6 +60,15 @@ data class GestureGateExecutionResult(
  * - يستخدم التطبيق كالإنسان (نقر، سحب، تمرير، انتظار، رجوع) ويتوقف فوراً عند طلب المستخدم.
  * - يعرض الحبّة العائمة فقط عندما يكون التطبيق المستهدف الخارجي في المقدمة، ويخفيها تماماً داخل تطبيق «وكيل الهاتف».
  */
+// v1.0.36 (A-04): ملخصا نهاية الجولة — نتيجة فقط بجملة قصيرة واحدة،
+// مع عدد الحركات ومؤشر الخطوة التالية؛ بلا مصطلحات داخلية
+// («حلقة المراقبة والتنفيذ»). دوال نقية تُفحص مباشرة في الاختبار.
+internal fun gameLoopDoneSummary(executedCount: Int): String =
+    "انتهت الجولة — نفّذت $executedCount حركات."
+
+internal fun gameLoopEndSummary(executedCount: Int): String =
+    "انتهت الجولة ($executedCount حركات) — اضغط «تولّي اللعب» لجولة جديدة أو أرسل توجيهاً."
+
 class GeneralGameEngine(
     private val context: Context,
     private val geminiRepository: GeminiRepository,
@@ -381,7 +390,7 @@ class GeneralGameEngine(
 
                 if (decision.action == GameGestureAction.DONE) {
                     val doneMsg = decision.reasonAr.ifBlank {
-                        "أنهيت جولة المساعدة في اللعب بعد تنفيذ $executedCount حركات."
+                        gameLoopDoneSummary(executedCount)
                     }
                     actionLogRepository.logAction(
                         title = "اكتمال جولة «العب مع الوكيل»",
@@ -443,7 +452,7 @@ class GeneralGameEngine(
                 executionController.delayRespectingPause(1000L)
             }
 
-            val endSummary = "نفّذ الوكيل $executedCount حركات في حلقة المراقبة والتنفيذ. يمكنك الضغط على «تولّي اللعب» لجولة جديدة أو إرسال توجيه محدد."
+            val endSummary = gameLoopEndSummary(executedCount)
             actionLogRepository.logAction(
                 title = "جولة «العب مع الوكيل» ($executedCount حركات)",
                 details = endSummary,
