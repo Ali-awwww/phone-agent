@@ -888,6 +888,11 @@ class AgentFloatingControlManager(private val context: Context) {
 
     fun isMiniChatOpen(): Boolean = currentMode == FloatingOverlayMode.MINI_CHAT
 
+    // v1.0.36 (A-01): وصول اختباري فقط — يقرأ الاختبار منه حالة الطي/التلميح
+    // بعد كل رد جديد دون كشف حقول العرض نفسها.
+    internal fun miniReplyBubbleForTest(): TextView? = miniReplyBubble
+    internal fun miniExpandHintVisibilityForTest(): Int? = miniExpandHint?.visibility
+
     suspend fun showMiniChat() {
         withContext(Dispatchers.Main) {
             switchModeInternal(FloatingOverlayMode.MINI_CHAT)
@@ -1160,6 +1165,9 @@ class AgentFloatingControlManager(private val context: Context) {
         onRetry: (() -> Unit)? = null
     ) {
         withContext(Dispatchers.Main) {
+            // v1.0.36 (A-01): كل رد جديد يبدأ مطوياً (6 أسطر) — الرد السابق
+            // الموسَّع بالضغط لا يبقى موسَّعاً للردود التالية.
+            miniReplyBubble?.maxLines = 6
             miniReplyBubble?.text = replyOneLine
             updateMiniExpandHint()
             val retryBtn = miniRetryBtn
