@@ -17,7 +17,7 @@
     <string name="voice_button_start">اضغط للتحدث</string>
     <string name="voice_button_listening">أستمع إليك الآن...</string>
     <string name="voice_conversation_toggle">محادثة صوتية</string>
-    <string name="command_input_hint">اكتب أمرك بالعربية... مثال: افتح واتساب أو اضبط منبهاً للساعة 7</string>
+    <string name="command_input_hint">اكتب أمرك بالعربية...</string>
     <string name="build_plan_button">تحليل وتجهيز الخطة</string>
     <string name="execute_all_button">تنفيذ الخطة خطوة بخطوة</string>
     <string name="execute_next_button">تنفيذ الخطوة التالية</string>
