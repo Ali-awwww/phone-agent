@@ -1,6 +1,7 @@
 // سياسة المساعد الصارمة — النطاق والممنوعات
 package com.example.policy
 
+import com.example.habits.HabitLearningEngine
 import com.example.model.AgentPlan
 import com.example.model.AgentPlanStep
 import com.example.model.StepActionType
@@ -536,7 +537,11 @@ class AgentPolicy {
             targetAppName.isNotBlank() &&
             isCacheClearOnly(combinedText)
         if (forbidden != null && !allowedCacheClearStep) {
-            val label = actionTitleAr.ifBlank { targetText.ifBlank { description } }.take(60)
+            // v1.0.36 (A-05): اقتطاع عند حدّ كلمة كالبطاقة الذكية (U-01) —
+            // `take(60)` كان يقصّ العنوان وسط الكلمة في رسالة الرفض نفسها.
+            val label = HabitLearningEngine.truncateAtWordBoundary(
+                actionTitleAr.ifBlank { targetText.ifBlank { description } }
+            )
             val plainReason = com.example.data.local.UserMemoryRepository.formatPlainPolicyRejection(
                 actionType = "POLICY_BLOCKED_${forbidden.name}",
                 category = forbidden
