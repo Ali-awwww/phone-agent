@@ -208,4 +208,23 @@ class AgentPolicyTest {
             )
         )
     }
+
+    // ---- v1.0.36 (A-05): policy-blocked label cut at a word boundary ----
+
+    @Test
+    fun `policy blocked label is cut at a word boundary not mid word`() {
+        // كلمة «التنزيلات» تعبر موضع الحرف 60 في العنوان.
+        val longTitle = "حذف كل الملفات المؤقتة والصور المكررة والقديمة من مجلد التنزيلات والاجتماعات الشهرية"
+        assertTrue(longTitle.length > 60)
+        val decision = policy.validateAction(
+            actionType = null,
+            targetText = "احذف تطبيق واتساب",
+            actionTitleAr = longTitle
+        )
+        assertFalse(decision.allowed)
+        val label = decision.reasonAr.substringAfter("«").substringBefore("»")
+        assertTrue("label must stay within 60 chars, was ${label.length}", label.length <= 60)
+        assertFalse("mid-word cut in label: '$label'", label.contains("التنز"))
+        assertTrue("label should end at a word boundary, was '$label'", label.endsWith("مجلد"))
+    }
 }
