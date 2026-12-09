@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
@@ -35,6 +36,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -110,7 +112,10 @@ fun PlayWithAgentPromoCard(
     onTakeOverPlayClick: () -> Unit,
     onExplainFeatureClick: () -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    // v1.0.36 (A-09): زر إغلاق اختياري — بلا قيمة يبقى شكل البطاقة
+    // كما كان تماماً (مواقع الاستخدام الأخرى لا تمرره).
+    onDismissClick: (() -> Unit)? = null
 ) {
     // v1.0.29 Apple dark: flat iOS card surface, subtle border —
     // the dark gradient is gone.
@@ -188,6 +193,24 @@ fun PlayWithAgentPromoCard(
                             )
                         }
                     }
+
+                // v1.0.36 (A-09): إغلاق نهائي — يظهر فقط حيث يُمرَّر
+                // المعالج (تبويب المحادثة)؛ محتوى البطاقة وأزرارها كما هي.
+                if (onDismissClick != null) {
+                    IconButton(
+                        onClick = onDismissClick,
+                        modifier = Modifier
+                            .testTag("play_promo_dismiss")
+                            .size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "إغلاق البطاقة",
+                            tint = AppleTextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
                 }
 
                 if (!compact) {
