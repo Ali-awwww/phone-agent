@@ -23,6 +23,14 @@ class ChatUiPreferences(context: Context) {
         prefs.edit().putBoolean(ChatUiPolicy.KEY_SAFETY_WARNING_SHOWN_ONCE, true).commit()
     }
 
+    // v1.0.36 (A-09): إغلاق بطاقة «العب مع الوكيل» نهائياً.
+    fun isPlayPromoDismissed(): Boolean =
+        prefs.getBoolean(ChatUiPolicy.KEY_PLAY_PROMO_DISMISSED, false)
+
+    fun markPlayPromoDismissed() {
+        prefs.edit().putBoolean(ChatUiPolicy.KEY_PLAY_PROMO_DISMISSED, true).commit()
+    }
+
     companion object {
         const val PREFS_NAME = "wakeel_chat_ui_settings"
     }
