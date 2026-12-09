@@ -243,7 +243,7 @@ class HabitLearningEngine(
                         .removePrefix("فتح تطبيق «")
                         .substringBefore("»")
                         .trim()
-                    if (extracted.isNotBlank()) "$PREFIX_OPEN_APP$extracted" else truncateAtWordBoundary(cleanTitle)
+                    if (extracted.isNotBlank()) truncateAtWordBoundary("$PREFIX_OPEN_APP$extracted") else truncateAtWordBoundary(cleanTitle)
                 }
                 type.startsWith("CHAT_ALARM") || type == "SET_ALARM" -> "ضبط منبه"
                 type.startsWith("CHAT_REMINDER") || type == "SET_REMINDER" -> "إنشاء تذكير"
