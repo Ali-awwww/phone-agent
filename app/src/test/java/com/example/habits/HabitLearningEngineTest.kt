@@ -59,6 +59,19 @@ class HabitLearningEngineTest {
         assertEquals("أ".repeat(60), cut)
     }
 
+    // ---- v1.0.36 (A-06): OPEN_APP branch is capped at a word boundary ----
+
+    @Test
+    fun `long open app title is cut at a word boundary not mid word`() {
+        // عنوان طويل لفتح تطبيق تتوسط كلمةٌ موضعَ الحرف 60.
+        val title = "فتح تطبيق «التقويم والمهام اليومية لمراجعة المواعيد والاجتماعات القادمة هذا الأسبوع»"
+        val name = HabitLearningEngine.normalizeActionLogToHabitName(log(title, "OPEN_APP"))
+        assertTrue(name != null)
+        assertTrue("card name must stay within 60 chars, was ${name!!.length}", name.length <= 60)
+        assertTrue("card name keeps the open-app prefix, was '$name'", name.startsWith("فتح تطبيق: "))
+        assertFalse("mid-word cut: '$name'", name.contains("الاجتماع"))
+    }
+
     // ---- U-03: suggested command matches the card ----
 
     @Test
