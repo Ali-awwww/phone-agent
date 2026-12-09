@@ -153,6 +153,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+// v1.0.36 (A-08): الأوامر الجاهزة الأربعة فقط، بالترتيب المقرر —
+// الأوامر الستة المحذوفة تبقى متاحة بالكتابة/الصوت. القائمة هنا
+// (لا داخل remember) ليُفحص محتواها وترتيبها مباشرة في الاختبار.
+internal val QUICK_PRESET_COMMANDS = listOf(
+    "الروتين الصباحي",
+    "لخّص يومي",
+    "ذكّرني",
+    "اعرض مهامي"
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CommandsScreen(
@@ -201,6 +211,11 @@ fun CommandsScreen(
     // v1.0.29 (36): حوار حديث اليوم — من إشعار الصباح.
     val hadithDialog by viewModel.hadithDialog.collectAsStateWithLifecycle()
     var showClearChatConfirmDialog by remember { mutableStateOf(false) }
+
+    // v1.0.36 (A-09): إغلاق بطاقة «العب مع الوكيل» نهائياً — يُقرأ العلم
+    // المحفوظ مرة واحدة عند التركيب، ويُحفظ عند الإغلاق فلا تعود البطاقة.
+    val chatUiPreferences = remember(context) { com.example.ui.ChatUiPreferences(context) }
+    var playPromoDismissed by remember { mutableStateOf(chatUiPreferences.isPlayPromoDismissed()) }
 
     // حاوية «الحالة» (v1.0.31، حكم ب): حاوية واحدة مطوية افتراضياً
     // (remember عادي — لا حاجة لحفظ الطي بين الجلسات)؛ لا حاوية أوضاع
@@ -310,20 +325,7 @@ fun CommandsScreen(
         }
     }
 
-    val quickSuggestions = remember {
-        listOf(
-            "الروتين الصباحي",
-            "لخّص يومي",
-            "سلة المهملات",
-            "اعرض ألعابي",
-            "تولّي اللعب",
-            "ماذا فعلت؟",
-            "ذكّرني",
-            "اضبط منبهاً للساعة 7:30 صباحاً",
-            "اعرض مهامي",
-            "ماذا في شاشتي؟"
-        )
-    }
+    val quickSuggestions = remember { QUICK_PRESET_COMMANDS }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -610,12 +612,18 @@ fun CommandsScreen(
                     }
                 }
 
-                item(key = "play_promo_card") {
-                    PlayWithAgentPromoCard(
-                        onTakeOverPlayClick = { viewModel.playLastGameOrAsk() },
-                        onExplainFeatureClick = { viewModel.openPlayFeatureDialog() },
-                        compact = displayMessages.isNotEmpty()
-                    )
+                if (!playPromoDismissed) {
+                    item(key = "play_promo_card") {
+                        PlayWithAgentPromoCard(
+                            onTakeOverPlayClick = { viewModel.playLastGameOrAsk() },
+                            onExplainFeatureClick = { viewModel.openPlayFeatureDialog() },
+                            compact = displayMessages.isNotEmpty(),
+                            onDismissClick = {
+                                chatUiPreferences.markPlayPromoDismissed()
+                                playPromoDismissed = true
+                            }
+                        )
+                    }
                 }
 
                 if (hasOlderMessages) {
@@ -715,7 +723,7 @@ fun CommandsScreen(
             }
 
             // 5) حاوية «اقتراحات جاهزة» (v1.0.31 §7.1.6): مطوية
-            // افتراضياً — نفس الأوامر العشر ونفس النقر، بلا زحام.
+            // افتراضياً — نفس الأوامر الأربعة (v1.0.36 A-08) ونفس النقر، بلا زحام.
             CollapsibleSection(
                 title = "اقتراحات جاهزة",
                 summary = "${quickSuggestions.size} أوامر جاهزة",
@@ -734,8 +742,7 @@ fun CommandsScreen(
                             selected = false,
                             enabled = !isAnyTaskRunning,
                             onClick = {
-                                if (suggestion == "تولّي اللعب") viewModel.playLastGameOrAsk()
-                                else viewModel.analyzeAndPlanCommand(suggestion)
+                                viewModel.analyzeAndPlanCommand(suggestion)
                             },
                             modifier = Modifier.heightIn(min = 38.dp),
                             shape = CircleShape,
