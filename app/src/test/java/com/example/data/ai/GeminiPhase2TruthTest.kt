@@ -129,6 +129,31 @@ class GeminiPhase2TruthTest {
     }
 
     @Test
+    fun `clarification question parses from plan json and malformed is dropped`() {
+        val repo = createRepo(dummyClient())
+        val ambiguous = repo.parsePlanJson(
+            "افتح التطبيق",
+            JSONObject(
+                """{"understandingSummaryAr":"غامض","spokenReplyAr":"أي تطبيق؟",
+                "steps":[],"clarificationQuestionAr":"أي تطبيق تقصد؟",
+                "clarificationOptionsAr":["واتساب","واتساب للأعمال"]}"""
+            )
+        )
+        assertEquals("أي تطبيق تقصد؟", ambiguous.clarification?.questionAr)
+        assertEquals(2, ambiguous.clarification?.optionsAr?.size)
+
+        val clear = repo.parsePlanJson(
+            "افتح واتساب",
+            JSONObject(
+                """{"understandingSummaryAr":"واضح","spokenReplyAr":"حاضر",
+                "steps":[],"clarificationQuestionAr":"",
+                "clarificationOptionsAr":[]}"""
+            )
+        )
+        assertEquals(null, clear.clarification)
+    }
+
+    @Test
     fun `F16 enforces a single overall timeout across the entire fallback model chain`() = runBlocking {
         val modelsStarted = mutableListOf<String>()
         val slowClient = object : GeminiModelClient {

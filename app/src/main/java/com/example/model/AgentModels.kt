@@ -172,6 +172,16 @@ data class AgentPlanStep(
     val connectorArgsJson: String = ""
 )
 
+/**
+ * 1.0.83: سؤال توضيحي واحد يقرره النموذج عند غموض حقيقي
+ * بدل خطة تخمينية — سؤال قصير وخيارات ٢-٤ قابلة للضغط.
+ * وجوده في الخطة يعني: لا تنفيذ قبل جواب علي.
+ */
+data class Clarification(
+    val questionAr: String,
+    val optionsAr: List<String>
+)
+
 data class AgentPlan(
     val originalCommand: String,
     val understandingSummaryAr: String,
@@ -179,7 +189,8 @@ data class AgentPlan(
     val steps: List<AgentPlanStep>,
     val hallucinationWarnings: List<String> = emptyList(),
     val isComplete: Boolean = false,
-    val isCancelled: Boolean = false
+    val isCancelled: Boolean = false,
+    val clarification: Clarification? = null
 )
 
 data class ScreenSnapshot(

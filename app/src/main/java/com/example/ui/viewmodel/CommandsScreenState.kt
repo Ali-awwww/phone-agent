@@ -66,6 +66,9 @@ data class CommandsScreenState(
     // always buttons next to the once-only confirm.
     val pendingApprovalGraduatedOptions: Boolean = false,
     val pendingTaskCancelConfirmation: AgentTaskEntity? = null,
+    // 1.0.83: سؤال توضيحي معلّق بانتظار جواب علي — يبقى
+    // معروضًا بلا مهلة تجميد ولا تنفيذ تخميني إن تجاهله.
+    val pendingClarification: PendingClarification? = null,
     val isExecuting: Boolean = false,
     val isBusyWorking: Boolean = false,
     val isGameplayRunning: Boolean = false,
@@ -149,3 +152,10 @@ sealed interface VerifiedPlayResult {
     data class LoopStopped(val reasonAr: String) : VerifiedPlayResult
 }
 
+
+/** مهمة أصلية + سؤال النموذج التوضيحي وخياراته (1.0.83). */
+data class PendingClarification(
+    val originalCommand: String,
+    val questionAr: String,
+    val optionsAr: List<String>
+)

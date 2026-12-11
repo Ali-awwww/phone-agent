@@ -203,8 +203,15 @@ private class FirebaseGeminiModelClient : GeminiModelClient {
         properties = mapOf(
             "understandingSummaryAr" to Schema.string("ملخص قصير بالعربية لفهم طلب المستخدم"),
             "spokenReplyAr" to Schema.string("رد طبيعي قصير وودود بالعربية ليُقرأ صوتياً للمستخدم"),
-            "steps" to buildStepsArraySchema()
-        )
+            "steps" to buildStepsArraySchema(),
+            // 1.0.83: سؤال توضيحي اختياري عند غموض حقيقي فقط.
+            "clarificationQuestionAr" to Schema.string("سؤال توضيحي واحد قصير بالعربية إن كان الطلب غامضًا فعلًا، وإلا فارغ"),
+            "clarificationOptionsAr" to Schema.array(
+                items = Schema.string("خيار جواب قصير"),
+                description = "٢-٤ خيارات جواب للسؤال التوضيحي، فارغة إن لا سؤال"
+            )
+        ),
+        optionalProperties = listOf("clarificationQuestionAr", "clarificationOptionsAr")
     )
 
     private val verificationSchema = Schema.obj(
@@ -985,7 +992,8 @@ class GeminiRepository internal constructor(
             "\"expectedScreenHint\":\"المتوقع على الشاشة\"," +
             "\"requiresApproval\":false," +
             "\"safetyReasonAr\":\"\",\"hour\":-1," +
-            "\"minute\":-1}]} — actionType من القيم الواردة " +
+            "\"minute\":-1}],\"clarificationQuestionAr\":\"\"," +
+            "\"clarificationOptionsAr\":[]} — actionType من القيم الواردة " +
             "في سياق الأدوات أعلاه حصرًا، وrequiresApproval=true " +
             "لأي إرسال أو حذف أو تغيير إعداد مهم."
 
@@ -1146,6 +1154,24 @@ class GeminiRepository internal constructor(
         }
     }
 
+    /**
+     * 1.0.83: تعليمة السؤال التوضيحي للمخطط — النموذج يقرر
+     * الغموض، والسؤال بديل عن التخمين لا عن الموافقة الحساسة:
+     * إجراء حساس واضح لا يُسأل عنه هنا، موافقته بوابتها القائمة.
+     */
+    private fun clarificationPromptAr(allow: Boolean): String =
+        if (!allow) {
+            "سبق أن سألت المستخدم سؤالًا توضيحيًا واحدًا وأجاب — لا تسأل مجددًا: " +
+                "اترك clarificationQuestionAr فارغًا وقرّر أنت أفضل تفسير وأنشئ الخطة."
+        } else {
+            "إن كان الطلب غامضًا فعلًا بحيث لا يمكن تنفيذه بثقة (هدف غير محدد، " +
+                "تطبيقان متشابهان، مرجع مثل «هذا» بلا سياق، فعل ناقص) فلا تخمّن: " +
+                "ضع سؤالًا واحدًا قصيرًا في clarificationQuestionAr مع ٢-٤ خيارات " +
+                "جواب قصيرة في clarificationOptionsAr واترك steps فارغة. إن كان " +
+                "الطلب واضحًا اتركهما فارغين وأنشئ الخطة كالمعتاد — لا سؤال عند " +
+                "الوضوح. السؤال للغموض فقط، لا بديلًا عن موافقة إجراء حساس واضح."
+        }
+
     suspend fun generateCommandPlan(
         userCommand: String,
         installedAppNames: List<String>,
@@ -1170,7 +1196,10 @@ class GeminiRepository internal constructor(
         // معرفة بالشاشات والأزرار لا من تخمين. null = لا تقرير مخزَّن
         // (الدخول الأول — يُبنى التقرير بعد فتح التطبيق ويُستخدم في
         // إعادة التخطيط). نص بنيوي فقط، يُفرك كغيره.
-        appReportText: String? = null
+        appReportText: String? = null,
+        // 1.0.83: سؤال توضيحي واحد كحد أقصى لكل مهمة — بعد
+        // جواب علي يُعاد التخطيط بهذا العلم مطفأً فيقرر النموذج.
+        allowClarification: Boolean = true
     ): ModelResponseMetadata<AgentPlan> {
         try {
             val isPrivacyOn = privacyPreferences?.isPrivacyModeEnabled() == true
@@ -1197,6 +1226,7 @@ class GeminiRepository internal constructor(
                     if (scrubbedReport.isNotBlank()) appendLine("تقرير التطبيق المستهدف: $scrubbedReport")
                     appendLine("قاعدة صريحة: لا تدّعِ إرسال رسالة أبداً — الوكيل يفتح واجهة الرسالة فقط والمستخدم هو من يرسل.")
                     append(connectorPlannerHintAr())
+                    appendLine(clarificationPromptAr(allowClarification))
                     appendLine("أنشئ خطة JSON موجزة جداً.")
                 }
             } else {
@@ -1208,6 +1238,7 @@ class GeminiRepository internal constructor(
                     if (scrubbedReport.isNotBlank()) appendLine("تقرير التطبيق المستهدف (شاشاته وأزراره وانتقالاته — بُني تلقائياً من الشاشات الحية): $scrubbedReport")
                     appendLine("قاعدة صريحة لخطوات الإرسال: لا تقل أبداً في الرد المنطوق إن رسالة أُرسلت — الوكيل يفتح واجهة الرسالة فقط والمستخدم هو من يرسل؛ قل «فتحت واجهة الرسالة لتُراجع وتُرسل». فالتحقق من التسليم يكون بقراءة الشاشة بعد الإرسال، لا بادعاء.")
                     append(connectorPlannerHintAr())
+                    appendLine(clarificationPromptAr(allowClarification))
                     appendLine("أنشئ خطة تنفيذ دقيقة خطوة بخطوة بصيغة JSON حسب المخطط المطلوب.")
                 }
             }
@@ -2447,11 +2478,21 @@ class GeminiRepository internal constructor(
             )
         }
 
+        // 1.0.83: سؤال توضيحي صالح الشكل فقط يصل للواجهة؛
+        // المشوه يُهمل وتسلك الخطة مسارها المعتاد.
+        val clarification = com.example.executor.ClarificationPolicy.validate(
+            questionAr = json.optString("clarificationQuestionAr", ""),
+            optionsAr = json.optJSONArray("clarificationOptionsAr")?.let { arr ->
+                (0 until arr.length()).map { arr.optString(it, "") }
+            } ?: emptyList()
+        )
+
         return AgentPlan(
             originalCommand = originalCommand,
             understandingSummaryAr = summary,
             spokenReplyAr = spoken,
-            steps = steps
+            steps = steps,
+            clarification = clarification
         )
     }
 

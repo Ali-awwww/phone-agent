@@ -1306,6 +1306,15 @@ fun CommandsScreen(
                 )
             }
 
+            // 1.0.83: سؤال توضيحي معلّق فوق صف الأوامر السريعة.
+            state.pendingClarification?.let { pending ->
+                com.example.ui.components.ClarificationCard(
+                    pending = pending,
+                    onAnswer = { viewModel.answerClarification(it) },
+                    onDismiss = { viewModel.dismissClarification() }
+                )
+            }
+
             // 5) صف أوامر سريعة واحد (1.0.70، تنظيف شاشة الأوامر):
             // المفضلة (نجمة) والاقتراحات الجاهزة مدمجة بلا ازدواج —
             // كانت حاوية اقتراحات دائمة + رقائق مفضلة في مكانين.

@@ -241,6 +241,62 @@ class PhoneAgentScreenshotsTest {
         savePng("commands-chat-cyberpunk-dark")
     }
 
+    // 1.0.83: بطاقة السؤال التوضيحي — ثيمان متناقضان + خط 1.3
+    // + تدقيق وصول (أهداف ≥48dp وأوصاف).
+    private fun setClarificationContent(
+        theme: AliThemeData, fontScale: Float = 1f
+    ) {
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(2f, fontScale)
+            ) {
+                AliTheme(theme = theme) {
+                    AliScreen {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            com.example.ui.components.ClarificationCard(
+                                pending = com.example.ui.viewmodel
+                                    .PendingClarification(
+                                        originalCommand = "افتح التطبيق",
+                                        questionAr = "أي تطبيق تقصد؟",
+                                        optionsAr = listOf(
+                                            "واتساب", "واتساب للأعمال"
+                                        )
+                                    ),
+                                onAnswer = {},
+                                onDismiss = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun clarificationCyberpunkDark() {
+        setClarificationContent(AliThemes.cyberpunkDark)
+        composeRule.onNodeWithTag("clarification_card").assertExists()
+        savePng("clarification-cyberpunk-dark")
+    }
+
+    @Test
+    fun clarificationIosLight() {
+        setClarificationContent(AliThemes.iosLight)
+        composeRule.onNodeWithTag("clarification_card").assertExists()
+        savePng("clarification-ios-light")
+    }
+
+    @Test
+    fun clarificationFont130() {
+        setClarificationContent(AliThemes.deepNight, fontScale = 1.3f)
+        composeRule.onNodeWithTag("clarification_card").assertExists()
+        savePng("clarification-font130")
+        assertNoA11yViolations("clarification")
+    }
+
     // 1.0.61: رقائق أوامر مفضلة + بحث محادثة مفتوح بنتائج.
     private fun seedFavorites() {
         com.example.ui.ChatUiPreferences(context).saveFavoriteCommands(

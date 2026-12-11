@@ -1188,7 +1188,7 @@ class CommandsViewModel(
                     _state.update { it.copy(statusNoticeAr = ask, lastSpokenReply = ask) }
                     speakIfEnabled(ask)
                 } else {
-                    analyzeAndPlanCommand(transcript)
+                    analyzeAndPlanCommand(transcript, treatAsClarificationAnswer = true)
                 }
             },
             onAudioRecordedFallback = { bytes, mime ->
@@ -1278,7 +1278,7 @@ class CommandsViewModel(
                                 inputText = localText
                             )
                         }
-                        analyzeAndPlanCommand(localText)
+                        analyzeAndPlanCommand(localText, treatAsClarificationAnswer = true)
                         return@launch
                     }
                     clearCachedRecordedAudio()
@@ -1455,7 +1455,10 @@ class CommandsViewModel(
 
     fun analyzeAndPlanCommand(
         commandOverride: String? = null,
-        addUserBubble: Boolean = true
+        addUserBubble: Boolean = true,
+        // 1.0.83: إدخال علي اليدوي/الصوتي أثناء سؤال توضيحي
+        // معلّق هو جوابه الحر، لا أمر جديد منفصل.
+        treatAsClarificationAnswer: Boolean = commandOverride == null
     ) {
         val command = (commandOverride ?: _state.value.inputText).trim()
         if (command.isEmpty()) {
@@ -1469,6 +1472,11 @@ class CommandsViewModel(
                     )
                 )
             }
+            return
+        }
+
+        if (treatAsClarificationAnswer && _state.value.pendingClarification != null) {
+            answerClarification(command)
             return
         }
 
@@ -1490,6 +1498,48 @@ class CommandsViewModel(
         }
     }
 
+    /**
+     * 1.0.83: جواب علي على السؤال التوضيحي (خيار مضغوط أو
+     * نص حر أو صوت) يكمل المهمة الأصلية عبر مسار الأوامر
+     * الكامل — سياسة وخطة وموافقات حساسة كما هي، فلا تجاوز
+     * موافقة عبر سؤال. سؤال واحد فقط: إعادة التخطيط بعلم
+     * clarificationAlreadyAsked فيقرر النموذج بعدها.
+     */
+    fun answerClarification(answerAr: String) {
+        val pending = _state.value.pendingClarification ?: return
+        val answer = answerAr.trim()
+        if (answer.isEmpty()) return
+        _state.update { it.copy(pendingClarification = null, inputText = "") }
+        activeTaskJob?.cancel()
+        executionJob?.cancel()
+        gameLoopJob?.cancel()
+        executionController.reset()
+        val combined = com.example.executor.ClarificationPolicy
+            .combinedCommand(pending.originalCommand, answer)
+        lastSubmittedCommand = combined
+        activeTaskJob = viewModelScope.launch {
+            chatHistoryRepository.addUserMessage(answer)
+            executeCommandInternal(
+                command = combined,
+                addUserBubble = false,
+                allowQueueWhenOffline = true,
+                clarificationAlreadyAsked = true
+            )
+        }
+    }
+
+    /** إلغاء السؤال المعلّق صراحة — بلا تنفيذ وبلا تخمين. */
+    fun dismissClarification() {
+        if (_state.value.pendingClarification == null) return
+        _state.update { it.copy(pendingClarification = null) }
+        val reply = "حسنًا، ألغيت السؤال ولم أنفّذ شيئًا. اكتب أمرك متى شئت."
+        viewModelScope.launch {
+            chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
+        }
+        _state.update { it.copy(lastSpokenReply = reply) }
+        speakIfEnabled(reply)
+    }
+
     // Plan presentation lives in CommandsTaskCoordinator; thin wrapper,
     // same signature and behavior.
     private suspend fun presentPlan(
@@ -1502,7 +1552,8 @@ class CommandsViewModel(
     internal suspend fun executeCommandInternal(
         command: String,
         addUserBubble: Boolean = true,
-        allowQueueWhenOffline: Boolean = true
+        allowQueueWhenOffline: Boolean = true,
+        clarificationAlreadyAsked: Boolean = false
     ): Boolean {
             // لعب-3: أوامر تسليم صوتية/نصية أثناء اللعب تسبق كل تخطيط.
             if (_state.value.isGameplayRunning || _state.value.isHandedOver) {
@@ -1794,11 +1845,44 @@ class CommandsViewModel(
                         onStatusUpdate = { statusMsg ->
                             _state.update { it.copy(statusNoticeAr = statusMsg, liveDoingNowAr = statusMsg) }
                         },
-                        appReportText = targetReportText
+                        appReportText = targetReportText,
+                        allowClarification = !clarificationAlreadyAsked
                     )
                     stopGeminiProgressTimer()
                     recordModelRouteUsage(planMeta, command)
                     val rawPlan = planMeta.value
+
+                    // 1.0.83: النموذج قرر الغموض — سؤال واحد
+                    // بخيارات بدل تنفيذ تخميني. يبقى معروضًا
+                    // بلا تجميد؛ الجواب يكمل المهمة الأصلية.
+                    if (com.example.executor.ClarificationPolicy
+                            .shouldAsk(rawPlan, clarificationAlreadyAsked)
+                    ) {
+                        val clarification = rawPlan.clarification!!
+                        val question = clarification.questionAr
+                        recordConversationTurn(command, question)
+                        chatHistoryRepository.addAgentMessage(
+                            question, ChatMessageType.TEXT
+                        )
+                        _state.update {
+                            it.copy(
+                                isBusyWorking = false,
+                                statusNoticeAr = "",
+                                liveDoingNowAr = "",
+                                liveNextStepAr = "",
+                                liveWaitingForUserAr = question,
+                                lastSpokenReply = question,
+                                uiState = CommandsUiState.Idle,
+                                pendingClarification = PendingClarification(
+                                    originalCommand = command,
+                                    questionAr = question,
+                                    optionsAr = clarification.optionsAr
+                                )
+                            )
+                        }
+                        speakIfEnabled(question)
+                        return true
+                    }
 
                     return presentPlan(rawPlan, installed, command, planSourceAr = "Gemini")
                 }
