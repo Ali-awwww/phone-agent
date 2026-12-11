@@ -414,6 +414,7 @@ fun SensitiveStepApprovalDialog(
     // offered it for this step (low-risk class only). The plain
     // confirm button below is the «مرة» (once) choice.
     showGraduatedOptions: Boolean = false,
+    graduatedScopeAr: String = "",
     onApproveForSession: () -> Unit = {},
     onApproveAlways: () -> Unit = {}
 ) {
@@ -524,9 +525,15 @@ fun SensitiveStepApprovalDialog(
                 // this block (the gate offers it for OPEN_APP only).
                 if (showGraduatedOptions) {
                     Text(
-                        text = "هذا الإجراء منخفض الخطر ويتكرر — يمكنك السماح به دون سؤال في كل مرة:",
+                        text = "سماح دائم لهذا النوع فقط" +
+                            if (graduatedScopeAr.isNotBlank()) {
+                                ": $graduatedScopeAr — دون سؤال في كل مرة."
+                            } else {
+                                " — دون سؤال في كل مرة."
+                            },
                         style = MaterialTheme.typography.labelSmall,
-                        color = AppleTextSecondary
+                        color = AppleTextSecondary,
+                        modifier = Modifier.testTag("graduated_scope_text")
                     )
                     OutlinedButton(
                         shape = aliButtonShape(),
@@ -548,10 +555,13 @@ fun SensitiveStepApprovalDialog(
                             .testTag("approve_always_button"),
                         border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleTeal.copy(alpha = 0.6f)))
                     ) {
-                        Text(text = "اسمح دائماً", color = AppleTeal)
+                        Text(text = "سماح دائم لهذا النوع", color = AppleTeal)
                     }
                     Text(
-                        text = "يمكنك إلغاء المنح من زر التراجع في سجل الأفعال.",
+                        text = "الدفع وكلمات المرور والرموز وحذف البيانات " +
+                            "لا تُسمح دائمًا أبدًا وتبقى بسؤال كل مرة. " +
+                            "يمكنك إلغاء السماح من «السماح الدائم» في " +
+                            "الإعدادات أو زر التراجع في سجل الأفعال.",
                         style = MaterialTheme.typography.labelSmall,
                         color = AppleTextSecondary
                     )

@@ -746,7 +746,41 @@ class CommandsViewModel(
                     putStringSet("always_fingerprints", fingerprints)
                 }
             }
+
+            // 1.0.87: تاريخ منح كل بصمة بجانبها (مفتاح d:<بصمة>).
+            override fun loadAlwaysGrants(): Map<String, Long> =
+                loadAlwaysFingerprints().associateWith {
+                    prefs.getLong("d:$it", 0L)
+                }
+
+            override fun saveAlwaysGrants(grants: Map<String, Long>) {
+                prefs.edit {
+                    putStringSet("always_fingerprints", grants.keys)
+                    val stale = prefs.all.keys.filter {
+                        it.startsWith("d:") &&
+                            it.removePrefix("d:") !in grants
+                    }
+                    stale.forEach { remove(it) }
+                    grants.forEach { (fp, atMs) -> putLong("d:$fp", atMs) }
+                }
+            }
         })
+        // 1.0.87: كل تنفيذ بسماح دائم/جلسة بلا سؤال يُسجَّل في
+        // تاريخ المهام — شفافية كاملة لما نُفّذ دون موافقة لحظية.
+        sensitiveActionGate.onGrantUsed = { fingerprint, step ->
+            viewModelScope.launch {
+                actionLogRepository.logAction(
+                    title = "نُفّذ بسماح دائم بلا سؤال: ${step.titleAr}",
+                    details = "النطاق: " +
+                        com.example.policy.GraduatedApprovalStore
+                            .scopeDescriptionAr(fingerprint) +
+                        ". يمكنك إلغاء السماح من «السماح الدائم» " +
+                        "في الإعدادات.",
+                    status = ActionStatus.SUCCESS,
+                    actionType = "PERMANENT_GRANT_USED"
+                )
+            }
+        }
         if (BuildConfig.DEBUG && initialTier != NetworkTier.OFFLINE) {
             checkModelConnection(isInitialSelfCheck = true)
         }
@@ -6047,6 +6081,7 @@ class CommandsViewModel(
                 // v1.0.27 (117): the gate offered graduated consent for
                 // this step (low-risk class only).
                 pendingApprovalGraduatedOptions = request.graduatedOptionsAllowed,
+                pendingApprovalGraduatedScopeAr = request.graduatedScopeAr,
                 statusNoticeAr = "بانتظار موافقتك: ${request.titleAr}"
             )
         }
@@ -6085,10 +6120,10 @@ class CommandsViewModel(
                     if (fingerprint != null &&
                         sensitiveActionGate.recordGraduatedApproval(fingerprint, scope)
                     ) {
-                        val scopeAr = if (scope == ApprovalScope.SESSION) "لهذه المحادثة" else "دائماً"
+                        val scopeAr = if (scope == ApprovalScope.SESSION) "لهذه المحادثة" else "سماح دائم"
                         actionLogRepository.logAction(
                             title = "منح موافقة $scopeAr على: ${request.titleAr}",
-                            details = "منح متدرج (117): لن يُسأل عن هذا الإجراء مجدداً $scopeAr. يمكن إلغاؤه من زر التراجع في سجل الأفعال.",
+                            details = "النطاق: ${request.graduatedScopeAr}. لن يُسأل عن هذا النوع مجدداً ($scopeAr). يمكن إلغاؤه من «السماح الدائم» في الإعدادات أو زر التراجع هنا.",
                             status = ActionStatus.SUCCESS,
                             actionType = "GRADUATED_APPROVAL_GRANTED",
                             canUndo = true,
@@ -6136,7 +6171,8 @@ class CommandsViewModel(
                         pendingApprovalPlan = null,
                         pendingApprovalNextStep = null,
                         pendingApprovalLogId = null,
-                        pendingApprovalGraduatedOptions = false
+                        pendingApprovalGraduatedOptions = false,
+                        pendingApprovalGraduatedScopeAr = ""
                     )
                 }
                 floatingControlManager.hideApprovalPrompt()

@@ -4,10 +4,10 @@ package com.example.policy
  * v1.0.27 (117/item 104): graduated consent — «مرة» / «لهذه المحادثة» /
  * «دائماً» for repeated LOW-RISK actions.
  *
- * HARD RULE (enforced here and in SensitiveActionGate): sensitive
- * actions (شراء / كلمة مرور / حذف / إرسال / تثبيت) NEVER get graduated
- * consent. The allow-list is exactly one action fingerprint prefix —
- * [GRADUATABLE_ACTION_PREFIX] (`OPEN_APP:`, opening an app) — and
+ * HARD RULE (enforced here and in SensitiveActionGate): hard-sensitive
+ * actions (دفع/شراء / كلمة مرور ورموز / حذف بيانات) NEVER get
+ * graduated consent. The allow-list is the narrow fingerprint
+ * prefixes below (1.0.87 سماح دائم بأمر علي) — and
  * [grant] refuses anything else. A grant never overrides the policy
  * gate either: SensitiveActionGate.authorizeStep runs the policy check
  * before consulting this store.
@@ -35,6 +35,15 @@ enum class ApprovalScope {
 interface GraduationPersistence {
     fun loadAlwaysFingerprints(): Set<String>
     fun saveAlwaysFingerprints(fingerprints: Set<String>)
+
+    // 1.0.87: تواريخ المنح مع البصمات (قائمة الإدارة تعرض تاريخ
+    // المنح). الافتراضي توافق خلفي: بصمات بلا تاريخ معروف (0).
+    fun loadAlwaysGrants(): Map<String, Long> =
+        loadAlwaysFingerprints().associateWith { 0L }
+
+    fun saveAlwaysGrants(grants: Map<String, Long>) {
+        saveAlwaysFingerprints(grants.keys)
+    }
 }
 
 class GraduatedApprovalStore(
@@ -50,9 +59,36 @@ class GraduatedApprovalStore(
         // exact recipient/setting; gate re-verifies each step.
         const val SEND_TO_PREFIX = "SEND_TO:"
         const val TOGGLE_SETTING_PREFIX = "TOGGLE_SETTING:"
+        // 1.0.87 (سماح دائم بأمر علي): ضغط/كتابة داخل تطبيق
+        // محدد بالاسم، وأداة موصّل MCP محددة بالموصّل والأداة.
+        // النطاق أضيق ما يمكن — لا سماح عام شامل أبدًا.
+        const val TAP_IN_APP_PREFIX = "TAP_IN_APP:"
+        const val TYPE_IN_APP_PREFIX = "TYPE_IN_APP:"
+        const val MCP_TOOL_PREFIX = "MCP_TOOL:"
         val GRADUATABLE_PREFIXES = listOf(
-            GRADUATABLE_ACTION_PREFIX, SEND_TO_PREFIX, TOGGLE_SETTING_PREFIX
+            GRADUATABLE_ACTION_PREFIX, SEND_TO_PREFIX, TOGGLE_SETTING_PREFIX,
+            TAP_IN_APP_PREFIX, TYPE_IN_APP_PREFIX, MCP_TOOL_PREFIX
         )
+
+        /** وصف عربي صريح لنطاق بصمة منح — للعرض قبل المنح وفي الإدارة. */
+        fun scopeDescriptionAr(fingerprint: String): String {
+            val target = fingerprint.substringAfter(':', "")
+            return when {
+                fingerprint.startsWith(GRADUATABLE_ACTION_PREFIX) ->
+                    "فتح تطبيق «$target» فقط"
+                fingerprint.startsWith(SEND_TO_PREFIX) ->
+                    "الإرسال إلى «$target» فقط"
+                fingerprint.startsWith(TOGGLE_SETTING_PREFIX) ->
+                    "تبديل إعداد «$target» فقط"
+                fingerprint.startsWith(TAP_IN_APP_PREFIX) ->
+                    "الضغط داخل تطبيق «$target» فقط"
+                fingerprint.startsWith(TYPE_IN_APP_PREFIX) ->
+                    "الكتابة داخل تطبيق «$target» فقط"
+                fingerprint.startsWith(MCP_TOOL_PREFIX) ->
+                    "أداة الموصّل «${target.replace("/", " / ")}» فقط"
+                else -> fingerprint
+            }
+        }
     }
 
     private val grants = mutableMapOf<String, Grant>()
@@ -99,11 +135,29 @@ class GraduatedApprovalStore(
         grants.values.filter { it.scope == ApprovalScope.ALWAYS }.map { it.fingerprint }.toSet()
 
     @Synchronized
+    fun persistedGrants(): Map<String, Long> =
+        grants.values.filter { it.scope == ApprovalScope.ALWAYS }
+            .associate { it.fingerprint to it.grantedAtMs }
+
+    /** 1.0.87: إلغاء كل المنح (دائمة وجلسة) — زر «إلغاء الكل». */
+    @Synchronized
+    fun revokeAll(): Int {
+        val count = grants.size
+        grants.clear()
+        return count
+    }
+
+    @Synchronized
     fun loadPersisted(fingerprints: Set<String>, atMs: Long = nowMs()) {
-        for (fp in fingerprints) {
+        loadPersisted(fingerprints.associateWith { atMs })
+    }
+
+    @Synchronized
+    fun loadPersisted(grantsByFingerprint: Map<String, Long>) {
+        for ((fp, grantedAtMs) in grantsByFingerprint) {
             if (GRADUATABLE_PREFIXES.any { fp.startsWith(it) } &&
                 fp.substringAfter(':').isNotBlank()) {
-                grants[fp] = Grant(fp, ApprovalScope.ALWAYS, atMs)
+                grants[fp] = Grant(fp, ApprovalScope.ALWAYS, grantedAtMs)
             }
         }
     }

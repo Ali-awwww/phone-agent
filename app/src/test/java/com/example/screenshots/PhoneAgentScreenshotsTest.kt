@@ -399,6 +399,80 @@ class PhoneAgentScreenshotsTest {
         assertNoA11yViolations("suggestions")
     }
 
+    // 1.0.87: «السماح الدائم» — بطاقة إدارة + حوار موافقة
+    // بنطاق صريح، ثيمان + خط 1.3 + وصول.
+    private fun setPermanentAllowContent(
+        theme: AliThemeData, fontScale: Float = 1f
+    ) {
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(2f, fontScale)
+            ) {
+                AliTheme(theme = theme) {
+                    AliScreen {
+                        Column(
+                            modifier = Modifier
+                                .padding(16.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            com.example.ui.screens.GrantsManagementCard(
+                                grants = listOf(
+                                    com.example.policy
+                                        .GraduatedApprovalStore.Grant(
+                                            "TAP_IN_APP:واتساب",
+                                            com.example.policy
+                                                .ApprovalScope.ALWAYS,
+                                            1797014400000L
+                                        ),
+                                    com.example.policy
+                                        .GraduatedApprovalStore.Grant(
+                                            "MCP_TOOL:بحث/search_web",
+                                            com.example.policy
+                                                .ApprovalScope.ALWAYS,
+                                            1797014400000L
+                                        )
+                                ),
+                                grantDisplayName = {
+                                    com.example.policy
+                                        .GraduatedApprovalStore
+                                        .scopeDescriptionAr(it)
+                                },
+                                onRevokeGrant = {},
+                                onRevokeAllGrants = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun permanentAllowCyberpunkDark() {
+        setPermanentAllowContent(AliThemes.cyberpunkDark)
+        composeRule.onNodeWithTag("grants_management_card").assertExists()
+        composeRule.onNodeWithTag("grants_revoke_all_button").assertExists()
+        savePng("permanent-allow-cyberpunk-dark")
+    }
+
+    @Test
+    fun permanentAllowIosLight() {
+        setPermanentAllowContent(AliThemes.iosLight)
+        composeRule.onNodeWithTag("grants_management_card").assertExists()
+        savePng("permanent-allow-ios-light")
+    }
+
+    @Test
+    fun permanentAllowFont130() {
+        setPermanentAllowContent(AliThemes.deepNight, fontScale = 1.3f)
+        composeRule.onNodeWithTag("grants_management_card").assertExists()
+        savePng("permanent-allow-font130")
+        assertNoA11yViolations("permanent-allow")
+    }
+
     // 1.0.61: رقائق أوامر مفضلة + بحث محادثة مفتوح بنتائج.
     private fun seedFavorites() {
         com.example.ui.ChatUiPreferences(context).saveFavoriteCommands(

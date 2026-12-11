@@ -327,7 +327,8 @@ fun toolCallToStep(
             expectedScreenHint = "نتيجة أداة الموصّل",
             requiresApproval = true,
             safetyReasonAr = "كل نداء أداة موصّل خارجي يتطلب موافقتك " +
-                "الصريحة قبل تنفيذه، بلا تخرّج موافقة.",
+                "الصريحة قبل تنفيذه، إلا بسماح دائم منحته " +
+                "بنفسك لهذه الأداة بالاسم.",
             connectorId = connectorDeclaration.connectorId,
             connectorToolName = connectorDeclaration.toolName,
             connectorArgsJson = arguments.toString()

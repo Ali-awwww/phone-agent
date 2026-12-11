@@ -816,12 +816,13 @@ fun PermissionsScreen(
             }
 
             // v1.0.29 (161): إدارة المنح — قائمة منح التدرّج مع إبطال لكل منحة.
-            if (showSection("منح موافقة دائما تدرج إبطال أمان")) {
+            if (showSection("سماح دائم منح موافقة دائما تدرج إلغاء أمان")) {
             item {
                 GrantsManagementCard(
                     grants = grants,
                     grantDisplayName = { viewModel.grantDisplayName(it) },
-                    onRevokeGrant = { viewModel.revokeGrant(it) }
+                    onRevokeGrant = { viewModel.revokeGrant(it) },
+                    onRevokeAllGrants = { viewModel.revokeAllGrants() }
                 )
             }
             }
@@ -1331,11 +1332,13 @@ private fun AssistantRoleCard(
 // ALWAYS) listed with a per-grant revoke. ONCE approvals never appear
 // here — they are spent by their own step and never stored.
 @Composable
-private fun GrantsManagementCard(
+internal fun GrantsManagementCard(
     grants: List<com.example.policy.GraduatedApprovalStore.Grant>,
     grantDisplayName: (String) -> String,
-    onRevokeGrant: (String) -> Unit
+    onRevokeGrant: (String) -> Unit,
+    onRevokeAllGrants: () -> Unit = {}
 ) {
+    var confirmRevokeAll by remember { mutableStateOf(false) }
     GroupedContainer(
         title = stringResource(R.string.grants_title),
         count = if (grants.isEmpty()) null else grants.size.toString(),
@@ -1376,6 +1379,25 @@ private fun GrantsManagementCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = AppleTextSecondary
                         )
+                        Text(
+                            text = if (grant.grantedAtMs > 0L) {
+                                stringResource(
+                                    R.string.grants_granted_at,
+                                    "\u2066" + java.text.SimpleDateFormat(
+                                        "yyyy-MM-dd HH:mm",
+                                        java.util.Locale.US
+                                    ).format(
+                                        java.util.Date(grant.grantedAtMs)
+                                    ) + "\u2069"
+                                )
+                            } else {
+                                stringResource(
+                                    R.string.grants_granted_at_unknown
+                                )
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AppleTextSecondary
+                        )
                     }
                     DangerAction(
                         text = stringResource(R.string.grants_revoke_button),
@@ -1383,7 +1405,48 @@ private fun GrantsManagementCard(
                     )
                 }
             }
+            GroupDivider()
+            GroupButtons {
+                DangerAction(
+                    text = stringResource(R.string.grants_revoke_all_button),
+                    onClick = { confirmRevokeAll = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("grants_revoke_all_button")
+                )
+            }
         }
+    }
+    if (confirmRevokeAll) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmRevokeAll = false },
+            title = {
+                Text(
+                    stringResource(R.string.grants_revoke_all_confirm_title)
+                )
+            },
+            text = {
+                Text(
+                    stringResource(R.string.grants_revoke_all_confirm_body)
+                )
+            },
+            confirmButton = {
+                DangerAction(
+                    text = stringResource(R.string.grants_revoke_all_button),
+                    onClick = {
+                        confirmRevokeAll = false
+                        onRevokeAllGrants()
+                    },
+                    modifier = Modifier.testTag("grants_revoke_all_confirm")
+                )
+            },
+            dismissButton = {
+                SecondaryAction(
+                    text = "تراجع",
+                    onClick = { confirmRevokeAll = false }
+                )
+            }
+        )
     }
 }
 

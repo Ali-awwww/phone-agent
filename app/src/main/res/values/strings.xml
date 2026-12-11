@@ -71,12 +71,17 @@
     <string name="assistant_role_not_held_badge">غير مفعّل</string>
 
     <!-- إدارة المنح (v1.0.29، البند 161) -->
-    <string name="grants_title">الموافقات الدائمة</string>
-    <string name="grants_subtitle">التطبيقات التي وافقتَ أن يفتحها الوكيل دون سؤال في كل مرة — يمكنك إبطال أي موافقة من هنا.</string>
-    <string name="grants_empty">لا توجد موافقات دائمة — كل موافقة تُطلب عند الحاجة.</string>
-    <string name="grants_revoke_button">إبطال</string>
+    <string name="grants_title">السماح الدائم</string>
+    <string name="grants_subtitle">أنواع محددة بنطاق ضيّق وافقتَ أن ينفّذها الوكيل دون سؤال في كل مرة (فتح تطبيق، إرسال لمستلم، تبديل إعداد، ضغط/كتابة داخل تطبيق، أداة موصّل بالاسم). الدفع وكلمات المرور والرموز وحذف البيانات لا تُسمح دائمًا أبدًا وتبقى بسؤال كل مرة. كل تنفيذ بسماح دائم يُسجَّل في تاريخ المهام، ويمكنك إلغاء أي سماح من هنا.</string>
+    <string name="grants_empty">لا يوجد سماح دائم — كل موافقة تُطلب عند الحاجة.</string>
+    <string name="grants_revoke_button">إلغاء</string>
+    <string name="grants_revoke_all_button">إلغاء الكل</string>
+    <string name="grants_revoke_all_confirm_title">إلغاء كل السماح الدائم؟</string>
+    <string name="grants_revoke_all_confirm_body">سيعود الوكيل لسؤالك قبل كل إجراء من هذه الأنواع. لا يتأثر أي شيء آخر.</string>
+    <string name="grants_granted_at">مُنح في %1$s</string>
+    <string name="grants_granted_at_unknown">تاريخ المنح غير معروف (منح قبل 1.0.87)</string>
     <string name="grants_session_badge">لهذه الجلسة (24 ساعة)</string>
-    <string name="grants_always_badge">دائماً</string>
+    <string name="grants_always_badge">سماح دائم</string>
 
     <!-- كلمة التنبيه (v1.0.29، البند 33) -->
     <string name="wakeword_title">كلمة التنبيه</string>

@@ -1701,6 +1701,7 @@ fun CommandsScreen(
             // confirm button; the session/always buttons appear only
             // when the gate offered them for this step.
             showGraduatedOptions = state.pendingApprovalGraduatedOptions,
+            graduatedScopeAr = state.pendingApprovalGraduatedScopeAr,
             onApproveForSession = { viewModel.resolveApproval(true, ApprovalScope.SESSION) },
             onApproveAlways = { viewModel.resolveApproval(true, ApprovalScope.ALWAYS) },
             onApprove = { viewModel.resolveApproval(true) },

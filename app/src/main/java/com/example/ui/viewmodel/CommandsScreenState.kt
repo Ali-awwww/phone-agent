@@ -65,6 +65,7 @@ data class CommandsScreenState(
     // step (low-risk class only) — the dialog then shows the session /
     // always buttons next to the once-only confirm.
     val pendingApprovalGraduatedOptions: Boolean = false,
+    val pendingApprovalGraduatedScopeAr: String = "",
     val pendingTaskCancelConfirmation: AgentTaskEntity? = null,
     // 1.0.83: سؤال توضيحي معلّق بانتظار جواب علي — يبقى
     // معروضًا بلا مهلة تجميد ولا تنفيذ تخميني إن تجاهله.

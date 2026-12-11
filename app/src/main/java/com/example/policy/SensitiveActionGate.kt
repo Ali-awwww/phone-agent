@@ -25,7 +25,10 @@ data class SensitiveActionRequest(
     // v1.0.27 (117): true only when the gate's isGraduatableLowRisk
     // allows graduated consent for this step — the dialog then offers
     // «لهذه المحادثة» / «دائماً» next to the plain once-only approval.
-    val graduatedOptionsAllowed: Boolean = false
+    val graduatedOptionsAllowed: Boolean = false,
+    // 1.0.87: وصف نطاق السماح الدائم بالضبط («الضغط داخل
+    // تطبيق واتساب فقط») — يظهر في حوار الموافقة قبل المنح.
+    val graduatedScopeAr: String = ""
 )
 
 /**
@@ -123,6 +126,11 @@ class SensitiveActionGate(
     @Volatile
     private var graduationPersistence: GraduationPersistence? = null
 
+    // 1.0.87: شفافية — كل تنفيذ بسماح دائم/جلسة بلا سؤال
+    // يُبلَّغ هنا ليُسجَّل في تاريخ المهام (ماذا نُفّذ ومتى).
+    @Volatile
+    var onGrantUsed: ((fingerprint: String, step: AgentPlanStep) -> Unit)? = null
+
     fun setApprovalHandler(handler: SensitiveApprovalHandler?) {
         approvalHandler = handler
     }
@@ -130,7 +138,8 @@ class SensitiveActionGate(
     fun setGraduationPersistence(persistence: GraduationPersistence?) {
         graduationPersistence = persistence
         if (persistence != null) {
-            val stored = runCatching { persistence.loadAlwaysFingerprints() }.getOrDefault(emptySet())
+            val stored = runCatching { persistence.loadAlwaysGrants() }
+                .getOrDefault(emptyMap())
             graduationStore.loadPersisted(stored)
         }
     }
@@ -161,6 +170,30 @@ class SensitiveActionGate(
             StepActionType.CHANGE_SETTING ->
                 benignSettingKey(step) != null &&
                     !isSensitiveTapTarget(step.titleAr, step.descriptionAr)
+            // 1.0.87: ضغط/كتابة داخل تطبيق محدد بالاسم — فقط
+            // حين الهدف نفسه غير حساس (زر إرسال/حذف/دفع لا
+            // يُسمح دائمًا أبدًا ويبقى بسؤال كل مرة).
+            StepActionType.TAP_ELEMENT, StepActionType.INPUT_TEXT ->
+                step.targetAppName.isNotBlank() &&
+                    !isSensitiveTapTarget(
+                        step.targetQueryOrText, step.targetLabelAr,
+                        step.titleAr, step.descriptionAr
+                    ) &&
+                    !isHardSensitiveText(
+                        step.titleAr, step.descriptionAr,
+                        step.targetQueryOrText, step.inputTextAr
+                    )
+            // 1.0.87: أداة موصّل MCP محددة بالاسم باختيار علي
+            // الصريح — إلا إن دلّ اسمها/وسائطها على حد صلب
+            // (حذف/دفع/كلمة مرور) فتبقى بموافقة كل مرة.
+            StepActionType.CONNECTOR_TOOL ->
+                step.connectorId.isNotBlank() &&
+                    step.connectorToolName.isNotBlank() &&
+                    !isHardSensitiveText(
+                        step.connectorToolName, step.titleAr,
+                        step.descriptionAr, step.targetQueryOrText,
+                        step.connectorArgsJson
+                    )
             else -> false
         }
     }
@@ -184,8 +217,11 @@ class SensitiveActionGate(
     private fun isHardSensitiveText(vararg texts: String): Boolean {
         val combined = texts.joinToString(" ") { agentPolicy.normalizeArabic(it) }
         val hard = listOf(
-            "كلمه مرور", "كلمة مرور", "password", "دفع", "pay", "شراء", "buy",
-            "حذف", "delete", "تحويل", "transfer", "بصمه", "بصمة", "otp", "رمز تحقق"
+            "كلمه مرور", "كلمة مرور", "كلمه المرور", "كلمة المرور", "password", "passwd", "credential",
+            "دفع", "pay", "payment", "شراء", "buy", "purchase", "checkout",
+            "حذف", "delete", "remove", "erase", "wipe",
+            "تحويل", "transfer", "بصمه", "بصمة", "otp", "رمز تحقق",
+            "secret", "token"
         )
         return hard.any { combined.contains(agentPolicy.normalizeArabic(it)) }
     }
@@ -212,8 +248,33 @@ class SensitiveActionGate(
             val key = benignSettingKey(step) ?: return null
             return "${GraduatedApprovalStore.TOGGLE_SETTING_PREFIX}$key"
         }
+        // 1.0.87: بصمات ضيقة النطاق للأنواع الجديدة.
+        if (step.actionType == StepActionType.CONNECTOR_TOOL) {
+            val connectorId = step.connectorId.trim()
+            val toolName = step.connectorToolName.trim()
+            if (connectorId.isBlank() || toolName.isBlank()) return null
+            return "${GraduatedApprovalStore.MCP_TOOL_PREFIX}$connectorId/$toolName"
+        }
+        if (step.actionType == StepActionType.TAP_ELEMENT ||
+            step.actionType == StepActionType.INPUT_TEXT
+        ) {
+            val app = normalizeFingerprintTarget(step.targetAppName)
+                ?: return null
+            val prefix = if (step.actionType == StepActionType.TAP_ELEMENT) {
+                GraduatedApprovalStore.TAP_IN_APP_PREFIX
+            } else {
+                GraduatedApprovalStore.TYPE_IN_APP_PREFIX
+            }
+            return "$prefix$app"
+        }
         if (step.actionType != StepActionType.OPEN_APP) return null
         val target = step.targetAppName.ifBlank { step.targetQueryOrText }.trim()
+        val normalizedTarget = normalizeFingerprintTarget(target) ?: return null
+        return "${GraduatedApprovalStore.GRADUATABLE_ACTION_PREFIX}$normalizedTarget"
+    }
+
+    private fun normalizeFingerprintTarget(raw: String): String? {
+        val target = raw.trim()
         if (target.isBlank()) return null
         val normalized = agentPolicy.normalizeArabic(target)
         val digitsAscii = buildString(normalized.length) {
@@ -225,8 +286,14 @@ class SensitiveActionGate(
                 }
             }
         }
-        if (digitsAscii.isBlank()) return null
-        return "${GraduatedApprovalStore.GRADUATABLE_ACTION_PREFIX}$digitsAscii"
+        return digitsAscii.ifBlank { null }
+    }
+
+    /** 1.0.87: وصف نطاق السماح لخطوة — فارغ إن لم تكن قابلة للمنح. */
+    fun graduatedScopeAr(step: AgentPlanStep): String {
+        if (!isGraduatableLowRisk(step)) return ""
+        val fingerprint = graduationFingerprint(step) ?: return ""
+        return GraduatedApprovalStore.scopeDescriptionAr(fingerprint)
     }
 
     /**
@@ -275,9 +342,16 @@ class SensitiveActionGate(
         graduationStore.clearSessionGrants()
     }
 
+    /** 1.0.87: إلغاء كل المنح دفعة واحدة (بتأكيد علي في الواجهة). */
+    fun revokeAllGraduatedApprovals(): Int {
+        val count = graduationStore.revokeAll()
+        if (count > 0) persistGraduationStore()
+        return count
+    }
+
     private fun persistGraduationStore() {
         val persistence = graduationPersistence ?: return
-        runCatching { persistence.saveAlwaysFingerprints(graduationStore.persistedFingerprints()) }
+        runCatching { persistence.saveAlwaysGrants(graduationStore.persistedGrants()) }
     }
 
     fun isSensitiveTapTarget(vararg texts: String): Boolean {
@@ -293,9 +367,9 @@ class SensitiveActionGate(
         if (step.requiresApproval) return true
         if (step.actionType == StepActionType.SEND_MESSAGE ||
             step.actionType == StepActionType.CHANGE_SETTING ||
-            // 1.0.79: كل أداة موصّل خارجي بموافقة صريحة كل
-            // مرة — لا تخرّج موافقة لها (بصمتها null أصلًا
-            // فلا تُمنح)، وادعاء الخادم أنها قراءة لا يُوثق به.
+            // 1.0.79/1.0.87: أداة موصّل خارجي بموافقة صريحة —
+            // لا تخرّج إلا بسماح دائم صريح من علي لأداة محددة
+            // بالاسم، وادعاء الخادم أنها قراءة لا يُوثق به.
             step.actionType == StepActionType.CONNECTOR_TOOL
         ) {
             return true
@@ -355,6 +429,8 @@ class SensitiveActionGate(
         // must ask again instead of auto-approving.
         val fingerprint = graduationFingerprint(step)
         if (fingerprint != null && graduationStore.isCovered(fingerprint) && isGraduatableLowRisk(step)) {
+            // 1.0.87: تنفيذ بلا سؤال — يُسجَّل للشفافية.
+            runCatching { onGrantUsed?.invoke(fingerprint, step) }
             return GateAuthorizationResult(
                 approved = true,
                 requiresApproval = false
@@ -385,7 +461,8 @@ class SensitiveActionGate(
             nextStep = resolvedNextStep,
             // v1.0.27 (117): offer the graduated buttons only for the
             // low-risk class.
-            graduatedOptionsAllowed = isGraduatableLowRisk(step)
+            graduatedOptionsAllowed = isGraduatableLowRisk(step),
+            graduatedScopeAr = graduatedScopeAr(step)
         )
         return requestApprovalWithTimeout(request) {
             GateApprovalToken(

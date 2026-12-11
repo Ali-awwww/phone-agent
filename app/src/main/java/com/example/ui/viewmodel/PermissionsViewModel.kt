@@ -258,9 +258,15 @@ class PermissionsViewModel(
         refreshGrants()
     }
 
-    /** اسم التطبيق من بصمة المنحة («OPEN_APP:<الاسم>» → «<الاسم>»). */
+    /** 1.0.87: إلغاء كل السماح الدائم دفعة واحدة (بعد تأكيد علي). */
+    fun revokeAllGrants() {
+        sensitiveActionGate?.revokeAllGraduatedApprovals()
+        refreshGrants()
+    }
+
+    /** 1.0.87: وصف نطاق المنحة بالعربية من بصمتها. */
     fun grantDisplayName(fingerprint: String): String =
-        fingerprint.removePrefix(com.example.policy.GraduatedApprovalStore.GRADUATABLE_ACTION_PREFIX)
+        com.example.policy.GraduatedApprovalStore.scopeDescriptionAr(fingerprint)
 
     class Factory(
         private val context: Context,

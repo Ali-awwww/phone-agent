@@ -260,10 +260,10 @@ class McpConnectorsTest {
         )
     }
 
-    // ---------- الموافقة إلزامية بلا تخرّج ----------
+    // ---------- الموافقة إلزامية؛ السماح الدائم باختيار علي فقط ----------
 
     @Test
-    fun `gate always requires approval and never graduates connector`() =
+    fun `gate requires approval and graduates only by explicit grant`() =
         runBlocking {
             var asked = 0
             val gate = SensitiveActionGate(
@@ -285,12 +285,16 @@ class McpConnectorsTest {
                 connectorArgsJson = """{"query":"x"}"""
             )
             assertTrue(gate.requiresApprovalForStep(step))
-            assertFalse(gate.isGraduatableLowRisk(step))
-            assertNull(gate.graduationFingerprint(step))
+            // 1.0.87: قابلة لسماح دائم بأداة محددة بالاسم، لكن
+            // بلا منح صريح من علي تُسأل كل مرة كما قبل.
+            assertTrue(gate.isGraduatableLowRisk(step))
+            assertEquals(
+                "MCP_TOOL:mcp-1/search_notes",
+                gate.graduationFingerprint(step)
+            )
             val result = gate.authorizeStep(step)
             assertEquals(1, asked)
             assertFalse(result.approved)
-            // موافقة ثانية تُسأل من جديد — لا منح محفوظ.
             gate.authorizeStep(step)
             assertEquals(2, asked)
         }
