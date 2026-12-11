@@ -124,6 +124,8 @@ object AppMap {
                 AppRoutes.aboutSection("backup"),
             SettingsCenterAction.ABOUT_RETENTION to
                 AppRoutes.aboutSection("retention"),
+            SettingsCenterAction.DELETE_ALL_DATA to
+                AppRoutes.SETTINGS,
             SettingsCenterAction.GUIDE to AppRoutes.GUIDE,
             SettingsCenterAction.GUIDED_SETUP to
                 AppRoutes.GUIDED_SETUP,
@@ -153,6 +155,8 @@ object AppMap {
             SettingsCenterAction.ABOUT_QUIET to "quiet-hours",
             SettingsCenterAction.ABOUT_BACKUP to "backup",
             SettingsCenterAction.ABOUT_RETENTION to "retention",
+            SettingsCenterAction.DELETE_ALL_DATA to
+                "delete-all-data",
             SettingsCenterAction.GUIDE to "guide",
             SettingsCenterAction.GUIDED_SETUP to "guided-setup",
             SettingsCenterAction.ABOUT_PROBLEM to

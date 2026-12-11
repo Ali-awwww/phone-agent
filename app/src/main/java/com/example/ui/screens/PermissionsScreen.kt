@@ -133,6 +133,7 @@ import com.ali.theme.aliAccentBorder
 import com.ali.theme.aliButtonShape
 import com.ali.theme.aliCardBorderStroke
 import com.example.ui.theme.AppleAccentRule
+import kotlinx.coroutines.launch
 
 @Composable
 fun PermissionsScreen(
@@ -182,6 +183,18 @@ fun PermissionsScreen(
     val hadithStatusAr by viewModel.hadithStatusAr.collectAsStateWithLifecycle()
     val todayHadith by viewModel.todayHadith.collectAsStateWithLifecycle()
     var showHadithDialog by remember { mutableStateOf(false) }
+    // 1.0.94 خطة القمة 1: إفصاح بارز قبل تفعيل الوصول
+    // وحذف شامل واحد بتأكيد مزدوج.
+    var showAccessibilityDisclosure by remember {
+        mutableStateOf(false)
+    }
+    var showDeleteAllData by remember { mutableStateOf(false) }
+    var deleteAllBusy by remember { mutableStateOf(false) }
+    var deleteAllResultAr by remember {
+        mutableStateOf<String?>(null)
+    }
+    val deleteScope =
+        androidx.compose.runtime.rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var pendingRuntimeType by remember { mutableStateOf<AgentPermissionType?>(null) }
@@ -711,6 +724,16 @@ fun PermissionsScreen(
                                                     .POST_NOTIFICATIONS
                                             )
                                         }
+                                        item.type ==
+                                            AgentPermissionType
+                                                .ACCESSIBILITY &&
+                                            !item.isGranted -> {
+                                            // إفصاح بارز وموافقة
+                                            // صريحة قبل إعدادات
+                                            // النظام (1.0.94).
+                                            showAccessibilityDisclosure =
+                                                true
+                                        }
                                         else -> {
                                             PermissionHelper
                                                 .openPermissionSettings(
@@ -1105,6 +1128,10 @@ fun PermissionsScreen(
                                     )
                                 com.example.ui
                                     .SettingsCenterAction
+                                    .DELETE_ALL_DATA ->
+                                    showDeleteAllData = true
+                                com.example.ui
+                                    .SettingsCenterAction
                                     .GUIDED_SETUP ->
                                     onOpenGuidedSetup()
                                 com.example.ui
@@ -1176,6 +1203,112 @@ fun PermissionsScreen(
                 onDismiss = { showHadithDialog = false }
             )
         }
+    }
+
+    // إفصاح الوصول (1.0.94): موافقة صريحة ثم إعدادات
+    // النظام. المفعّلة أصلًا لا تمر هنا أصلًا.
+    if (showAccessibilityDisclosure) {
+        com.example.ui.components.AccessibilityDisclosureDialog(
+            onConsent = {
+                showAccessibilityDisclosure = false
+                PermissionHelper.openPermissionSettings(
+                    context,
+                    AgentPermissionType.ACCESSIBILITY
+                )
+            },
+            onDismiss = {
+                showAccessibilityDisclosure = false
+            }
+        )
+    }
+
+    // حذف كل بياناتي (1.0.94): تأكيد مزدوج داخل الحوار،
+    // والحذف على IO، والنتيجة بأرقام حقيقية وفشل مصرّح.
+    if (showDeleteAllData) {
+        com.example.ui.components.DeleteAllDataDialog(
+            busy = deleteAllBusy,
+            onDismiss = { showDeleteAllData = false },
+            onFinalConfirm = {
+                if (!deleteAllBusy) {
+                    deleteAllBusy = true
+                    deleteScope.launch(
+                        kotlinx.coroutines.Dispatchers.IO
+                    ) {
+                        val result = runCatching {
+                            com.example.privacy
+                                .DeleteAllDataStore(context)
+                                .wipeAll()
+                        }
+                        kotlinx.coroutines.withContext(
+                            kotlinx.coroutines.Dispatchers.Main
+                        ) {
+                            deleteAllBusy = false
+                            showDeleteAllData = false
+                            deleteAllResultAr = result.fold(
+                                onSuccess = { it.summaryAr() },
+                                onFailure = {
+                                    "تعذّر إتمام الحذف الشامل. " +
+                                        "امسح بيانات التطبيق من " +
+                                        "إعدادات النظام لحذف " +
+                                        "مضمون، أو أعد المحاولة."
+                                }
+                            )
+                            viewModel.refresh()
+                        }
+                    }
+                }
+            }
+        )
+    }
+    deleteAllResultAr?.let { resultAr ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { deleteAllResultAr = null },
+            modifier = Modifier.testTag("delete_all_data_result"),
+            title = {
+                Text(
+                    "نتيجة الحذف الشامل",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    resultAr + " سيُعاد فتح التطبيق الآن " +
+                        "لتصفية أي حالة باقية في الذاكرة " +
+                        "(كمنح سماح محمّلة) فلا تعود بعد الحذف."
+                )
+            },
+            confirmButton = {
+                com.example.ui.components.DialogPrimaryAction(
+                    onClick = {
+                        deleteAllResultAr = null
+                        // إعادة فتح نظيفة: حالة الذاكرة
+                        // (منح/محادثة/ثيم محمّل) لا تُكتب
+                        // فوق الحذف ولا تبقى فعّالة.
+                        val launch = context.packageManager
+                            .getLaunchIntentForPackage(
+                                context.packageName
+                            )
+                        if (launch != null) {
+                            launch.addFlags(
+                                android.content.Intent
+                                    .FLAG_ACTIVITY_NEW_TASK or
+                                    android.content.Intent
+                                        .FLAG_ACTIVITY_CLEAR_TASK
+                            )
+                            context.startActivity(launch)
+                        }
+                        android.os.Process.killProcess(
+                            android.os.Process.myPid()
+                        )
+                    },
+                    modifier = Modifier.testTag(
+                        "delete_all_data_result_ok"
+                    )
+                ) {
+                    Text("تمام — أعد فتح التطبيق")
+                }
+            }
+        )
     }
 
     }
@@ -1594,6 +1727,8 @@ private fun settingsCenterIcon(
     com.example.ui.SettingsCenterAction.ABOUT_BACKUP ->
         Icons.Rounded.Backup
     com.example.ui.SettingsCenterAction.ABOUT_RETENTION ->
+        Icons.Rounded.DeleteSweep
+    com.example.ui.SettingsCenterAction.DELETE_ALL_DATA ->
         Icons.Rounded.DeleteSweep
     com.example.ui.SettingsCenterAction.GUIDED_SETUP ->
         Icons.Rounded.AutoAwesome

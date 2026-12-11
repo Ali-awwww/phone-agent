@@ -54,6 +54,7 @@ import com.example.ui.screens.InterruptedTaskCard
 import com.example.ui.screens.ProvidersScreen
 import com.example.ui.viewmodel.AppMapOpenAction
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -570,5 +571,132 @@ class InteractionFlowsTest {
             resumeCommand!!.contains("لا تكررها أبدًا")
         )
         store.clear()
+    }
+
+    // 7) حذف كل بياناتي (1.0.94): لا حذف قبل تأكيدين —
+    // الخطوة الأولى جرد بلا زر حذف نهائي، والرجوع منها،
+    // والحذف الفعلي مرة واحدة عند التأكيد الأخير فقط.
+    @Test
+    fun deleteAllDataNeedsDoubleConfirmation() {
+        var deleteCalls = 0
+        var dismissed = false
+        setThemedContent {
+            com.example.ui.components.DeleteAllDataDialog(
+                busy = false,
+                onDismiss = { dismissed = true },
+                onFinalConfirm = { deleteCalls++ }
+            )
+        }
+        composeRule.onNodeWithTag("delete_all_data_card")
+            .assertExists()
+        composeRule.onNodeWithText(
+            "سيُحذف كل ما يملكه التطبيق", substring = true
+        ).assertExists()
+        // لا زر حذف نهائي في الخطوة الأولى.
+        composeRule.onNodeWithTag("delete_all_data_final_confirm")
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag("delete_all_data_continue")
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals("لا حذف بعد التأكيد الأول", 0, deleteCalls)
+        composeRule.onNodeWithText(
+            "تأكيد أخير", substring = true
+        ).assertExists()
+        // رجوع للخطوة الأولى ثم إكمال من جديد.
+        composeRule.onNodeWithTag("delete_all_data_cancel")
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("delete_all_data_continue")
+            .assertExists()
+        assertFalse(dismissed)
+        composeRule.onNodeWithTag("delete_all_data_continue")
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("delete_all_data_final_confirm")
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals("حذف واحد عند التأكيد الأخير", 1, deleteCalls)
+    }
+
+    @Test
+    fun deleteAllDataDismissNeverDeletes() {
+        var deleteCalls = 0
+        var dismissed = false
+        setThemedContent {
+            com.example.ui.components.DeleteAllDataDialog(
+                busy = false,
+                onDismiss = { dismissed = true },
+                onFinalConfirm = { deleteCalls++ }
+            )
+        }
+        composeRule.onNodeWithTag("delete_all_data_cancel")
+            .performClick()
+        composeRule.waitForIdle()
+        assertTrue(dismissed)
+        assertEquals(0, deleteCalls)
+        // بحث الإعدادات يجد البند في الكتالوج الحقيقي.
+        val found = SettingsCenterCatalog.filter("حذف كل بياناتي")
+            .flatMap { it.items }
+            .map { it.action }
+        assertTrue(
+            SettingsCenterAction.DELETE_ALL_DATA in found
+        )
+    }
+
+    // 8) إفصاح الوصول (1.0.94): الأقسام الأربعة ظاهرة،
+    // والموافقة الصريحة وحدها تكمل، والإلغاء لا يكمل.
+    @Test
+    fun accessibilityDisclosureConsentAndCancel() {
+        var consents = 0
+        var dismissals = 0
+        setThemedContent {
+            var show by remember { mutableStateOf(true) }
+            if (show) {
+                com.example.ui.components
+                    .AccessibilityDisclosureDialog(
+                        onConsent = {
+                            consents++
+                            show = false
+                        },
+                        onDismiss = {
+                            dismissals++
+                            show = false
+                        }
+                    )
+            }
+        }
+        composeRule.onNodeWithText(
+            "ماذا يرى الوكيل؟", substring = true
+        ).assertExists()
+        composeRule.onNodeWithText(
+            "أين يذهب نص الشاشة؟", substring = true
+        ).assertExists()
+        composeRule.onNodeWithText(
+            "لا خوادم", substring = true
+        ).assertExists()
+        // إلغاء أولًا: لا موافقة.
+        composeRule.onNodeWithTag(
+            "accessibility_disclosure_cancel"
+        ).performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, dismissals)
+        assertEquals(0, consents)
+    }
+
+    @Test
+    fun accessibilityDisclosureExplicitConsent() {
+        var consents = 0
+        setThemedContent {
+            com.example.ui.components
+                .AccessibilityDisclosureDialog(
+                    onConsent = { consents++ },
+                    onDismiss = {}
+                )
+        }
+        composeRule.onNodeWithTag(
+            "accessibility_disclosure_consent"
+        ).performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, consents)
     }
 }

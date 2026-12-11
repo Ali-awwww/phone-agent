@@ -268,6 +268,10 @@ fun CommandsScreen(
     // v1.0.29 (36): حوار حديث اليوم — من إشعار الصباح.
     val hadithDialog by viewModel.hadithDialog.collectAsStateWithLifecycle()
     var showClearChatConfirmDialog by remember { mutableStateOf(false) }
+    // إفصاح بارز قبل تفعيل الوصول (1.0.94).
+    var showAccessibilityDisclosure by remember {
+        mutableStateOf(false)
+    }
     // 1.0.68: تصدير المحادثة — لقطة نص تُبنى مرة لحظة الضغط وتُعايَن
     // حرفيًا قبل المشاركة؛ رسالة تصل بعدها لا تدخل المصدَّر.
     var conversationExport by remember {
@@ -833,10 +837,23 @@ fun CommandsScreen(
                             Button(
                                 border = aliAccentBorder(),
                                 onClick = {
-                                    PermissionHelper
-                                        .openAccessibilityServiceSettings(
-                                            context
-                                        )
+                                    // مفعّلة أصلًا في النظام
+                                    // وخدمتها متوقفة: بلا حجب.
+                                    // غير مفعّلة: إفصاح
+                                    // وموافقة صريحة أولًا.
+                                    if (PermissionHelper
+                                            .isAccessibilityEnabled(
+                                                context
+                                            )
+                                    ) {
+                                        PermissionHelper
+                                            .openAccessibilityServiceSettings(
+                                                context
+                                            )
+                                    } else {
+                                        showAccessibilityDisclosure =
+                                            true
+                                    }
                                 },
                                 modifier = Modifier
                                     .height(48.dp)
@@ -1803,6 +1820,20 @@ fun CommandsScreen(
                 }
             },
             onDismiss = { conversationExport = null }
+        )
+    }
+
+    if (showAccessibilityDisclosure) {
+        com.example.ui.components.AccessibilityDisclosureDialog(
+            onConsent = {
+                showAccessibilityDisclosure = false
+                PermissionHelper.openAccessibilityServiceSettings(
+                    context
+                )
+            },
+            onDismiss = {
+                showAccessibilityDisclosure = false
+            }
         )
     }
 

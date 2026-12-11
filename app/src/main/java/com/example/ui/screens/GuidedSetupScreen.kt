@@ -189,6 +189,10 @@ fun GuidedSetupScreen(
         mutableStateOf(seeded?.wowPreview)
     }
     var wowError by remember { mutableStateOf<String?>(null) }
+    // إفصاح بارز قبل تفعيل الوصول (1.0.94).
+    var showAccessibilityDisclosure by remember {
+        mutableStateOf(false)
+    }
     val wowScope =
         androidx.compose.runtime.rememberCoroutineScope()
 
@@ -613,12 +617,10 @@ fun GuidedSetupScreen(
                                     testTag =
                                         "guided_accessibility_open"
                                 ) {
-                                    PermissionHelper
-                                        .openPermissionSettings(
-                                            context,
-                                            AgentPermissionType
-                                                .ACCESSIBILITY
-                                        )
+                                    // إفصاح وموافقة صريحة
+                                    // قبل إعدادات النظام.
+                                    showAccessibilityDisclosure =
+                                        true
                                 }
                                 GuidedSecondaryButton(
                                     text = "تحقق الآن",
@@ -955,6 +957,20 @@ fun GuidedSetupScreen(
                 }
             }
         }
+    }
+    if (showAccessibilityDisclosure) {
+        com.example.ui.components.AccessibilityDisclosureDialog(
+            onConsent = {
+                showAccessibilityDisclosure = false
+                PermissionHelper.openPermissionSettings(
+                    context,
+                    AgentPermissionType.ACCESSIBILITY
+                )
+            },
+            onDismiss = {
+                showAccessibilityDisclosure = false
+            }
+        )
     }
 }
 

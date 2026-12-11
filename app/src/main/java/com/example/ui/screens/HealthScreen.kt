@@ -246,6 +246,9 @@ fun HealthScreen(
     var report by remember { mutableStateOf(seededReport) }
     var checking by remember { mutableStateOf(seededReport == null) }
     var previewText by remember { mutableStateOf<String?>(null) }
+    var showAccessibilityDisclosure by remember {
+        mutableStateOf(false)
+    }
 
     fun recheck() {
         if (seededReport != null) return
@@ -331,9 +334,29 @@ fun HealthScreen(
                             onAction = {
                                 when (item.action) {
                                     HealthAction.SYSTEM_SETTINGS ->
-                                        item.reliabilityId?.let {
-                                            BackgroundReliabilityProbe
-                                                .openSettings(context, it)
+                                        item.reliabilityId?.let { id ->
+                                            if (id ==
+                                                com.example
+                                                    .diagnostics
+                                                    .ReliabilityItemId
+                                                    .ACCESSIBILITY &&
+                                                !com.example
+                                                    .permissions
+                                                    .PermissionHelper
+                                                    .isAccessibilityEnabled(
+                                                        context
+                                                    )
+                                            ) {
+                                                // إفصاح وموافقة
+                                                // صريحة أولًا.
+                                                showAccessibilityDisclosure =
+                                                    true
+                                            } else {
+                                                BackgroundReliabilityProbe
+                                                    .openSettings(
+                                                        context, id
+                                                    )
+                                            }
                                         }
                                     HealthAction.PROVIDERS ->
                                         onOpenRoute("providers")
@@ -391,6 +414,22 @@ fun HealthScreen(
                     "فتح الشاشة أو العودة إليها أو ضغط «إعادة الفحص»."
             )
         }
+    }
+
+    if (showAccessibilityDisclosure) {
+        com.example.ui.components.AccessibilityDisclosureDialog(
+            onConsent = {
+                showAccessibilityDisclosure = false
+                BackgroundReliabilityProbe.openSettings(
+                    context,
+                    com.example.diagnostics.ReliabilityItemId
+                        .ACCESSIBILITY
+                )
+            },
+            onDismiss = {
+                showAccessibilityDisclosure = false
+            }
+        )
     }
 
     previewText?.let { text ->

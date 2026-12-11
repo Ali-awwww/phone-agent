@@ -38,6 +38,7 @@ enum class SettingsCenterAction {
     ABOUT_QUIET,
     ABOUT_BACKUP,
     ABOUT_RETENTION,
+    DELETE_ALL_DATA,
     GUIDE,
     GUIDED_SETUP,
     ABOUT_PROBLEM,
@@ -208,6 +209,13 @@ object SettingsCenterCatalog {
                     "حذف السجلات الأقدم من حد تختاره",
                     "احتفاظ حذف قديم سجلات تنظيف",
                     "open_retention_button"
+                ),
+                SettingsCenterItem(
+                    SettingsCenterAction.DELETE_ALL_DATA,
+                    "حذف كل بياناتي",
+                    "حذف شامل واحد لكل ما يملكه التطبيق محليًا",
+                    "حذف كل بياناتي شامل نهائي مسح تصفير خصوصية",
+                    "open_delete_all_data_button"
                 )
             )
         ),

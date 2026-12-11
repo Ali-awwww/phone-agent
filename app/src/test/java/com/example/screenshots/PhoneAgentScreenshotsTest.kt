@@ -474,6 +474,121 @@ class PhoneAgentScreenshotsTest {
         assertNoA11yViolations("permanent-allow")
     }
 
+    // 1.0.94 خطة القمة 1: محتوى حوارَي الحذف الشامل
+    // وإفصاح الوصول مباشرة (الحوار نافذة منفصلة لا
+    // يلتقطها رسم decorView كما في جلب المفتاح).
+    private fun setPrivacyContent(
+        theme: AliThemeData,
+        fontScale: Float = 1f,
+        deleteStep: Int? = null
+    ) {
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(2f, fontScale)
+            ) {
+                AliTheme(theme = theme) {
+                    AliScreen {
+                        Column(
+                            modifier = Modifier
+                                .padding(16.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            if (deleteStep != null) {
+                                androidx.compose.material3.Text(
+                                    "حذف كل بياناتي",
+                                    style = androidx.compose.material3
+                                        .MaterialTheme.typography
+                                        .titleLarge,
+                                    fontWeight = androidx.compose.ui
+                                        .text.font.FontWeight.Bold,
+                                    color = androidx.compose.material3
+                                        .MaterialTheme.colorScheme
+                                        .onSurface
+                                )
+                                com.example.ui.components
+                                    .DeleteAllDataContent(
+                                        step = deleteStep,
+                                        maxContentHeight = 760.dp
+                                    )
+                            } else {
+                                androidx.compose.material3.Text(
+                                    "قبل تفعيل إمكانية الوصول",
+                                    style = androidx.compose.material3
+                                        .MaterialTheme.typography
+                                        .titleLarge,
+                                    fontWeight = androidx.compose.ui
+                                        .text.font.FontWeight.Bold,
+                                    color = androidx.compose.material3
+                                        .MaterialTheme.colorScheme
+                                        .onSurface
+                                )
+                                com.example.ui.components
+                                    .AccessibilityDisclosureContent(
+                                        maxContentHeight = 760.dp
+                                    )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun deleteAllDataCyberpunkDark() {
+        setPrivacyContent(AliThemes.cyberpunkDark, deleteStep = 1)
+        composeRule.onNodeWithTag("delete_all_data_card")
+            .assertExists()
+        savePng("delete-all-data-cyberpunk-dark")
+    }
+
+    @Test
+    fun deleteAllDataIosLight() {
+        setPrivacyContent(AliThemes.iosLight, deleteStep = 1)
+        composeRule.onNodeWithTag("delete_all_data_card")
+            .assertExists()
+        savePng("delete-all-data-ios-light")
+    }
+
+    @Test
+    fun deleteAllDataFont130() {
+        setPrivacyContent(
+            AliThemes.deepNight, fontScale = 1.3f, deleteStep = 1
+        )
+        composeRule.onNodeWithTag("delete_all_data_card")
+            .assertExists()
+        savePng("delete-all-data-font130")
+        assertNoA11yViolations("delete-all-data")
+    }
+
+    @Test
+    fun accessibilityDisclosureCyberpunkDark() {
+        setPrivacyContent(AliThemes.cyberpunkDark)
+        composeRule.onNodeWithTag("accessibility_disclosure_card")
+            .assertExists()
+        savePng("accessibility-disclosure-cyberpunk-dark")
+    }
+
+    @Test
+    fun accessibilityDisclosureIosLight() {
+        setPrivacyContent(AliThemes.iosLight)
+        composeRule.onNodeWithTag("accessibility_disclosure_card")
+            .assertExists()
+        savePng("accessibility-disclosure-ios-light")
+    }
+
+    @Test
+    fun accessibilityDisclosureFont130() {
+        setPrivacyContent(AliThemes.deepNight, fontScale = 1.3f)
+        composeRule.onNodeWithTag("accessibility_disclosure_card")
+            .assertExists()
+        savePng("accessibility-disclosure-font130")
+        assertNoA11yViolations("accessibility-disclosure")
+    }
+
     // 1.0.61: رقائق أوامر مفضلة + بحث محادثة مفتوح بنتائج.
     private fun seedFavorites() {
         com.example.ui.ChatUiPreferences(context).saveFavoriteCommands(

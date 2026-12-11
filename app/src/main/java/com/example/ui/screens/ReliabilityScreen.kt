@@ -141,6 +141,9 @@ fun ReliabilityScreen(
     seededChecks: List<ReliabilityCheck>? = null
 ) {
     val context = LocalContext.current
+    var showAccessibilityDisclosure by remember {
+        mutableStateOf(false)
+    }
     var checks by remember {
         mutableStateOf(
             seededChecks ?: BackgroundReliability.evaluate(
@@ -226,12 +229,27 @@ fun ReliabilityScreen(
                     ReliabilityItemRow(
                         check = check,
                         onOpenSettings = {
-                            if (check.id == ReliabilityItemId.APP_LOCK) {
-                                onOpenAbout()
-                            } else {
-                                BackgroundReliabilityProbe.openSettings(
-                                    context, check.id
-                                )
+                            when {
+                                check.id ==
+                                    ReliabilityItemId.APP_LOCK ->
+                                    onOpenAbout()
+                                check.id ==
+                                    ReliabilityItemId
+                                        .ACCESSIBILITY &&
+                                    !com.example.permissions
+                                        .PermissionHelper
+                                        .isAccessibilityEnabled(
+                                            context
+                                        ) ->
+                                    // إفصاح وموافقة صريحة
+                                    // قبل إعدادات النظام.
+                                    showAccessibilityDisclosure =
+                                        true
+                                else ->
+                                    BackgroundReliabilityProbe
+                                        .openSettings(
+                                            context, check.id
+                                        )
                             }
                         }
                     )
@@ -269,6 +287,19 @@ fun ReliabilityScreen(
                 }
             }
         }
+    }
+    if (showAccessibilityDisclosure) {
+        com.example.ui.components.AccessibilityDisclosureDialog(
+            onConsent = {
+                showAccessibilityDisclosure = false
+                BackgroundReliabilityProbe.openSettings(
+                    context, ReliabilityItemId.ACCESSIBILITY
+                )
+            },
+            onDismiss = {
+                showAccessibilityDisclosure = false
+            }
+        )
     }
 }
 
