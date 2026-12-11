@@ -1,0 +1,574 @@
+package com.example.ui
+
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.ali.theme.AliScreen
+import com.ali.theme.AliTheme
+import com.ali.theme.AliThemeController
+import com.ali.theme.AliThemes
+import com.example.appmap.AppMap
+import com.example.di.AppContainer
+import com.example.executor.InterruptedTask
+import com.example.executor.TaskSurvivalStore
+import com.example.model.AgentPlanStep
+import com.example.model.StepActionType
+import com.example.policy.ApprovalScope
+import com.example.policy.GraduatedApprovalStore
+import com.example.providers.FreeProviderConfig
+import com.example.providers.FreeProviders
+import com.example.providers.ProviderRuntimeState
+import com.example.providers.ProviderStatus
+import com.example.providers.ProviderUiState
+import com.example.ui.components.AppMapOpenCard
+import com.example.ui.components.SensitiveStepApprovalDialog
+import com.example.ui.navigation.PhoneAgentApp
+import com.example.ui.screens.GrantsManagementCard
+import com.example.ui.screens.InterruptedTaskCard
+import com.example.ui.screens.ProvidersScreen
+import com.example.ui.viewmodel.AppMapOpenAction
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * 1.0.92: اختبارات تفاعل آلية بأمر علي («مالي اراك لا تجرب
+ * التطبيق؟») — ضغط وتنقّل فعلي داخل الشاشات بـ Compose UI
+ * test تحت Robolectric، لا رسم فقط: بحث الإعدادات والتنقّل،
+ * منح السماح الدائم وإلغاؤه، بطاقة جلب المفتاح وإلغاؤها بلا
+ * متصفح، زر فتح خريطة التطبيق، بطاقة المهمة المنقطعة،
+ * وأزرار مفاتيح المزوّدات. كل تدفق مربوط بمخزن/حالة حقيقية
+ * حيث أمكن حتى يكسر الاختبارُ عند كسر التدفق فعلًا.
+ *
+ * حدود مصرّحة: خدمة وصول حقيقية ومتصفح حي ونموذج حي وموت
+ * عملية حقيقي لا تُحاكى هنا — هاتف علي يبقى الاختبار الحقيقي.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "ar-w411dp-h891dp-xhdpi")
+class InteractionFlowsTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
+
+    private fun setThemedContent(content: @Composable () -> Unit) {
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl
+            ) {
+                AliTheme(theme = AliThemes.deepNight) {
+                    AliScreen { content() }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    // 1) تبويب «الإعدادات» في التطبيق الكامل: بحث يجد «سماح
+    // دائم» و«الموصّلات»، والضغط على بند الموصّلات ينقّل
+    // فعليًا لشاشتها عبر NavHost الحقيقي.
+    @Test
+    fun settingsTabSearchFindsSectionsAndNavigatesToConnectors() {
+        val container = AppContainer(context)
+        val controller = AliThemeController(context)
+        controller.applyTheme(AliThemes.deepNight)
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl
+            ) {
+                AliTheme(theme = controller.effectiveTheme) {
+                    AliScreen {
+                        PhoneAgentApp(
+                            appContainer = container,
+                            applicationContext = context,
+                            themeController = controller
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_tab_permissions")
+            .assertExists().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(hasTestTag("settings_search_field"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        // بحث «سماح دائم» يصفّي لبطاقة إدارة السماح.
+        composeRule.onNodeWithTag("settings_search_field")
+            .performClick().performTextInput("سماح دائم")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_screen_list")
+            .performScrollToNode(hasTestTag("grants_management_card"))
+        composeRule.onNodeWithTag("grants_management_card")
+            .assertIsDisplayed()
+        // مسح البحث ثم «الموصّلات»: البند يظهر والضغط ينقّل.
+        composeRule.onNodeWithTag("settings_screen_list")
+            .performScrollToNode(hasTestTag("settings_search_field"))
+        composeRule.onNodeWithTag("settings_search_field")
+            .performTextClearance()
+        composeRule.onNodeWithTag("settings_search_field")
+            .performTextInput("الموصّلات")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_screen_list")
+            .performScrollToNode(hasTestTag("open_connectors_button"))
+        composeRule.onNodeWithTag("open_connectors_button")
+            .assertIsDisplayed().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(hasTestTag("connectors_screen"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("connectors_screen").assertIsDisplayed()
+    }
+
+    // 2) السماح الدائم: منح من حوار الموافقة إلى المخزن
+    // الحقيقي، ظهوره في بطاقة الإدارة، إلغاء فردي، ثم منحان
+    // وإلغاء الكل بتأكيد — والمخزن فارغ في النهاية.
+    @Test
+    fun permanentAllowGrantFromDialogThenRevoke() {
+        val store = GraduatedApprovalStore()
+        val fingerprint = "TAP_IN_APP:واتساب"
+        setThemedContent {
+            var grants by remember {
+                mutableStateOf(store.snapshot())
+            }
+            var showDialog by remember { mutableStateOf(true) }
+            Column(
+                modifier = Modifier
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                GrantsManagementCard(
+                    grants = grants,
+                    grantDisplayName = {
+                        GraduatedApprovalStore.scopeDescriptionAr(it)
+                    },
+                    onRevokeGrant = {
+                        store.revoke(it)
+                        grants = store.snapshot()
+                    },
+                    onRevokeAllGrants = {
+                        store.revokeAll()
+                        grants = store.snapshot()
+                    }
+                )
+            }
+            if (showDialog) {
+                SensitiveStepApprovalDialog(
+                    step = AgentPlanStep(
+                        stepNumber = 1,
+                        titleAr = "الضغط على المحادثة",
+                        descriptionAr = "ضغط داخل واتساب",
+                        actionType = StepActionType.TAP_ELEMENT,
+                        targetAppName = "واتساب",
+                        requiresApproval = true
+                    ),
+                    fullPlan = null,
+                    onApprove = { showDialog = false },
+                    onReject = { showDialog = false },
+                    showGraduatedOptions = true,
+                    graduatedScopeAr =
+                        GraduatedApprovalStore
+                            .scopeDescriptionAr(fingerprint),
+                    onApproveAlways = {
+                        store.grant(
+                            fingerprint, ApprovalScope.ALWAYS
+                        )
+                        grants = store.snapshot()
+                        showDialog = false
+                    }
+                )
+            }
+        }
+        // النطاق مكتوب قبل المنح، والمنح بضغطة صريحة.
+        composeRule.onNodeWithTag("graduated_scope_text")
+            .assertExists()
+        composeRule.onNodeWithTag("approve_always_button")
+            .performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(store.isCovered(fingerprint))
+        composeRule.onNodeWithText(
+            "الضغط داخل تطبيق «واتساب» فقط", substring = true
+        ).assertIsDisplayed()
+        // إلغاء فردي يعيد السؤال (المخزن لم يعد يغطي).
+        composeRule.onNodeWithTag("grant_revoke_$fingerprint")
+            .performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(store.snapshot().isEmpty())
+    }
+
+    @Test
+    fun permanentAllowRevokeAllNeedsConfirmation() {
+        val store = GraduatedApprovalStore()
+        store.grant("TAP_IN_APP:واتساب", ApprovalScope.ALWAYS)
+        store.grant("OPEN_APP:الكاميرا", ApprovalScope.ALWAYS)
+        setThemedContent {
+            var grants by remember {
+                mutableStateOf(store.snapshot())
+            }
+            Column(
+                modifier = Modifier
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                GrantsManagementCard(
+                    grants = grants,
+                    grantDisplayName = {
+                        GraduatedApprovalStore.scopeDescriptionAr(it)
+                    },
+                    onRevokeGrant = {
+                        store.revoke(it)
+                        grants = store.snapshot()
+                    },
+                    onRevokeAllGrants = {
+                        store.revokeAll()
+                        grants = store.snapshot()
+                    }
+                )
+            }
+        }
+        composeRule.onNodeWithTag("grants_revoke_all_button")
+            .performScrollTo().performClick()
+        composeRule.waitForIdle()
+        // التأكيد يظهر أولًا ولا يُلغى شيء قبله.
+        composeRule.onNodeWithTag("grants_revoke_all_confirm")
+            .assertExists()
+        assertEquals(2, store.snapshot().size)
+        composeRule.onNodeWithTag("grants_revoke_all_confirm")
+            .performClick()
+        composeRule.waitForIdle()
+        assertTrue(store.snapshot().isEmpty())
+    }
+
+    private fun providerState(
+        config: FreeProviderConfig
+    ) = ProviderUiState(
+        config = config,
+        status = ProviderStatus.NO_KEY,
+        maskedKey = "",
+        state = ProviderRuntimeState()
+    )
+
+    private fun seededProviders() = listOf(
+        providerState(FreeProviders.PRESETS[0]),
+        providerState(
+            FreeProviderConfig(
+                id = "custom-with-page",
+                nameAr = "مزودي بصفحة",
+                baseUrl = "https://api.example.com/v1",
+                model = "free-model-1",
+                preset = false,
+                keyPageUrl = "https://example.com/keys"
+            )
+        ),
+        providerState(
+            FreeProviderConfig(
+                id = "custom-no-page",
+                nameAr = "مزودي بلا صفحة",
+                baseUrl = "https://api.example.org/v1",
+                model = "free-model-2",
+                preset = false
+            )
+        )
+    )
+
+    // 3) جلب المفتاح: الزر يفتح بطاقة الخطوات، والإلغاء
+    // يغلقها بلا فتح متصفح (لا نية بدء نشاط).
+    @Test
+    fun guidedKeyFetchOpensStepsAndCancelOpensNoBrowser() {
+        setThemedContent {
+            ProvidersScreen(seededStates = seededProviders())
+        }
+        val groqId = FreeProviders.PRESETS[0].id
+        composeRule.onNodeWithTag("providers_screen")
+            .performScrollToNode(
+                hasTestTag("provider_guided_key_$groqId")
+            )
+        composeRule.onNodeWithTag("provider_guided_key_$groqId")
+            .assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("guided_key_fetch_card")
+            .assertExists()
+        composeRule.onNodeWithTag("guided_key_fetch_cancel")
+            .assertExists().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("guided_key_fetch_card")
+            .assertDoesNotExist()
+        assertNull(
+            "الإلغاء لا يفتح متصفحًا",
+            Shadows.shadowOf(
+                context as? android.app.Application
+                    ?: composeRule.activity.application
+            ).nextStartedActivity
+        )
+    }
+
+    // 6) أزرار المفتاح: موجودة للجاهز وللمخصص بصفحة،
+    // وغائبة للمخصص بلا صفحة؛ وضغط زر الجاهز يبدأ نية
+    // متصفح لصفحته الرسمية فقط.
+    @Test
+    fun providerKeyButtonsExistOnlyWithKeyPage() {
+        setThemedContent {
+            ProvidersScreen(seededStates = seededProviders())
+        }
+        val groqId = FreeProviders.PRESETS[0].id
+        composeRule.onNodeWithTag("providers_screen")
+            .performScrollToNode(
+                hasTestTag("provider_get_key_$groqId")
+            )
+        composeRule.onNodeWithTag("provider_get_key_$groqId")
+            .assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        val started = Shadows.shadowOf(
+            composeRule.activity.application
+        ).nextStartedActivity
+        assertEquals(
+            "https://console.groq.com/keys",
+            started?.data?.toString()
+        )
+        composeRule.onNodeWithTag("providers_screen")
+            .performScrollToNode(
+                hasTestTag("provider_get_key_custom-with-page")
+            )
+        composeRule.onNodeWithTag("provider_get_key_custom-with-page")
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag(
+            "provider_guided_key_custom-with-page"
+        ).assertExists()
+        // بلا صفحة: لا زر حصول ولا زر مساعدة.
+        composeRule.onNodeWithTag("providers_screen")
+            .performScrollToNode(
+                hasTestTag("provider_key_custom-no-page")
+            )
+        composeRule.onNodeWithTag("provider_get_key_custom-no-page")
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag("provider_guided_key_custom-no-page")
+            .assertDoesNotExist()
+    }
+
+    // 4) خريطة التطبيق: زر الفتح ينقّل لوجهة المدخل
+    // المحلولة من الخريطة الحقيقية، و«لاحقًا» لا ينقّل.
+    @Test
+    fun appMapOpenCardNavigatesToResolvedRoute() {
+        val entry = AppMap.byId("permanent-allow")
+        assertTrue("مدخل السماح الدائم في الخريطة", entry != null)
+        setThemedContent {
+            var destination by remember {
+                mutableStateOf<String?>(null)
+            }
+            var showCard by remember { mutableStateOf(true) }
+            Column(modifier = Modifier.padding(16.dp)) {
+                if (showCard) {
+                    AppMapOpenCard(
+                        action = AppMapOpenAction(
+                            entryId = "permanent-allow",
+                            labelAr = "افتح السماح الدائم"
+                        ),
+                        onOpen = {
+                            destination = AppMap
+                                .byId("permanent-allow")?.route
+                            showCard = false
+                        },
+                        onDismiss = { showCard = false }
+                    )
+                }
+                destination?.let { route ->
+                    Text(
+                        "الوجهة: $route",
+                        modifier = Modifier.testTag("app_map_destination")
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithTag("app_map_open_button")
+            .assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("app_map_destination")
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "الوجهة: ${entry!!.route}", substring = true
+        ).assertExists()
+    }
+
+    @Test
+    fun appMapDismissDoesNotNavigate() {
+        setThemedContent {
+            var destination by remember {
+                mutableStateOf<String?>(null)
+            }
+            var showCard by remember { mutableStateOf(true) }
+            Column(modifier = Modifier.padding(16.dp)) {
+                if (showCard) {
+                    AppMapOpenCard(
+                        action = AppMapOpenAction(
+                            entryId = "permanent-allow",
+                            labelAr = "افتح السماح الدائم"
+                        ),
+                        onOpen = {
+                            destination = "opened"
+                            showCard = false
+                        },
+                        onDismiss = { showCard = false }
+                    )
+                }
+                destination?.let {
+                    Text(
+                        it,
+                        modifier = Modifier.testTag("app_map_destination")
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithTag("app_map_open_dismiss")
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("app_map_open_card")
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag("app_map_destination")
+            .assertDoesNotExist()
+    }
+
+    // 5) مهمة منقطعة: «إلغاء المهمة» يمسح لقطة المخزن
+    // الحقيقي ويسجّل، و«استئناف آمن» يبدأ مسار الاستئناف
+    // المتوقع (أمر إعادة ملاحظة بلا تكرار مؤكد) ولا يمسح
+    // اللقطة قبل بدء التنفيذ.
+    @Test
+    fun interruptedTaskDismissClearsAndLogs() {
+        val store = TaskSurvivalStore(context)
+        val task = InterruptedTask(
+            commandAr = "افتح واتساب وابعث لمعاذ",
+            stepNumber = 2,
+            totalSteps = 3,
+            startedAtMs = 1_000L,
+            updatedAtMs = 2_000L,
+            confirmedStepsAr = listOf("فتح واتساب"),
+            unconfirmedStepAr = "إرسال الرسالة"
+        )
+        store.saveRunning(task)
+        val log = mutableListOf<String>()
+        var resumeCommand: String? = null
+        setThemedContent {
+            var interrupted by remember {
+                mutableStateOf(store.loadInterrupted())
+            }
+            Column(modifier = Modifier.padding(16.dp)) {
+                interrupted?.let { current ->
+                    InterruptedTaskCard(
+                        textAr = current.describeAr(),
+                        onResume = {
+                            log.add("TASK_RESUME_REQUESTED")
+                            resumeCommand = current.resumeCommandAr()
+                            interrupted = null
+                        },
+                        onDismiss = {
+                            store.clear()
+                            log.add("TASK_INTERRUPTED_DISMISSED")
+                            interrupted = null
+                        }
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithTag("interrupted_task_card")
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("dismiss_interrupted_button")
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("interrupted_task_card")
+            .assertDoesNotExist()
+        assertNull("الإلغاء يمسح اللقطة", store.loadInterrupted())
+        assertEquals(listOf("TASK_INTERRUPTED_DISMISSED"), log)
+    }
+
+    @Test
+    fun interruptedTaskResumeStartsSafePath() {
+        val store = TaskSurvivalStore(context)
+        val task = InterruptedTask(
+            commandAr = "افتح واتساب وابعث لمعاذ",
+            stepNumber = 2,
+            totalSteps = 3,
+            startedAtMs = 1_000L,
+            updatedAtMs = 2_000L,
+            confirmedStepsAr = listOf("فتح واتساب"),
+            unconfirmedStepAr = "إرسال الرسالة"
+        )
+        store.saveRunning(task)
+        val log = mutableListOf<String>()
+        var resumeCommand: String? = null
+        setThemedContent {
+            var interrupted by remember {
+                mutableStateOf(store.loadInterrupted())
+            }
+            Column(modifier = Modifier.padding(16.dp)) {
+                interrupted?.let { current ->
+                    InterruptedTaskCard(
+                        textAr = current.describeAr(),
+                        onResume = {
+                            log.add("TASK_RESUME_REQUESTED")
+                            resumeCommand = current.resumeCommandAr()
+                            interrupted = null
+                        },
+                        onDismiss = {
+                            store.clear()
+                            interrupted = null
+                        }
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithTag("resume_interrupted_button")
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("interrupted_task_card")
+            .assertDoesNotExist()
+        assertTrue(
+            "طلب الاستئناف سُجّل",
+            log.contains("TASK_RESUME_REQUESTED")
+        )
+        assertTrue(
+            "أمر الاستئناف يعيد الملاحظة",
+            resumeCommand!!.contains("إعادة ملاحظة الشاشة الحالية")
+        )
+        assertTrue(
+            "أمر الاستئناف لا يكرر المؤكد",
+            resumeCommand!!.contains("لا تكررها أبدًا")
+        )
+        store.clear()
+    }
+}

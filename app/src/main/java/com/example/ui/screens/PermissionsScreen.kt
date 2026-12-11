@@ -413,7 +413,9 @@ fun PermissionsScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 640.dp),
+                .widthIn(max = 640.dp)
+                // 1.0.92: وسم لاختبارات التفاعل (تمرير وبحث).
+                .testTag("settings_screen_list"),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1446,7 +1448,9 @@ internal fun GrantsManagementCard(
                     }
                     DangerAction(
                         text = stringResource(R.string.grants_revoke_button),
-                        onClick = { onRevokeGrant(grant.fingerprint) }
+                        onClick = { onRevokeGrant(grant.fingerprint) },
+                        // 1.0.92: وسم لكل منح لاختبارات التفاعل.
+                        testTag = "grant_revoke_${grant.fingerprint}"
                     )
                 }
             }
