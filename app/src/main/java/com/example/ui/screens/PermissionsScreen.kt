@@ -362,6 +362,39 @@ fun PermissionsScreen(
         statuses
     }
 
+
+    // 1.0.85 «اقتراحات لك»: وقائع محلية قائمة فقط، وتعذّر
+    // مصدر يعني افتراض الرضا فلا اقتراح كاذب. اقتراح فقط.
+    val suggestions = remember(
+        permissions, memories.size, habits.size
+    ) {
+        val hasReadyProvider = runCatching {
+            val store = com.example.providers.ProviderStore(context)
+            val nowMs = System.currentTimeMillis()
+            store.configs().filter { it.enabled }.any { config ->
+                com.example.providers.FreeProviders.statusOf(
+                    config, store.hasKey(config.id),
+                    store.state(config.id), nowMs
+                ) == com.example.providers.ProviderStatus.READY
+            }
+        }.getOrDefault(true)
+        val connectorStates = runCatching {
+            com.example.connectors.ConnectorStore(context)
+                .uiStates()
+        }.getOrNull()
+        val appLockEnabled = runCatching {
+            com.example.security.AppLockStore(context).isEnabled()
+        }.getOrDefault(true)
+        com.example.ui.SuggestionsPolicy.suggest(
+            hasReadyProvider = hasReadyProvider,
+            connectorCount = connectorStates?.size ?: 1,
+            enabledConnectorTools = connectorStates
+                ?.sumOf { it.enabledToolCount } ?: 1,
+            appLockEnabled = appLockEnabled,
+            habitsCount = habits.size
+        )
+    }
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -464,7 +497,8 @@ fun PermissionsScreen(
                     .filter(settingsQuery).isEmpty() &&
                 !showSection("تطبيقاتنا معرض") &&
                 !showSection("تحديث إصدار نسخة") &&
-                !showSection("ثقة خصوصية شو بشوف ما بشوف")
+                !showSection("ثقة خصوصية شو بشوف ما بشوف") &&
+                !showSection("اقتراحات لك موصلات مزود قفل عادات")
             ) {
                 item {
                     com.example.ui.components.EmptyState(
@@ -873,6 +907,30 @@ fun PermissionsScreen(
                 item {
                     com.example.ui.components
                         .TrustVisibilityCard()
+                }
+            }
+
+            if (suggestions.isNotEmpty() &&
+                showSection("اقتراحات لك موصلات مزود قفل عادات")
+            ) {
+                item {
+                    com.example.ui.components.SuggestionsCard(
+                        suggestions = suggestions,
+                        onOpen = { action ->
+                            when (action) {
+                                com.example.ui.SettingsCenterAction
+                                    .PROVIDERS -> onOpenProviders()
+                                com.example.ui.SettingsCenterAction
+                                    .CONNECTORS -> onOpenConnectors()
+                                com.example.ui.SettingsCenterAction
+                                    .ABOUT_LOCK ->
+                                    onOpenAboutSection("lock")
+                                com.example.ui.SettingsCenterAction
+                                    .LEARNED -> onOpenLearned()
+                                else -> Unit
+                            }
+                        }
+                    )
                 }
             }
 

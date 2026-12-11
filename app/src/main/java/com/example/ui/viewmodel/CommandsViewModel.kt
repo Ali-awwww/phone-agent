@@ -1563,6 +1563,10 @@ class CommandsViewModel(
         _state.update { it.copy(followUpNoticeAr = null) }
     }
 
+    fun dismissPlanReviewNotice() {
+        _state.update { it.copy(planReviewNoticeAr = null) }
+    }
+
     // Plan presentation lives in CommandsTaskCoordinator; thin wrapper,
     // same signature and behavior.
     private suspend fun presentPlan(
@@ -1928,7 +1932,56 @@ class CommandsViewModel(
                         return true
                     }
 
-                    return presentPlan(rawPlan, installed, command, planSourceAr = "Gemini")
+                    // 1.0.85 بساطة: ضغط حشو الخطة فقط
+                    // (تكرار حرفي/انتظار مكرر) — لا فعل ولا
+                    // موافقة يُحذفان، والنموذج صاحب القرار.
+                    val lean = com.example.executor.LeanPlanPolicy
+                        .compact(rawPlan)
+                    val leanPlan = lean.plan
+                    // 1.0.85 مراجعة بعين جديدة للمعقد/الحساس
+                    // فقط بسياق نظيف؛ فشلها لا يحجب التنفيذ
+                    // ولا يخفي نفسه، وملاحظاتها تنبيه لعلي
+                    // بلا تعديل تلقائي وبلا مساس بالموافقات.
+                    if (com.example.executor.PlanReviewPolicy
+                            .shouldReview(leanPlan)
+                    ) {
+                        runCatching {
+                            val reviewMeta = geminiRepository
+                                .reviewPlanFreshWithMeta(
+                                    command = command,
+                                    plan = leanPlan
+                                )
+                            recordModelRouteUsage(
+                                reviewMeta, command
+                            )
+                            reviewMeta.value.noticeAr()
+                        }.onSuccess { notice ->
+                            if (notice.isNotBlank()) {
+                                _state.update {
+                                    it.copy(
+                                        planReviewNoticeAr = notice
+                                    )
+                                }
+                            }
+                        }.onFailure { error ->
+                            if (error is
+                                kotlinx.coroutines
+                                    .CancellationException
+                            ) {
+                                throw error
+                            }
+                            _state.update {
+                                it.copy(
+                                    planReviewNoticeAr =
+                                        "تعذّرت مراجعة الخطة بعين " +
+                                            "جديدة هذه المرة — " +
+                                            "الخطة والموافقات " +
+                                            "كما هي، راجعها بنفسك."
+                                )
+                            }
+                        }
+                    }
+                    return presentPlan(leanPlan, installed, command, planSourceAr = "Gemini")
                 }
 
                 else -> {

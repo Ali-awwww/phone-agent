@@ -1177,6 +1177,20 @@ class GeminiRepository internal constructor(
                 "الوضوح. السؤال للغموض فقط، لا بديلًا عن موافقة إجراء حساس واضح."
         }
 
+
+    /**
+     * 1.0.85 بساطة التخطيط: أقل خطوات وأدوات تحقق الهدف،
+     * وإعادة استخدام ما هو ظاهر/محفوظ قبل فتح جديد — بلا
+     * حذف تحقق أو أمان أو موافقة أبدًا.
+     */
+    private val leanPlanPromptAr: String =
+        "بساطة: اختر أقل عدد خطوات وأدوات يحقق الهدف فعلًا؛ " +
+            "أعد استخدام ما هو ظاهر على الشاشة أو في الذاكرة " +
+            "قبل فتح تطبيق أو بحث جديد، ولا تكرر انتظارًا أو " +
+            "قراءة شاشة بلا سبب، ولا تضف خطوة احتياطية لا " +
+            "تغيّر النتيجة. لا تختصر أبدًا تحققًا أو أمانًا " +
+            "أو موافقة حساسة."
+
     suspend fun generateCommandPlan(
         userCommand: String,
         installedAppNames: List<String>,
@@ -1236,6 +1250,7 @@ class GeminiRepository internal constructor(
                     appendLine("قاعدة صريحة: لا تدّعِ إرسال رسالة أبداً — الوكيل يفتح واجهة الرسالة فقط والمستخدم هو من يرسل.")
                     append(connectorPlannerHintAr())
                     if (!followUpContextAr.isNullOrBlank()) appendLine(followUpContextAr)
+                    appendLine(leanPlanPromptAr)
                     appendLine(clarificationPromptAr(allowClarification))
                     appendLine("أنشئ خطة JSON موجزة جداً.")
                 }
@@ -1249,6 +1264,7 @@ class GeminiRepository internal constructor(
                     appendLine("قاعدة صريحة لخطوات الإرسال: لا تقل أبداً في الرد المنطوق إن رسالة أُرسلت — الوكيل يفتح واجهة الرسالة فقط والمستخدم هو من يرسل؛ قل «فتحت واجهة الرسالة لتُراجع وتُرسل». فالتحقق من التسليم يكون بقراءة الشاشة بعد الإرسال، لا بادعاء.")
                     append(connectorPlannerHintAr())
                     if (!followUpContextAr.isNullOrBlank()) appendLine(followUpContextAr)
+                    appendLine(leanPlanPromptAr)
                     appendLine(clarificationPromptAr(allowClarification))
                     appendLine("أنشئ خطة تنفيذ دقيقة خطوة بخطوة بصيغة JSON حسب المخطط المطلوب.")
                 }
@@ -1297,6 +1313,101 @@ class GeminiRepository internal constructor(
             safeLogE(TAG, "Failed to generate command plan", e)
             throw e
         }
+    }
+
+
+    /**
+     * 1.0.85 مراجعة بعين جديدة: سياق نظيف تمامًا — أمر علي
+     * والخطة فقط، بلا محادثة ولا ذاكرة ولا شاشة ولا تقرير
+     * تطبيق — حتى يكشف المراجع افتراضات المخطط العمياء.
+     * النتيجة تنبيه لعلي؛ لا تعديل تلقائي للخطة ولا بديل
+     * عن الموافقات. تُستدعى للمعقد/الحساس فقط بقرار
+     * PlanReviewPolicy، وبطبقة خفيفة لكلفة أقل.
+     */
+    suspend fun reviewPlanFreshWithMeta(
+        command: String,
+        plan: AgentPlan,
+        onStatusUpdate: (suspend (String) -> Unit)? = null
+    ): ModelResponseMetadata<com.example.executor.PlanReview> {
+        val scrub = com.example.security.SensitiveDataScrubber::scrub
+        val stepsText = plan.steps.joinToString("\n") { step ->
+            "${step.stepNumber}. [${step.actionType.name}] " +
+                scrub(step.titleAr) +
+                if (step.targetAppName.isNotBlank()) {
+                    " — تطبيق: " + scrub(step.targetAppName)
+                } else {
+                    ""
+                } +
+                if (step.requiresApproval) {
+                    " (بموافقة المستخدم)"
+                } else {
+                    ""
+                }
+        }
+        val prompt = buildString {
+            appendLine(
+                "أنت مراجع مستقل بعين جديدة. لا تعرف شيئًا عن " +
+                    "المستخدم أو محادثته؛ أمامك طلبه وخطة تنفيذ " +
+                    "اقترحها مخطط آخر. مهمتك كشف الافتراضات " +
+                    "الناقصة والمخاطر فقط: هدف أو شخص قد يكون " +
+                    "خطأ، خطوة بلا تحقق، إجراء حساس بلا موافقة، " +
+                    "ترتيب قد يفسد النتيجة. لا تعيد كتابة الخطة " +
+                    "ولا تخترع وقائع غير واردة. إن بدت الخطة " +
+                    "سليمة أعد قوائم فارغة — لا ملاحظات مجاملة."
+            )
+            appendLine("طلب المستخدم: " + scrub(command))
+            appendLine("الخطة المقترحة:")
+            appendLine(stepsText)
+        }
+        val chain = getModelChainForTier(ModelRouteTier.LITE)
+        val result = resilientTextCall(
+            prompt = prompt,
+            jsonShapeAr = "{\"risksAr\":[\"خطر قصير\"]," +
+                "\"suggestedChangeAr\":\"تغيير واحد مقترح أو فارغ\"}",
+            timeoutMs = 30_000L,
+            onStatusUpdate = onStatusUpdate,
+            candidates = listOf(
+                ModelCallCandidate(chain[0]) {
+                    modelClient.generateLiteGeneralArabicText(prompt)
+                },
+                ModelCallCandidate(chain[1]) {
+                    modelClient.generateGeneralArabicText(prompt)
+                },
+                ModelCallCandidate(chain[2]) {
+                    modelClient.generateGeneralArabicTextThird(prompt)
+                }
+            )
+        )
+        val json = runCatching {
+            JSONObject(
+                com.example.providers.FreeProviders
+                    .stripJsonFences(result.value)
+            )
+        }.getOrNull()
+        val risks = json?.optJSONArray("risksAr")?.let { arr ->
+            List(arr.length()) { scrub(arr.optString(it, "")) }
+        }.orEmpty()
+        val review = com.example.executor.PlanReviewPolicy.validate(
+            risksAr = risks,
+            suggestedChangeAr = json?.let {
+                scrub(it.optString("suggestedChangeAr", ""))
+            }
+        )
+        safeLogI(
+            TAG,
+            "ModelRoute tier=LITE intended=${chain[0]} " +
+                "actual=${result.modelUsed} " +
+                "fallback=${result.usedFallback} (planReview)"
+        )
+        return ModelResponseMetadata(
+            value = review,
+            tier = ModelRouteTier.LITE,
+            intendedModel = chain[0],
+            modelUsed = result.modelUsed,
+            usedFallback = result.usedFallback,
+            purpose = ModelCallPurpose.VERIFICATION,
+            tokens = result.tokens
+        )
     }
 
     // v1.0.29 (160 — RESEARCH-1.0.29.md §1.3): the observe-decide-act

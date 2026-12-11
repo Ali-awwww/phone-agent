@@ -135,7 +135,10 @@ fun ServiceAlertBanner(
     onFix: () -> Unit,
     onDismissToday: () -> Unit,
     onOptOut: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // 1.0.85 ضد الازدواج: إن كان شريط الحالة يعرض زر
+    // «تفعيل» لنفس السبب، لا زر إصلاح ثانٍ هنا.
+    showFixButton: Boolean = true
 ) {
     GroupedContainer(
         modifier = modifier.testTag("service_alert_banner")
@@ -148,11 +151,13 @@ fun ServiceAlertBanner(
             statusKind = StatusKind.WARN
         )
         GroupButtons {
-            PrimaryAction(
-                text = "إصلاح الآن",
-                onClick = onFix,
-                testTag = "service_alert_fix"
-            )
+            if (showFixButton) {
+                PrimaryAction(
+                    text = "إصلاح الآن",
+                    onClick = onFix,
+                    testTag = "service_alert_fix"
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)

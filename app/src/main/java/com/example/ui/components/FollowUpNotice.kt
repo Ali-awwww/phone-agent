@@ -26,9 +26,13 @@ import com.example.ui.theme.AppleTextSecondary
 fun FollowUpNotice(
     noticeAr: String,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dismissTextAr: String = "تجاهل السياق",
+    dismissDescriptionAr: String = "تجاهل سياق المتابعة",
+    noticeTag: String = "follow_up_notice",
+    dismissTag: String = "follow_up_dismiss"
 ) {
-    GroupedContainer(modifier = modifier.testTag("follow_up_notice")) {
+    GroupedContainer(modifier = modifier.testTag(noticeTag)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -45,13 +49,13 @@ fun FollowUpNotice(
                 onClick = onDismiss,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .testTag("follow_up_dismiss")
+                    .testTag(dismissTag)
                     .semantics {
-                        contentDescription = "تجاهل سياق المتابعة"
+                        contentDescription = dismissDescriptionAr
                     },
                 shape = aliButtonShape()
             ) {
-                Text(text = "تجاهل السياق")
+                Text(text = dismissTextAr)
             }
         }
     }

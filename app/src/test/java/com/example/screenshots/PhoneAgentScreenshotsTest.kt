@@ -345,6 +345,60 @@ class PhoneAgentScreenshotsTest {
         assertNoA11yViolations("follow-up")
     }
 
+    // 1.0.85: «اقتراحات لك» — ثيمان + خط 1.3 + وصول.
+    private fun setSuggestionsContent(
+        theme: AliThemeData, fontScale: Float = 1f
+    ) {
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(2f, fontScale)
+            ) {
+                AliTheme(theme = theme) {
+                    AliScreen {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            com.example.ui.components.SuggestionsCard(
+                                suggestions = com.example.ui
+                                    .SuggestionsPolicy.suggest(
+                                        hasReadyProvider = false,
+                                        connectorCount = 0,
+                                        enabledConnectorTools = 0,
+                                        appLockEnabled = false,
+                                        habitsCount = 0
+                                    ),
+                                onOpen = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun suggestionsCyberpunkDark() {
+        setSuggestionsContent(AliThemes.cyberpunkDark)
+        composeRule.onNodeWithTag("suggestions_card").assertExists()
+        savePng("suggestions-cyberpunk-dark")
+    }
+
+    @Test
+    fun suggestionsIosLight() {
+        setSuggestionsContent(AliThemes.iosLight)
+        composeRule.onNodeWithTag("suggestions_card").assertExists()
+        savePng("suggestions-ios-light")
+    }
+
+    @Test
+    fun suggestionsFont130() {
+        setSuggestionsContent(AliThemes.deepNight, fontScale = 1.3f)
+        composeRule.onNodeWithTag("suggestions_card").assertExists()
+        savePng("suggestions-font130")
+        assertNoA11yViolations("suggestions")
+    }
+
     // 1.0.61: رقائق أوامر مفضلة + بحث محادثة مفتوح بنتائج.
     private fun seedFavorites() {
         com.example.ui.ChatUiPreferences(context).saveFavoriteCommands(

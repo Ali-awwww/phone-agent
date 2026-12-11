@@ -73,6 +73,9 @@ data class CommandsScreenState(
     // أنه ربط الأمر بسياق المحادثة — قابل للتجاهل (يمسح
     // السياق أيضًا فلا يُربط الأمر التالي قسرًا).
     val followUpNoticeAr: String? = null,
+    // 1.0.85: تنبيه مراجعة العين الجديدة للخطة المعقدة/
+    // الحساسة — الخطة لا تتغير تلقائيًا والقرار لعلي.
+    val planReviewNoticeAr: String? = null,
     val isExecuting: Boolean = false,
     val isBusyWorking: Boolean = false,
     val isGameplayRunning: Boolean = false,

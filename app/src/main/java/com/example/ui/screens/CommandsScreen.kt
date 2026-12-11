@@ -1079,7 +1079,10 @@ fun CommandsScreen(
                         onOptOut = {
                             firstMinutesStore.setAlertOptedOut()
                             firstMinutesTick++
-                        }
+                        },
+                        // زر أساسي واحد في المنطقة: شريط
+                        // الحالة يعرض «تفعيل» أصلًا.
+                        showFixButton = !statusCritical
                     )
                 }
                 val showMorning = com.example.onboarding
@@ -1311,6 +1314,21 @@ fun CommandsScreen(
                 com.example.ui.components.FollowUpNotice(
                     noticeAr = notice,
                     onDismiss = { viewModel.dismissFollowUpNotice() }
+                )
+            }
+
+            // 1.0.85: تنبيه مراجعة العين الجديدة فوق الأوامر.
+            state.planReviewNoticeAr?.let { notice ->
+                com.example.ui.components.FollowUpNotice(
+                    noticeAr = notice,
+                    onDismiss = {
+                        viewModel.dismissPlanReviewNotice()
+                    },
+                    dismissTextAr = "فهمت",
+                    dismissDescriptionAr =
+                        "إغلاق تنبيه مراجعة الخطة",
+                    noticeTag = "plan_review_notice",
+                    dismissTag = "plan_review_dismiss"
                 )
             }
 
