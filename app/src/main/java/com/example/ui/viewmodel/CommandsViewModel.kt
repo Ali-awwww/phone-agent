@@ -348,6 +348,11 @@ class CommandsViewModel(
     private val fileBatchUnverifiedList = mutableListOf<String>()
     private val fileBatchFailedList = mutableListOf<String>()
     private val conversationTurns = mutableListOf<ChatTurn>()
+    // 1.0.84: سياق متابعة المحادثة الحالية (آخر أمر/نتيجة) —
+    // في الذاكرة فقط، حدّه ٣٠ دقيقة، يُمسح مع مسح الدردشة
+    // ووضع الخصوصية. النموذج يقرر الربط، لا قواعد كلمات.
+    @Volatile
+    private var followUpContext: com.example.executor.FollowUpContext? = null
 
     private fun startGeminiProgressTimer(
         doingNowAr: String,
@@ -382,8 +387,16 @@ class CommandsViewModel(
     private fun recordConversationTurn(userMessage: String, agentReply: String) {
         if (privacyPreferences.isPrivacyModeEnabled()) {
             conversationTurns.clear()
+            followUpContext = null
             return
         }
+        // 1.0.84: كل دور مكتمل يحدّث سياق المتابعة (منقّى
+        // ومقصوص في FollowUpContext) لأمر المتابعة التالي.
+        com.example.executor.FollowUpContext.build(
+            lastCommand = userMessage,
+            lastResultAr = agentReply,
+            nowMs = System.currentTimeMillis()
+        )?.let { followUpContext = it }
         val cleanUser = userMessage.trim()
         val cleanReply = agentReply.trim()
         if (cleanUser.isNotEmpty()) {
@@ -645,6 +658,7 @@ class CommandsViewModel(
                 }
                 if (isEnabled) {
                     conversationTurns.clear()
+                    followUpContext = null
                     ScreenStateBridge.clearSnapshot()
                 }
             }
@@ -1540,6 +1554,15 @@ class CommandsViewModel(
         speakIfEnabled(reply)
     }
 
+    /**
+     * 1.0.84: تجاهل سطر الشفافية يمسح سياق المتابعة أيضًا،
+     * فالأمر التالي يبدأ مستقلًا بلا ربط قسري.
+     */
+    fun dismissFollowUpNotice() {
+        followUpContext = null
+        _state.update { it.copy(followUpNoticeAr = null) }
+    }
+
     // Plan presentation lives in CommandsTaskCoordinator; thin wrapper,
     // same signature and behavior.
     private suspend fun presentPlan(
@@ -1838,6 +1861,14 @@ class CommandsViewModel(
                         }
                     }.getOrNull()
 
+                    // 1.0.84: لقطة سياق المتابعة قبل التخطيط —
+                    // طازجة فقط، لا خصوصية، ولا ربط الأمر بنفسه
+                    // (إعادة محاولة الأمر نفسه ليست متابعة).
+                    val followUpSnapshot = if (
+                        privacyPreferences.isPrivacyModeEnabled()
+                    ) null else followUpContext
+                        ?.freshOrNull(System.currentTimeMillis())
+                        ?.takeIf { it.lastCommandAr != command.trim() }
                     val planMeta = geminiRepository.generateCommandPlanWithMeta(
                         userCommand = command,
                         installedAppNames = appLabels,
@@ -1846,11 +1877,24 @@ class CommandsViewModel(
                             _state.update { it.copy(statusNoticeAr = statusMsg, liveDoingNowAr = statusMsg) }
                         },
                         appReportText = targetReportText,
-                        allowClarification = !clarificationAlreadyAsked
+                        allowClarification = !clarificationAlreadyAsked,
+                        followUpContextAr = followUpSnapshot?.promptAr()
                     )
                     stopGeminiProgressTimer()
                     recordModelRouteUsage(planMeta, command)
                     val rawPlan = planMeta.value
+                    // 1.0.84: شفافية الربط — فقط إن أُرسل سياق
+                    // وصرّح النموذج أنه اعتمد عليه.
+                    if (followUpSnapshot != null &&
+                        rawPlan.followUpContextUsedAr.isNotBlank()
+                    ) {
+                        _state.update {
+                            it.copy(
+                                followUpNoticeAr =
+                                    "اعتمدت على: ${rawPlan.followUpContextUsedAr}"
+                            )
+                        }
+                    }
 
                     // 1.0.83: النموذج قرر الغموض — سؤال واحد
                     // بخيارات بدل تنفيذ تخميني. يبقى معروضًا
@@ -4353,6 +4397,9 @@ class CommandsViewModel(
     fun clearChatHistory() {
         viewModelScope.launch {
             conversationTurns.clear()
+            // 1.0.84: سياق المتابعة من المحادثة الحالية فقط.
+            followUpContext = null
+            _state.update { it.copy(followUpNoticeAr = null) }
             chatHistoryRepository.clearChatHistory()
             // v1.0.27 fix round (F-QA4/117): «لهذه المحادثة» grants
             // end with the conversation — clearing the chat clears

@@ -209,9 +209,14 @@ private class FirebaseGeminiModelClient : GeminiModelClient {
             "clarificationOptionsAr" to Schema.array(
                 items = Schema.string("خيار جواب قصير"),
                 description = "٢-٤ خيارات جواب للسؤال التوضيحي، فارغة إن لا سؤال"
-            )
+            ),
+            // 1.0.84: تصريح النموذج باعتماده على سياق المتابعة.
+            "usedFollowUpContextAr" to Schema.string("مرجع قصير لسياق المحادثة الذي اعتمدت عليه إن كان الطلب متابعة، وإلا فارغ")
         ),
-        optionalProperties = listOf("clarificationQuestionAr", "clarificationOptionsAr")
+        optionalProperties = listOf(
+            "clarificationQuestionAr", "clarificationOptionsAr",
+            "usedFollowUpContextAr"
+        )
     )
 
     private val verificationSchema = Schema.obj(
@@ -993,7 +998,7 @@ class GeminiRepository internal constructor(
             "\"requiresApproval\":false," +
             "\"safetyReasonAr\":\"\",\"hour\":-1," +
             "\"minute\":-1}],\"clarificationQuestionAr\":\"\"," +
-            "\"clarificationOptionsAr\":[]} — actionType من القيم الواردة " +
+            "\"clarificationOptionsAr\":[],\"usedFollowUpContextAr\":\"\"} — actionType من القيم الواردة " +
             "في سياق الأدوات أعلاه حصرًا، وrequiresApproval=true " +
             "لأي إرسال أو حذف أو تغيير إعداد مهم."
 
@@ -1199,7 +1204,11 @@ class GeminiRepository internal constructor(
         appReportText: String? = null,
         // 1.0.83: سؤال توضيحي واحد كحد أقصى لكل مهمة — بعد
         // جواب علي يُعاد التخطيط بهذا العلم مطفأً فيقرر النموذج.
-        allowClarification: Boolean = true
+        allowClarification: Boolean = true,
+        // 1.0.84: ملخص سياق متابعة آمن من المحادثة الحالية
+        // (منقّى ومقصوص في FollowUpContext) — النموذج يقرر
+        // إن كان الطلب متابعة أم مستقلًا. null = لا سياق.
+        followUpContextAr: String? = null
     ): ModelResponseMetadata<AgentPlan> {
         try {
             val isPrivacyOn = privacyPreferences?.isPrivacyModeEnabled() == true
@@ -1226,6 +1235,7 @@ class GeminiRepository internal constructor(
                     if (scrubbedReport.isNotBlank()) appendLine("تقرير التطبيق المستهدف: $scrubbedReport")
                     appendLine("قاعدة صريحة: لا تدّعِ إرسال رسالة أبداً — الوكيل يفتح واجهة الرسالة فقط والمستخدم هو من يرسل.")
                     append(connectorPlannerHintAr())
+                    if (!followUpContextAr.isNullOrBlank()) appendLine(followUpContextAr)
                     appendLine(clarificationPromptAr(allowClarification))
                     appendLine("أنشئ خطة JSON موجزة جداً.")
                 }
@@ -1238,6 +1248,7 @@ class GeminiRepository internal constructor(
                     if (scrubbedReport.isNotBlank()) appendLine("تقرير التطبيق المستهدف (شاشاته وأزراره وانتقالاته — بُني تلقائياً من الشاشات الحية): $scrubbedReport")
                     appendLine("قاعدة صريحة لخطوات الإرسال: لا تقل أبداً في الرد المنطوق إن رسالة أُرسلت — الوكيل يفتح واجهة الرسالة فقط والمستخدم هو من يرسل؛ قل «فتحت واجهة الرسالة لتُراجع وتُرسل». فالتحقق من التسليم يكون بقراءة الشاشة بعد الإرسال، لا بادعاء.")
                     append(connectorPlannerHintAr())
+                    if (!followUpContextAr.isNullOrBlank()) appendLine(followUpContextAr)
                     appendLine(clarificationPromptAr(allowClarification))
                     appendLine("أنشئ خطة تنفيذ دقيقة خطوة بخطوة بصيغة JSON حسب المخطط المطلوب.")
                 }
@@ -2492,7 +2503,9 @@ class GeminiRepository internal constructor(
             understandingSummaryAr = summary,
             spokenReplyAr = spoken,
             steps = steps,
-            clarification = clarification
+            clarification = clarification,
+            followUpContextUsedAr = com.example.executor.FollowUpContext
+                .validateUsedReference(json.optString("usedFollowUpContextAr", ""))
         )
     }
 

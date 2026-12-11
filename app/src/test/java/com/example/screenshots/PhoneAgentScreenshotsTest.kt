@@ -297,6 +297,54 @@ class PhoneAgentScreenshotsTest {
         assertNoA11yViolations("clarification")
     }
 
+    // 1.0.84: سطر شفافية سياق المتابعة — ثيمان + خط 1.3 + وصول.
+    private fun setFollowUpContent(
+        theme: AliThemeData, fontScale: Float = 1f
+    ) {
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(2f, fontScale)
+            ) {
+                AliTheme(theme = theme) {
+                    AliScreen {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            com.example.ui.components.FollowUpNotice(
+                                noticeAr = "اعتمدت على: آخر أمر: " +
+                                    "تجهيز رسالة لمعاذ في واتساب",
+                                onDismiss = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun followUpCyberpunkDark() {
+        setFollowUpContent(AliThemes.cyberpunkDark)
+        composeRule.onNodeWithTag("follow_up_notice").assertExists()
+        savePng("follow-up-cyberpunk-dark")
+    }
+
+    @Test
+    fun followUpIosLight() {
+        setFollowUpContent(AliThemes.iosLight)
+        composeRule.onNodeWithTag("follow_up_notice").assertExists()
+        savePng("follow-up-ios-light")
+    }
+
+    @Test
+    fun followUpFont130() {
+        setFollowUpContent(AliThemes.deepNight, fontScale = 1.3f)
+        composeRule.onNodeWithTag("follow_up_notice").assertExists()
+        savePng("follow-up-font130")
+        assertNoA11yViolations("follow-up")
+    }
+
     // 1.0.61: رقائق أوامر مفضلة + بحث محادثة مفتوح بنتائج.
     private fun seedFavorites() {
         com.example.ui.ChatUiPreferences(context).saveFavoriteCommands(

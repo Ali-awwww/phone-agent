@@ -190,7 +190,10 @@ data class AgentPlan(
     val hallucinationWarnings: List<String> = emptyList(),
     val isComplete: Boolean = false,
     val isCancelled: Boolean = false,
-    val clarification: Clarification? = null
+    val clarification: Clarification? = null,
+    // 1.0.84: مرجع سياق المتابعة الذي صرّح النموذج أنه اعتمد
+    // عليه (فارغ = أمر مستقل أو لا سياق) — للشفافية فقط.
+    val followUpContextUsedAr: String = ""
 )
 
 data class ScreenSnapshot(

@@ -1306,6 +1306,14 @@ fun CommandsScreen(
                 )
             }
 
+            // 1.0.84: شفافية ربط سياق المتابعة فوق صف الأوامر.
+            state.followUpNoticeAr?.let { notice ->
+                com.example.ui.components.FollowUpNotice(
+                    noticeAr = notice,
+                    onDismiss = { viewModel.dismissFollowUpNotice() }
+                )
+            }
+
             // 1.0.83: سؤال توضيحي معلّق فوق صف الأوامر السريعة.
             state.pendingClarification?.let { pending ->
                 com.example.ui.components.ClarificationCard(

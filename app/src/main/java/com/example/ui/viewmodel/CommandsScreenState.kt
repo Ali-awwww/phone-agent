@@ -69,6 +69,10 @@ data class CommandsScreenState(
     // 1.0.83: سؤال توضيحي معلّق بانتظار جواب علي — يبقى
     // معروضًا بلا مهلة تجميد ولا تنفيذ تخميني إن تجاهله.
     val pendingClarification: PendingClarification? = null,
+    // 1.0.84: سطر شفافية «اعتمدت على: …» حين صرّح النموذج
+    // أنه ربط الأمر بسياق المحادثة — قابل للتجاهل (يمسح
+    // السياق أيضًا فلا يُربط الأمر التالي قسرًا).
+    val followUpNoticeAr: String? = null,
     val isExecuting: Boolean = false,
     val isBusyWorking: Boolean = false,
     val isGameplayRunning: Boolean = false,

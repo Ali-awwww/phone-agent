@@ -154,6 +154,29 @@ class GeminiPhase2TruthTest {
     }
 
     @Test
+    fun `follow-up context use parses from plan json and empty means independent`() {
+        val repo = createRepo(dummyClient())
+        val followUp = repo.parsePlanJson(
+            "ابعتها لفلان",
+            JSONObject(
+                """{"understandingSummaryAr":"متابعة","spokenReplyAr":"حاضر",
+                "steps":[],"usedFollowUpContextAr":"آخر أمر: تجهيز رسالة لمعاذ"}"""
+            )
+        )
+        assertEquals(
+            "آخر أمر: تجهيز رسالة لمعاذ", followUp.followUpContextUsedAr
+        )
+        val independent = repo.parsePlanJson(
+            "افتح الكاميرا",
+            JSONObject(
+                """{"understandingSummaryAr":"جديد","spokenReplyAr":"حاضر",
+                "steps":[],"usedFollowUpContextAr":""}"""
+            )
+        )
+        assertEquals("", independent.followUpContextUsedAr)
+    }
+
+    @Test
     fun `F16 enforces a single overall timeout across the entire fallback model chain`() = runBlocking {
         val modelsStarted = mutableListOf<String>()
         val slowClient = object : GeminiModelClient {
