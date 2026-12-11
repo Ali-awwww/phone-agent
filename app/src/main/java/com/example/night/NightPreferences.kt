@@ -1,5 +1,7 @@
 package com.example.night
 
+import androidx.core.content.edit
+
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,7 +46,9 @@ class NightPreferences(context: Context) {
         prefs.getBoolean(KEY_NIGHT_AGENT_ENABLED, false)
 
     fun setNightAgentEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_NIGHT_AGENT_ENABLED, enabled).commit()
+        prefs.edit {
+            putBoolean(KEY_NIGHT_AGENT_ENABLED, enabled)
+        }
         _nightAgentEnabled.value = enabled
     }
 

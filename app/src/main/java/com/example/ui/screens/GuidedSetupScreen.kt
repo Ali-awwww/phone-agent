@@ -1,0 +1,859 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.ali.theme.AliThemeController
+import com.ali.theme.AliThemePicker
+import com.ali.theme.aliAccentBorder
+import com.ali.theme.aliButtonShape
+import com.ali.theme.aliCardBorderStroke
+import com.ali.theme.aliPersonalityShape
+import com.example.diagnostics.BackgroundReliabilityProbe
+import com.example.diagnostics.ReliabilityItemId
+import com.example.onboarding.GuidedSetupMeasured
+import com.example.onboarding.GuidedSetupPolicy
+import com.example.onboarding.GuidedSetupSaved
+import com.example.onboarding.GuidedSetupStep
+import com.example.onboarding.GuidedSetupStore
+import com.example.onboarding.GuidedStepState
+import com.example.permissions.AgentPermissionType
+import com.example.permissions.PermissionHelper
+import com.example.providers.ProviderStore
+import com.example.ui.components.ApplePanelCard
+import com.example.ui.components.StatusKind
+import com.example.ui.components.StatusPill
+import com.example.ui.components.uiDigits
+import com.example.ui.theme.AppleCardSecondary
+import com.example.ui.theme.AppleOnTeal
+import com.example.ui.theme.AppleSeparator
+import com.example.ui.theme.AppleTeal
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTextSecondary
+import com.example.ui.theme.StatusPending
+import com.example.ui.theme.StatusPendingContainer
+import com.example.ui.theme.StatusSuccess
+import com.example.ui.theme.StatusSuccessContainer
+
+/**
+ * حالة مزروعة للقطات/التدقيق فقط؛ في التطبيق null فتُقاس
+ * الحالات فعليًا وتُقرأ القرارات من مخزنها عند الفتح
+ * والعودة من إعدادات النظام.
+ */
+data class GuidedSetupSeed(
+    val measured: GuidedSetupMeasured,
+    val saved: GuidedSetupSaved,
+    val step: GuidedSetupStep
+)
+
+private fun guidedStepIcon(step: GuidedSetupStep): ImageVector =
+    when (step) {
+        GuidedSetupStep.WELCOME -> Icons.Rounded.Mic
+        GuidedSetupStep.ACCESSIBILITY ->
+            Icons.Rounded.AccessibilityNew
+        GuidedSetupStep.NOTIFICATIONS ->
+            Icons.Rounded.NotificationsActive
+        GuidedSetupStep.BATTERY ->
+            Icons.Rounded.BatteryChargingFull
+        GuidedSetupStep.THEME -> Icons.Rounded.Palette
+        GuidedSetupStep.PROVIDER -> Icons.Rounded.CloudSync
+        GuidedSetupStep.FIRST_COMMAND -> Icons.Rounded.CheckCircle
+    }
+
+/** قياس فعلي رخيص من النظام والمخازن القائمة — بلا شبكة. */
+private fun probeGuidedSetup(
+    context: android.content.Context
+): GuidedSetupMeasured {
+    val reliability = BackgroundReliabilityProbe.probe(context)
+    val hasBackupKey = runCatching {
+        val store = ProviderStore(context)
+        store.configs().any { store.hasKey(it.id) }
+    }.getOrDefault(false)
+    return GuidedSetupMeasured(
+        accessibilityEnabled = reliability.accessibilityEnabled,
+        notificationsEnabled = reliability.notificationsEnabled,
+        batteryExempt = reliability.batteryExempt,
+        backupProviderKeyPresent = hasBackupKey
+    )
+}
+
+/**
+ * شاشة «إعداد أول تشغيل موجَّه» (1.0.74): سبع خطوات توسّع
+ * بطاقة الترحيب القديمة — ترحيب بحدود صادقة، إمكانية
+ * الوصول، الإشعارات، استثناء البطارية، ثيم بمعاينة،
+ * مزوّد احتياطي مجاني اختياري صراحة، وأول أمر آمن
+ * كمسودة. حالة كل خطوة مقاسة عند الفتح والعودة من
+ * إعدادات النظام، والتخطي و«سأكمل لاحقًا» محفوظان
+ * فيستأنف من حيث توقف، وإعادة الفتح من مركز الإعدادات
+ * والأدوات لمن أكمله. لا حجب لاستعمال التطبيق ولا طلب
+ * أذونات مفاجئ: كل زر بضغطة علي وحده.
+ */
+@Composable
+fun GuidedSetupScreen(
+    themeController: AliThemeController,
+    onOpenProviders: () -> Unit = {},
+    onDraftCommand: (String) -> Unit = {},
+    onFinish: () -> Unit = {},
+    onLater: () -> Unit = {},
+    seeded: GuidedSetupSeed? = null
+) {
+    val context = LocalContext.current
+    val store = remember(context) { GuidedSetupStore(context) }
+    var saved by remember {
+        mutableStateOf(seeded?.saved ?: store.saved())
+    }
+    var measured by remember {
+        mutableStateOf(
+            seeded?.measured ?: probeGuidedSetup(context)
+        )
+    }
+    val states = GuidedSetupPolicy.states(measured, saved)
+    var currentStep by remember {
+        mutableStateOf(
+            seeded?.step ?: GuidedSetupPolicy.resumeStep(
+                GuidedSetupPolicy.states(measured, saved),
+                saved,
+                restart = saved.completed
+            )
+        )
+    }
+
+    fun refresh() {
+        if (seeded != null) return
+        measured = probeGuidedSetup(context)
+        saved = store.saved()
+    }
+
+    // العودة من إعدادات النظام تعيد القياس فورًا فتظهر
+    // الخطوة «تم» بلا إعادة فتح يدوية.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val notificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { refresh() }
+
+    fun goTo(step: GuidedSetupStep) {
+        currentStep = step
+        if (seeded == null) {
+            store.saveCurrentStep(step)
+            saved = store.saved()
+        }
+    }
+
+    /** بعد حسم خطوة: التالية غير المحسومة أو ملخص الإكمال. */
+    fun advanceFrom(step: GuidedSetupStep) {
+        val freshStates = GuidedSetupPolicy.states(
+            measured,
+            if (seeded == null) store.saved() else saved
+        )
+        val next = GuidedSetupPolicy.nextPending(freshStates, step)
+            ?: GuidedSetupPolicy.steps.firstOrNull {
+                freshStates[it] == GuidedStepState.PENDING
+            }
+        if (next != null) goTo(next)
+    }
+
+    fun markDone(step: GuidedSetupStep) {
+        if (seeded == null) {
+            store.markDone(step)
+            saved = store.saved()
+        } else {
+            saved = saved.copy(
+                doneSteps = saved.doneSteps + step,
+                skippedSteps = saved.skippedSteps - step
+            )
+        }
+        advanceFrom(step)
+    }
+
+    fun markSkipped(step: GuidedSetupStep) {
+        if (seeded == null) {
+            store.markSkipped(step)
+            saved = store.saved()
+        } else {
+            saved = saved.copy(
+                skippedSteps = saved.skippedSteps + step,
+                doneSteps = saved.doneSteps - step
+            )
+        }
+        advanceFrom(step)
+    }
+
+    val resolved = GuidedSetupPolicy.resolvedCount(states)
+    val allResolved = GuidedSetupPolicy.allResolved(states)
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("guided_setup_screen"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "إعداد أول تشغيل موجَّه",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = AppleTextPrimary
+                )
+                Text(
+                    uiDigits(GuidedSetupPolicy.progressLineAr(currentStep)) +
+                        " — أُنجز " +
+                        resolved.toString() +
+                        " من " +
+                        GuidedSetupPolicy.steps.size.toString() +
+                        ". تخطَّ أي خطوة أو أكمل لاحقًا " +
+                        "بلا حجب لاستعمال التطبيق.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppleTextSecondary
+                )
+                LinearProgressIndicator(
+                    progress = {
+                        resolved.toFloat() /
+                            GuidedSetupPolicy.steps.size
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = AppleTeal
+                )
+            }
+        }
+
+        // قائمة الخطوات بحالاتها — النقر يقفز لأي خطوة
+        // للمراجعة، فإعادة الفتح بعد الإكمال مفيدة فعلًا.
+        item {
+            ApplePanelCard {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    GuidedSetupPolicy.steps.forEachIndexed { index, step ->
+                        // فواصل داخلية داخل حاوية واحدة:
+                        // إعدادات متشابهة مجمّعة لا بطاقة لكل بند.
+                        if (index > 0) {
+                            HorizontalDivider(
+                                color = AppleSeparator
+                                    .copy(alpha = 0.5f)
+                            )
+                        }
+                        val state = states.getValue(step)
+                        val isCurrent = step == currentStep
+                        Surface(
+                            shape = aliPersonalityShape(12.dp),
+                            color = if (isCurrent) {
+                                AppleCardSecondary
+                            } else {
+                                androidx.compose.ui.graphics
+                                    .Color.Transparent
+                            },
+                            border = if (isCurrent) {
+                                aliCardBorderStroke()
+                            } else {
+                                null
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag(
+                                    "guided_step_row_${step.name}"
+                                )
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription =
+                                        "${step.titleAr} — " +
+                                            GuidedSetupPolicy
+                                                .stateLabelAr(state) +
+                                            if (isCurrent) {
+                                                " — الخطوة الحالية"
+                                            } else {
+                                                ""
+                                            }
+                                }
+                                .clickable(role = Role.Button) {
+                                    goTo(step)
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(
+                                    horizontal = 10.dp,
+                                    vertical = 8.dp
+                                ),
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector =
+                                        guidedStepIcon(step),
+                                    contentDescription = null,
+                                    tint = AppleTeal,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Text(
+                                    step.titleAr,
+                                    style = MaterialTheme
+                                        .typography.bodyLarge,
+                                    fontWeight = if (isCurrent) {
+                                        FontWeight.Bold
+                                    } else {
+                                        FontWeight.Normal
+                                    },
+                                    color = AppleTextPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                GuidedStateChip(state)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            ApplePanelCard(
+                containerColor =
+                    com.example.ui.theme.AppleCardSurface,
+                borderColor = AppleTeal.copy(alpha = 0.6f),
+                modifier = Modifier.testTag("guided_step_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement =
+                            Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = guidedStepIcon(currentStep),
+                            contentDescription = null,
+                            tint = AppleTeal,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Text(
+                            currentStep.titleAr,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = AppleTextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        GuidedStateChip(states.getValue(currentStep))
+                    }
+
+                    when (currentStep) {
+                        GuidedSetupStep.WELCOME -> {
+                            GuidedBody(
+                                "وكيل الهاتف ينفّذ أوامرك داخل " +
+                                    "تطبيقات هاتفك: يقرأ الشاشة، " +
+                                    "يخطط خطوات، ينفّذ خطوة خطوة " +
+                                    "ويتحقق بعد كل خطوة، ويخبرك " +
+                                    "بما نجح وما لم ينجح بصدق. " +
+                                    "الأفعال الحساسة (إرسال، ما يمس " +
+                                    "حسابًا أو مالًا) تتوقف لموافقتك " +
+                                    "دائمًا، ولا شراء ولا صرف أبدًا. " +
+                                    "حدوده بصدق: إيقاعه ثوانٍ لكل " +
+                                    "حركة فلا يناسب ألعاب ردة الفعل، " +
+                                    "وقد يخطئ فيحتاج تصحيحك، " +
+                                    "والأذونات تمنحها أنت من نظام " +
+                                    "هاتفك وتسحبها متى شئت."
+                            )
+                            GuidedPrimaryButton(
+                                text = "ابدأ الإعداد",
+                                testTag = "guided_welcome_start"
+                            ) { markDone(GuidedSetupStep.WELCOME) }
+                        }
+
+                        GuidedSetupStep.ACCESSIBILITY -> {
+                            GuidedBody(
+                                "عين الوكيل ويده: بها يقرأ الشاشة " +
+                                    "ويضغط وينفّذ داخل التطبيقات. " +
+                                    "بدونها لا يستطيع العمل داخل " +
+                                    "التطبيقات أصلًا — هذه أهم خطوة. " +
+                                    if (measured
+                                            .accessibilityEnabled
+                                    ) {
+                                        "الحالة المقاسة الآن: مفعّلة."
+                                    } else {
+                                        "الحالة المقاسة الآن: غير " +
+                                            "مفعّلة. الزر يفتح إعدادات " +
+                                            "النظام: اختر «وكيل الهاتف» " +
+                                            "من التطبيقات المثبتة وفعّل " +
+                                            "المفتاح ثم عد هنا وستُقاس " +
+                                            "الحالة فورًا."
+                                    }
+                            )
+                            if (measured.accessibilityEnabled) {
+                                GuidedPrimaryButton(
+                                    text = "مفعّلة — التالية",
+                                    testTag = "guided_accessibility_next"
+                                ) {
+                                    advanceFrom(
+                                        GuidedSetupStep.ACCESSIBILITY
+                                    )
+                                }
+                            } else {
+                                GuidedPrimaryButton(
+                                    text = "فتح إعدادات إمكانية الوصول",
+                                    testTag =
+                                        "guided_accessibility_open"
+                                ) {
+                                    PermissionHelper
+                                        .openPermissionSettings(
+                                            context,
+                                            AgentPermissionType
+                                                .ACCESSIBILITY
+                                        )
+                                }
+                                GuidedSecondaryButton(
+                                    text = "تحقق الآن",
+                                    testTag =
+                                        "guided_accessibility_recheck"
+                                ) { refresh() }
+                            }
+                        }
+
+                        GuidedSetupStep.NOTIFICATIONS -> {
+                            GuidedBody(
+                                "بها تصلك تنبيهات التذكيرات وحالة " +
+                                    "التنفيذ وزر الإيقاف أثناء عمله " +
+                                    "داخل تطبيق آخر، وإخبارك بنتيجة " +
+                                    "أمر معلّق اكتمل. بدونها يعمل " +
+                                    "الوكيل لكن بصمت. " +
+                                    if (measured
+                                            .notificationsEnabled
+                                    ) {
+                                        "الحالة المقاسة الآن: مفعّلة."
+                                    } else {
+                                        "الحالة المقاسة الآن: غير مفعّلة."
+                                    }
+                            )
+                            if (measured.notificationsEnabled) {
+                                GuidedPrimaryButton(
+                                    text = "مفعّلة — التالية",
+                                    testTag =
+                                        "guided_notifications_next"
+                                ) {
+                                    advanceFrom(
+                                        GuidedSetupStep.NOTIFICATIONS
+                                    )
+                                }
+                            } else {
+                                GuidedPrimaryButton(
+                                    text = "تفعيل الإشعارات",
+                                    testTag =
+                                        "guided_notifications_open"
+                                ) {
+                                    if (Build.VERSION.SDK_INT >=
+                                        Build.VERSION_CODES.TIRAMISU
+                                    ) {
+                                        notificationLauncher.launch(
+                                            Manifest.permission
+                                                .POST_NOTIFICATIONS
+                                        )
+                                    } else {
+                                        PermissionHelper
+                                            .openPermissionSettings(
+                                                context,
+                                                AgentPermissionType
+                                                    .NOTIFICATIONS
+                                            )
+                                    }
+                                }
+                                GuidedSecondaryButton(
+                                    text = "تحقق الآن",
+                                    testTag =
+                                        "guided_notifications_recheck"
+                                ) { refresh() }
+                            }
+                        }
+
+                        GuidedSetupStep.BATTERY -> {
+                            GuidedBody(
+                                "بدون استثناء تحسين البطارية قد " +
+                                    "يقتل النظام الوكيل في الخلفية " +
+                                    "فتتوقف مهمة جارية أو تذكير " +
+                                    "مجدول بلا صوت — أكبر سبب عملي " +
+                                    "لموت وكلاء الهاتف. " +
+                                    if (measured.batteryExempt) {
+                                        "الحالة المقاسة الآن: مستثنى."
+                                    } else {
+                                        "الحالة المقاسة الآن: غير " +
+                                            "مستثنى. الزر يفتح حوار " +
+                                            "النظام لهذا التطبيق مباشرة."
+                                    }
+                            )
+                            if (measured.batteryExempt) {
+                                GuidedPrimaryButton(
+                                    text = "مستثنى — التالية",
+                                    testTag = "guided_battery_next"
+                                ) {
+                                    advanceFrom(
+                                        GuidedSetupStep.BATTERY
+                                    )
+                                }
+                            } else {
+                                GuidedPrimaryButton(
+                                    text = "طلب استثناء البطارية",
+                                    testTag = "guided_battery_open"
+                                ) {
+                                    BackgroundReliabilityProbe
+                                        .openSettings(
+                                            context,
+                                            ReliabilityItemId.BATTERY
+                                        )
+                                }
+                                GuidedSecondaryButton(
+                                    text = "تحقق الآن",
+                                    testTag = "guided_battery_recheck"
+                                ) { refresh() }
+                            }
+                        }
+
+                        GuidedSetupStep.THEME -> {
+                            GuidedBody(
+                                "الثيمات هويات كاملة (خلفية وزوايا " +
+                                    "وحدود وأزرار وشريط سفلي) لا " +
+                                    "ألوان فقط. المس أي نمط لمعاينته " +
+                                    "على التطبيق كاملًا قبل تثبيته — " +
+                                    "لا يتغير شيء نهائيًا قبل " +
+                                    "تثبيتك. المثبّت الآن: «" +
+                                    themeController.currentTheme
+                                        .nameAr + "»."
+                            )
+                            if (themeController.isPreviewing) {
+                                GuidedPrimaryButton(
+                                    text = "تثبيت الثيم المعايَن: «" +
+                                        themeController
+                                            .effectiveTheme.nameAr +
+                                        "»",
+                                    testTag = "guided_theme_confirm"
+                                ) {
+                                    themeController.confirmPreview()
+                                    markDone(GuidedSetupStep.THEME)
+                                }
+                                GuidedSecondaryButton(
+                                    text = "إلغاء المعاينة",
+                                    testTag = "guided_theme_cancel"
+                                ) {
+                                    themeController.cancelPreview()
+                                }
+                            } else {
+                                GuidedPrimaryButton(
+                                    text = "إبقاء «" +
+                                        themeController.currentTheme
+                                            .nameAr + "» والمتابعة",
+                                    testTag = "guided_theme_keep"
+                                ) { markDone(GuidedSetupStep.THEME) }
+                            }
+                            AliThemePicker(
+                                controller = themeController
+                            )
+                        }
+
+                        GuidedSetupStep.PROVIDER -> {
+                            GuidedBody(
+                                "اختياري تمامًا وتخطيه بلا أي نقص: " +
+                                    "Gemini المجاني أساسي لأنه يرى " +
+                                    "صور الشاشة ويستدعي الأدوات، " +
+                                    "ويعمل وحده كما اليوم. الاحتياطي " +
+                                    "مزوّد مجاني نصي بمفتاحك (Groq " +
+                                    "وOpenRouter جاهزان بالإعداد) " +
+                                    "يبدّل إليه الوكيل تلقائيًا عند " +
+                                    "نفاد حصة Gemini للقرارات النصية " +
+                                    "فقط ويخبرك بالتبديل. لا اقتراح " +
+                                    "مدفوع هنا أبدًا، ومفتاحك يُحفظ " +
+                                    "مشفرًا على هاتفك ولا يخرج في " +
+                                    "نسخة أو تقرير. " +
+                                    if (measured
+                                            .backupProviderKeyPresent
+                                    ) {
+                                        "الحالة المقاسة الآن: يوجد " +
+                                            "مفتاح احتياطي محفوظ " +
+                                            "(وجوده لا يثبت أنه سيعمل " +
+                                            "الآن — اختبره من شاشة " +
+                                            "المزوّدات)."
+                                    } else {
+                                        "الحالة المقاسة الآن: بلا مفتاح."
+                                    }
+                            )
+                            GuidedPrimaryButton(
+                                text = if (measured
+                                        .backupProviderKeyPresent
+                                ) {
+                                    "فتح المزوّدات المجانية"
+                                } else {
+                                    "إضافة مزوّد مجاني اختياري"
+                                },
+                                testTag = "guided_provider_open"
+                            ) { onOpenProviders() }
+                            if (measured.backupProviderKeyPresent) {
+                                GuidedSecondaryButton(
+                                    text = "يوجد مفتاح — التالية",
+                                    testTag = "guided_provider_next"
+                                ) {
+                                    advanceFrom(
+                                        GuidedSetupStep.PROVIDER
+                                    )
+                                }
+                            }
+                        }
+
+                        GuidedSetupStep.FIRST_COMMAND -> {
+                            GuidedBody(
+                                "جرّب أمرًا آمنًا: النقر يضعه مسودة " +
+                                    "في حقل الإدخال بتبويب الأوامر " +
+                                    "ولا ينفّذ شيئًا حتى تضغط إرسال " +
+                                    "بنفسك — راجع النص وعدّله كما " +
+                                    "تشاء أولًا."
+                            )
+                            QUICK_PRESET_COMMANDS.forEach { command ->
+                                GuidedSecondaryButton(
+                                    text = "مسودة: «$command»",
+                                    testTag = "guided_draft_" +
+                                        command.hashCode()
+                                ) {
+                                    if (seeded == null) {
+                                        store.markDone(
+                                            GuidedSetupStep
+                                                .FIRST_COMMAND
+                                        )
+                                        saved = store.saved()
+                                    }
+                                    onDraftCommand(command)
+                                }
+                            }
+                        }
+                    }
+
+                    // تخطي الخطوة الحالية متاح دائمًا ما لم
+                    // تكن محسومة أصلًا — بلا إلحاح ولا حجب.
+                    if (states.getValue(currentStep) ==
+                        GuidedStepState.PENDING
+                    ) {
+                        OutlinedButton(
+                            onClick = { markSkipped(currentStep) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("guided_skip_button"),
+                            shape = aliButtonShape(),
+                            border = aliAccentBorder()
+                                ?: BorderStroke(1.dp, AppleSeparator)
+                        ) {
+                            Icon(
+                                Icons.Rounded.SkipNext,
+                                contentDescription = null,
+                                tint = AppleTeal,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                if (currentStep.optional) {
+                                    " تخطي — اختياري"
+                                } else {
+                                    " تخطي هذه الخطوة"
+                                },
+                                color = AppleTeal
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (allResolved) {
+                    ApplePanelCard(
+                        containerColor = StatusSuccessContainer,
+                        borderColor = StatusSuccess.copy(alpha = 0.6f),
+                        modifier = Modifier.testTag("guided_done_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement =
+                                Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "اكتمل الإعداد",
+                                style = MaterialTheme
+                                    .typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = AppleTextPrimary
+                            )
+                            Text(
+                                GuidedSetupPolicy.steps.joinToString(
+                                    "، "
+                                ) { step ->
+                                    step.titleAr + ": " +
+                                        GuidedSetupPolicy
+                                            .stateLabelAr(
+                                                states.getValue(step)
+                                            )
+                                } + ". تستطيع إعادة فتح " +
+                                    "الإعداد متى شئت من مركز " +
+                                    "الإعدادات والأدوات في تبويب " +
+                                    "الأذونات (مجموعة المساعدة).",
+                                style = MaterialTheme
+                                    .typography.bodyMedium,
+                                color = AppleTextSecondary
+                            )
+                        }
+                    }
+                    GuidedPrimaryButton(
+                        text = "إنهاء والذهاب للأوامر",
+                        testTag = "guided_finish_button"
+                    ) {
+                        if (seeded == null) {
+                            store.markCompleted()
+                            saved = store.saved()
+                        }
+                        onFinish()
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (seeded == null) {
+                            store.markLater(currentStep)
+                            saved = store.saved()
+                        }
+                        onLater()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("guided_later_button"),
+                    shape = aliButtonShape(),
+                    border = aliAccentBorder()
+                        ?: BorderStroke(1.dp, AppleSeparator)
+                ) {
+                    Text(
+                        "سأكمل لاحقًا — استأنف من هذه الخطوة",
+                        color = AppleTeal
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuidedBody(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = AppleTextSecondary
+    )
+}
+
+@Composable
+private fun GuidedPrimaryButton(
+    text: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Button(
+        border = aliAccentBorder(),
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .testTag(testTag),
+        shape = aliButtonShape(),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = AppleTeal,
+            contentColor = AppleOnTeal
+        )
+    ) { Text(text) }
+}
+
+@Composable
+private fun GuidedSecondaryButton(
+    text: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag(testTag),
+        shape = aliButtonShape(),
+        border = aliAccentBorder()
+            ?: BorderStroke(1.dp, AppleSeparator)
+    ) { Text(text, color = AppleTeal) }
+}
+
+@Composable
+private fun GuidedStateChip(state: GuidedStepState) {
+    StatusPill(
+        text = GuidedSetupPolicy.stateLabelAr(state),
+        kind = when (state) {
+            GuidedStepState.DONE -> StatusKind.OK
+            GuidedStepState.SKIPPED -> StatusKind.NEUTRAL
+            GuidedStepState.PENDING -> StatusKind.WARN
+        }
+    )
+}

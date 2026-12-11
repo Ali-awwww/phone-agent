@@ -70,18 +70,20 @@ import com.example.ui.theme.StatusPending
 import com.example.ui.theme.StatusPendingContainer
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusSuccessContainer
+import com.ali.theme.aliCardBorderStroke
+import com.ali.theme.aliPersonalityShape
+import com.ali.theme.aliAccentBorder
+import com.ali.theme.aliButtonShape
 
 @Composable
 fun AppleBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    // v1.0.29 Apple dark: plain dark navy — the neon glow and the grid
-    // are gone. Same signature so every call site is unchanged.
+    // نظام ثيمات علي: خلفية هوية الثيم يرسمها AliScreen في الجذر،
+    // فهذه الحاوية شفافة حتى لا تحجبها. نفس الواجهة كما كانت.
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(AppleBgNavy)
+        modifier = modifier.fillMaxSize()
     ) {
         content()
     }
@@ -121,9 +123,9 @@ fun PlayWithAgentPromoCard(
     // the dark gradient is gone.
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = aliPersonalityShape(14.dp),
         color = AppleCardSurface,
-        border = BorderStroke(1.dp, AppleSeparator.copy(alpha = 0.62f))
+        border = aliCardBorderStroke() ?: (BorderStroke(1.dp, AppleSeparator.copy(alpha = 0.62f)))
     ) {
         Box(
             modifier = Modifier.padding(if (compact) 14.dp else 16.dp)
@@ -140,9 +142,9 @@ fun PlayWithAgentPromoCard(
                         modifier = Modifier.weight(1f)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = aliPersonalityShape(14.dp),
                             color = AppleTeal.copy(alpha = 0.18f),
-                            border = BorderStroke(0.8.dp, AppleTeal.copy(alpha = 0.45f))
+                            border = aliCardBorderStroke() ?: (BorderStroke(0.8.dp, AppleTeal.copy(alpha = 0.45f)))
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.SportsEsports,
@@ -162,7 +164,7 @@ fun PlayWithAgentPromoCard(
                             )
                             Text(
                                 text = "الحبّة العائمة وشريط الدردشة المصغّر",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = AppleTextSecondary
                             )
                         }
@@ -186,7 +188,7 @@ fun PlayWithAgentPromoCard(
                             )
                             Text(
                                 text = "مجانية",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = StatusSuccess,
                                 modifier = Modifier.weight(1f, fill = false)
@@ -226,12 +228,13 @@ fun PlayWithAgentPromoCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
+                        border = aliAccentBorder(),
                         onClick = onTakeOverPlayClick,
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
                             .testTag("take_over_play_button"),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = aliButtonShape(),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AppleTeal,
                             contentColor = AppleOnTeal
@@ -254,8 +257,8 @@ fun PlayWithAgentPromoCard(
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("explain_play_feature_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.6f))
+                        shape = aliButtonShape(),
+                        border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleTeal.copy(alpha = 0.6f)))
                     ) {
                         Text(
                             text = "التفاصيل والمعاينة",
@@ -278,9 +281,9 @@ fun FloatingPillShowcaseCard(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(32.dp),
+        shape = aliPersonalityShape(32.dp),
         color = Color(0xB8141418),
-        border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.25f))
+        border = aliCardBorderStroke() ?: (BorderStroke(1.dp, AppleTeal.copy(alpha = 0.25f)))
     ) {
         Row(
             modifier = Modifier
@@ -290,6 +293,7 @@ fun FloatingPillShowcaseCard(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Surface(
+                border = aliCardBorderStroke(),
                 modifier = Modifier.size(34.dp),
                 shape = CircleShape,
                 color = Color.White.copy(alpha = 0.18f)
@@ -306,18 +310,19 @@ fun FloatingPillShowcaseCard(
 
             Text(
                 text = statusText,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
 
-            // 3 أزرار دائرية 40dp: إيقاف مؤقت، إيقاف أحمر مصمت، يد/تسليم
+            // 3 أزرار دائرية 48dp: إيقاف مؤقت، إيقاف أحمر مصمت، يد/تسليم
             Surface(
-                modifier = Modifier.size(40.dp),
+                border = aliCardBorderStroke(),
+                modifier = Modifier.size(48.dp),
                 shape = CircleShape,
-                color = Color(0xFF3A3A3C)
+                color = AppleCardSecondary
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -330,9 +335,10 @@ fun FloatingPillShowcaseCard(
             }
 
             Surface(
-                modifier = Modifier.size(40.dp),
+                border = aliCardBorderStroke(),
+                modifier = Modifier.size(48.dp),
                 shape = CircleShape,
-                color = Color(0xFFFF3B30)
+                color = StatusCancelled
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -345,9 +351,10 @@ fun FloatingPillShowcaseCard(
             }
 
             Surface(
-                modifier = Modifier.size(40.dp),
+                border = aliCardBorderStroke(),
+                modifier = Modifier.size(48.dp),
                 shape = CircleShape,
-                color = Color(0xFF3A3A3C)
+                color = AppleCardSecondary
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -371,9 +378,9 @@ fun MiniChatBarShowcaseCard(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = aliPersonalityShape(24.dp),
         color = Color(0xB8141418),
-        border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.25f))
+        border = aliCardBorderStroke() ?: (BorderStroke(1.dp, AppleTeal.copy(alpha = 0.25f)))
     ) {
         Column(
             modifier = Modifier
@@ -389,22 +396,25 @@ fun MiniChatBarShowcaseCard(
                 Text(
                     text = "وكيل الهاتف",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFAEAEB2),
+                    color = AppleTextSecondary,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Surface(modifier = Modifier.size(28.dp), shape = CircleShape, color = Color(0xFF3A3A3C)) {
+                    Surface(
+                        border = aliCardBorderStroke(),modifier = Modifier.size(28.dp), shape = CircleShape, color = AppleCardSecondary) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Pause, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                         }
                     }
-                    Surface(modifier = Modifier.size(28.dp), shape = CircleShape, color = Color(0xFFFF3B30)) {
+                    Surface(
+                        border = aliCardBorderStroke(),modifier = Modifier.size(28.dp), shape = CircleShape, color = StatusCancelled) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Stop, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                         }
                     }
-                    Surface(modifier = Modifier.size(28.dp), shape = CircleShape, color = Color(0xFF3A3A3C)) {
+                    Surface(
+                        border = aliCardBorderStroke(),modifier = Modifier.size(28.dp), shape = CircleShape, color = AppleCardSecondary) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.PanTool, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
                         }
@@ -414,12 +424,13 @@ fun MiniChatBarShowcaseCard(
 
             // الصف العلوي: رد الوكيل في فقاعة داكنة صغيرة محاذاة لليمين
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0xFF2C2C2E)
+                border = aliCardBorderStroke(),
+                shape = aliPersonalityShape(14.dp),
+                color = AppleCardSecondary
             ) {
                 Text(
                     text = "سأنفّذ خطوة «ابدأ الآن» ثم أواصل اللعب.",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = Color.White,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -435,22 +446,23 @@ fun MiniChatBarShowcaseCard(
             ) {
                 Surface(
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color(0xFF1C1C1E),
-                    border = BorderStroke(0.8.dp, AppleSeparator.copy(alpha = 0.30f))
+                    shape = aliPersonalityShape(20.dp),
+                    color = AppleCardSurface,
+                    border = aliCardBorderStroke() ?: (BorderStroke(0.8.dp, AppleSeparator.copy(alpha = 0.30f)))
                 ) {
                     Text(
                         text = "اكتب أمرك للوكيل…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFAEAEB2),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AppleTextSecondary,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     )
                 }
 
                 Surface(
+                    border = aliCardBorderStroke(),
                     modifier = Modifier.size(38.dp),
                     shape = CircleShape,
-                    color = Color(0xFF3A3A3C)
+                    color = AppleCardSecondary
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -463,6 +475,7 @@ fun MiniChatBarShowcaseCard(
                 }
 
                 Surface(
+                    border = aliCardBorderStroke(),
                     modifier = Modifier.size(38.dp),
                     shape = CircleShape,
                     color = AppleTeal
@@ -490,7 +503,7 @@ fun PlayFeatureInfoDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = AppleCardSurface,
-        shape = RoundedCornerShape(24.dp),
+        shape = aliPersonalityShape(28.dp),
         titleContentColor = AppleTextPrimary,
         textContentColor = AppleTextPrimary,
         title = {
@@ -518,44 +531,44 @@ fun PlayFeatureInfoDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "تظهر الحبّة العائمة فقط عند العمل فوق التطبيق الخارجي وتختفي داخل وكيل الهاتف. اضغط على جسم الحبّة لطيّها إلى فقاعة دائرية، أو افتح شريط الدردشة المصغّر لتوجيه الوكيل فوراً.",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "الحبّة العائمة تظهر فوق التطبيقات الأخرى وتختفي داخل الوكيل. اضغط جسمها لطيّها، أو افتح الشريط المصغّر لتوجيه الوكيل فورًا.",
+                    style = MaterialTheme.typography.labelSmall,
                     color = AppleTextPrimary
                 )
 
                 Text(
-                    text = "معاينة الحبّة العائمة (Pill):",
-                    style = MaterialTheme.typography.labelMedium,
+                    text = "معاينة الحبّة العائمة:",
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = AppleTealSoft
                 )
                 FloatingPillShowcaseCard()
 
                 Text(
-                    text = "معاينة شريط الدردشة المصغّر (Mini Chat Bar):",
-                    style = MaterialTheme.typography.labelMedium,
+                    text = "معاينة شريط الدردشة المصغّر:",
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = AppleTealSoft
                 )
                 MiniChatBarShowcaseCard()
 
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = aliPersonalityShape(16.dp),
                 color = AppleBgNavy,
-                border = BorderStroke(0.8.dp, AppleSeparator.copy(alpha = 0.30f))
+                border = aliCardBorderStroke() ?: (BorderStroke(0.8.dp, AppleSeparator.copy(alpha = 0.30f)))
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Text(
-                        text = "• الحبّة تحتوي 3 أزرار دائرية (إيقاف مؤقت، إيقاف أحمر، أكمل بنفسي) وتُطوى إلى فقاعة 56dp.",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "• الحبّة فيها 3 أزرار: إيقاف مؤقت، إيقاف أحمر، وأكمل بنفسي، وتُطوى إلى فقاعة صغيرة.",
+                        style = MaterialTheme.typography.labelSmall,
                         color = AppleTextSecondary
                     )
                     Text(
                         text = "• الضغط على «أكمل بنفسي» يسلّمك التحكم ويطويها إلى فقاعة مع زر «استئناف الوكيل» دون إنهاء المهمة.",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = AppleTextSecondary
                     )
                 }
@@ -564,11 +577,12 @@ fun PlayFeatureInfoDialog(
         },
         confirmButton = {
             Button(
+                border = aliAccentBorder(),
                 onClick = onStartGameplay,
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("start_gameplay_loop_button"),
-                shape = RoundedCornerShape(14.dp),
+                shape = aliButtonShape(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppleTeal,
                     contentColor = AppleOnTeal
@@ -583,13 +597,13 @@ fun PlayFeatureInfoDialog(
                     OutlinedButton(
                         onClick = onOpenPermissions,
                         modifier = Modifier.height(48.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.6f))
+                        shape = aliButtonShape(),
+                        border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleTeal.copy(alpha = 0.6f)))
                     ) {
                         Text("الأذونات", color = AppleTeal)
                     }
                 }
-                TextButton(
+                DialogSecondaryAction(
                     onClick = onDismiss,
                     modifier = Modifier.height(48.dp)
                 ) {
@@ -612,7 +626,7 @@ fun GameAccessibilityGateDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("game_accessibility_gate_dialog"),
         containerColor = AppleCardSurface,
-        shape = RoundedCornerShape(22.dp),
+        shape = aliPersonalityShape(28.dp),
         icon = {
             Icon(
                 imageVector = Icons.Rounded.AccessibilityNew,
@@ -639,7 +653,7 @@ fun GameAccessibilityGateDialog(
                     color = AppleTextPrimary
                 )
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = aliPersonalityShape(14.dp),
                     color = StatusPendingContainer,
                     border = BorderStroke(0.8.dp, StatusPending.copy(alpha = 0.65f))
                 ) {
@@ -657,7 +671,7 @@ fun GameAccessibilityGateDialog(
                         )
                         Text(
                             text = "لن تُفتح أي لعبة قبل التحقق الفعلي من تفعيل خدمة إمكانية الوصول، لضمان قراءة الشاشة وحماية الأزرار والتوقّف الفوري عند الطلب.",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = AppleTextPrimary
                         )
                     }
@@ -666,11 +680,12 @@ fun GameAccessibilityGateDialog(
         },
         confirmButton = {
             Button(
+                border = aliAccentBorder(),
                 onClick = onOpenAccessibilitySettings,
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("game_gate_open_accessibility_button"),
-                shape = RoundedCornerShape(12.dp),
+                shape = aliButtonShape(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppleTeal,
                     contentColor = AppleOnTeal
@@ -686,12 +701,12 @@ fun GameAccessibilityGateDialog(
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("game_gate_open_permissions_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.6f))
+                    shape = aliButtonShape(),
+                    border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleTeal.copy(alpha = 0.6f)))
                 ) {
                     Text("تبويب الأذونات", color = AppleTeal)
                 }
-                TextButton(
+                DialogSecondaryAction(
                     onClick = onDismiss,
                     modifier = Modifier
                         .height(48.dp)

@@ -162,7 +162,14 @@ class McpBridgeServer(
         runCatching {
             client.use { socket ->
                 val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
-                val writer = PrintWriter(socket.getOutputStream(), true, Charsets.UTF_8)
+                // PrintWriter(OutputStream, Boolean, Charset) من API 33
+                // على أندرويد؛ هذا الشكل يعمل على كل الإصدارات.
+                val writer = PrintWriter(
+                    java.io.BufferedWriter(
+                        java.io.OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8)
+                    ),
+                    true
+                )
                 var line: String? = null
                 while (!stopped.get() && reader.readLine().also { line = it } != null) {
                     val request = line?.trim().orEmpty()

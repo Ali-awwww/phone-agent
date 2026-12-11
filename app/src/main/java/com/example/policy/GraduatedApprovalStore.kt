@@ -45,6 +45,14 @@ class GraduatedApprovalStore(
     companion object {
         const val SESSION_TTL_MS: Long = 24L * 60L * 60L * 1000L
         const val GRADUATABLE_ACTION_PREFIX = "OPEN_APP:"
+        // Slice 3 bounded expansion: send to ONE named recipient,
+        // toggle ONE named benign setting. Fingerprints bind the
+        // exact recipient/setting; gate re-verifies each step.
+        const val SEND_TO_PREFIX = "SEND_TO:"
+        const val TOGGLE_SETTING_PREFIX = "TOGGLE_SETTING:"
+        val GRADUATABLE_PREFIXES = listOf(
+            GRADUATABLE_ACTION_PREFIX, SEND_TO_PREFIX, TOGGLE_SETTING_PREFIX
+        )
     }
 
     private val grants = mutableMapOf<String, Grant>()
@@ -52,7 +60,8 @@ class GraduatedApprovalStore(
     @Synchronized
     fun grant(fingerprint: String, scope: ApprovalScope, atMs: Long = nowMs()): Boolean {
         if (scope == ApprovalScope.ONCE) return false
-        if (!fingerprint.startsWith(GRADUATABLE_ACTION_PREFIX)) return false
+        if (GRADUATABLE_PREFIXES.none { fingerprint.startsWith(it) }) return false
+        if (fingerprint.substringAfter(':').isBlank()) return false
         grants[fingerprint] = Grant(fingerprint, scope, atMs)
         return true
     }
@@ -92,7 +101,8 @@ class GraduatedApprovalStore(
     @Synchronized
     fun loadPersisted(fingerprints: Set<String>, atMs: Long = nowMs()) {
         for (fp in fingerprints) {
-            if (fp.startsWith(GRADUATABLE_ACTION_PREFIX)) {
+            if (GRADUATABLE_PREFIXES.any { fp.startsWith(it) } &&
+                fp.substringAfter(':').isNotBlank()) {
                 grants[fp] = Grant(fp, ApprovalScope.ALWAYS, atMs)
             }
         }

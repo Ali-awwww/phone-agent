@@ -71,6 +71,11 @@ class PrivacyModeAndLogRedactionTest {
             override suspend fun getLogsSince(sinceTimestamp: Long): List<ActionLogEntity> =
                 insertedLogs.filter { it.timestamp >= sinceTimestamp }
             override suspend fun clearAllLogs() { insertedLogs.clear() }
+            override suspend fun deleteOlderThan(cutoffMs: Long): Int {
+                val before = insertedLogs.size
+                insertedLogs.removeAll { it.timestamp < cutoffMs }
+                return before - insertedLogs.size
+            }
         }
 
         val repository = ActionLogRepository(fakeDao, privacyPrefs)

@@ -37,6 +37,7 @@ enum class ToolCallDecision {
 private val MUTATING_TOOLS = setOf(
     "open_app", "tap_element", "long_press_element", "input_text",
     "swipe", "go_back", "open_notifications", "press_home",
+    "tap_at", "drag_at", "press_enter", "open_recents", "scroll_search",
     "wait", "set_alarm", "set_reminder", "send_message"
 )
 

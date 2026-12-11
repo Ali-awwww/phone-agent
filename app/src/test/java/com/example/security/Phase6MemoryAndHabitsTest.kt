@@ -352,6 +352,42 @@ class Phase6MemoryAndHabitsTest {
     }
 
     @Test
+    fun `startup with predictive learning already enabled does not crash (1-0-78 regression)`() = runBlocking {
+        // انهيار هاتف علي 1.0.76: التعلم التنبؤي مفعّل قبل الإقلاع،
+        // فـ collect في init يستدعي refreshPredictiveSuggestion أثناء
+        // إنشاء ViewModel نفسه. كان مفوّض sideFeatures معلنًا بعد init
+        // فلم يُنشأ بعد (NPE على Lazy.getValue). الإنشاء هنا يجب ألا
+        // يرمي، والاقتراح يجب أن يصل من مسار الإقلاع نفسه.
+        val cal = Calendar.getInstance()
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val day = HabitLearningEngine.calendarDayToIso(cal.get(Calendar.DAY_OF_WEEK))
+        repeat(2) {
+            userMemoryRepo.recordHabit(
+                actionName = "فتح تطبيق: واتساب",
+                hourOfDay = hour,
+                dayOfWeek = day
+            )
+        }
+        memoryPrefs.setPredictiveLearningEnabled(true)
+
+        val vm = buildTestCommandsViewModel()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        awaitCondition {
+            vm.state.value.activePredictiveSuggestion != null
+        }
+        assertEquals(
+            "افتح واتساب",
+            vm.state.value.activePredictiveSuggestion?.suggestedCommand
+        )
+        // ولمس المفوّض صراحة بعد الإقلاع يعمل أيضًا.
+        vm.refreshPredictiveSuggestion(cal.timeInMillis)
+        assertNotNull(vm.state.value.activePredictiveSuggestion)
+        // عزل: إطفاء التنبؤي حتى لا يلوّث VM الحي بقية اختبارات الصنف.
+        memoryPrefs.setPredictiveLearningEnabled(false)
+        vm.dismissPredictiveSuggestion()
+    }
+
+    @Test
     fun `predictive learning emits dismissible non-auto-executing local-only suggestion (v1033 R7)`() = runBlocking {
         val cal = Calendar.getInstance()
         val hour = cal.get(Calendar.HOUR_OF_DAY)

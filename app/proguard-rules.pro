@@ -19,3 +19,11 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Slice 5: keep reflective/serialized surfaces R8 cannot see.
+-keepattributes Signature, InnerClasses, EnclosingMethod, *Annotation*
+-keep class com.example.data.local.** { *; }
+-keep class com.example.model.** { *; }
+-keep class com.example.tools.** { *; }
+-dontwarn org.vosk.**
+-dontwarn ai.onnxruntime.**

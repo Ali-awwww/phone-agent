@@ -74,6 +74,8 @@ class DemonstrationRecorder(
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED -> recordClick(event)
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> recordScreenChange()
+            // بقية أنواع الأحداث لا تُسجَّل بقصد.
+            else -> Unit
         }
     }
 

@@ -26,7 +26,14 @@ data class ActionLogUiState(
     val feedbackMessage: String? = null,
     val hasMoreLogs: Boolean = false,
     val totalCount: Int = 0,
-    val trashItems: List<TrashItemRecord> = emptyList()
+    val trashItems: List<TrashItemRecord> = emptyList(),
+    /**
+     * 1.0.57: مهام مجمّعة من الخطوات المحمّلة المربوطة بمعرّف
+     * مهمة + رؤوسها. التجميع من الصفحة المحمّلة فقط — «تحميل
+     * المزيد» يوسّعها، ومهمة خطواتها خارج الصفحة قد تظهر
+     * ناقصة حتى التحميل (حدّ معلن في الملاحظات).
+     */
+    val tasks: List<com.example.executor.TaskHistoryEntry> = emptyList()
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -43,24 +50,33 @@ class ActionLogViewModel(
     private val trashItems = MutableStateFlow<List<TrashItemRecord>>(emptyList())
 
     val uiState: StateFlow<ActionLogUiState> = combine(
-        pageLimit.flatMapLatest { limit -> actionLogRepository.observePagedLogs(limit) },
-        actionLogRepository.observeLogsCount(),
-        selectedFilter,
-        feedbackMessage,
-        trashItems
-    ) { logs, totalCount, filter, feedback, trash ->
-        val filtered = if (filter == null) {
-            logs
-        } else {
-            logs.filter { it.status == filter.name }
-        }
-        ActionLogUiState(
-            logs = filtered,
-            selectedFilter = filter,
-            feedbackMessage = feedback,
-            hasMoreLogs = totalCount > logs.size,
-            totalCount = totalCount,
-            trashItems = trash
+        combine(
+            pageLimit.flatMapLatest { limit -> actionLogRepository.observePagedLogs(limit) },
+            actionLogRepository.observeLogsCount(),
+            selectedFilter,
+            feedbackMessage,
+            trashItems
+        ) { logs, totalCount, filter, feedback, trash ->
+            val filtered = if (filter == null) {
+                logs
+            } else {
+                logs.filter { it.status == filter.name }
+            }
+            // التجميع من السجلات المحمّلة كاملة لا المصفّاة:
+            // مرشح الحالة للعرض المسطّح فقط، لا يقطع مهمة.
+            ActionLogUiState(
+                logs = filtered,
+                selectedFilter = filter,
+                feedbackMessage = feedback,
+                hasMoreLogs = totalCount > logs.size,
+                totalCount = totalCount,
+                trashItems = trash
+            ) to logs
+        },
+        actionLogRepository.observeTaskRuns()
+    ) { (base, loadedLogs), runs ->
+        base.copy(
+            tasks = com.example.executor.TaskHistory.group(loadedLogs, runs)
         )
     }.stateIn(
         scope = viewModelScope,

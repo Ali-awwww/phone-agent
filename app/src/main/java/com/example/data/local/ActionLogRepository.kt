@@ -6,7 +6,8 @@ import kotlinx.coroutines.flow.Flow
 
 class ActionLogRepository(
     private val dao: ActionLogDao,
-    private val privacyPreferences: PrivacyPreferences? = null
+    private val privacyPreferences: PrivacyPreferences? = null,
+    private val taskRunDao: TaskRunDao? = null
 ) {
     val allLogs: Flow<List<ActionLogEntity>> = dao.observeAllLogs()
 
@@ -25,7 +26,8 @@ class ActionLogRepository(
         status: ActionStatus,
         actionType: String,
         canUndo: Boolean = false,
-        undoPayload: String? = null
+        undoPayload: String? = null,
+        taskId: String? = null
     ): Long {
         val isPrivacyOn = privacyPreferences?.isPrivacyModeEnabled() == true
         val scrubbedTitle = SensitiveDataScrubber.scrub(title)
@@ -62,7 +64,8 @@ class ActionLogRepository(
                     actionType = actionType,
                     canUndo = canUndo,
                     undoPayload = scrubbedUndo,
-                    isUndone = false
+                    isUndone = false,
+                    taskId = taskId
                 )
             )
         }.getOrDefault(-1L)
@@ -91,5 +94,34 @@ class ActionLogRepository(
 
     suspend fun clearAll() {
         runCatching { dao.clearAllLogs() }
+        // رؤوس المهام تحمل نص الأمر — تمسح مع السجل نفسه حتى
+        // لا تبقى أوامر يتيمة بعد «مسح السجل».
+        runCatching { taskRunDao?.clearAllRuns() }
     }
+
+    /**
+     * 1.0.57: تسجيل رأس تشغيل مهمة (الأمر + وقت البدء) لعرض
+     * «المهام» المجمّع. نفس تنقية/خصوصية logAction، وفشل
+     * الكتابة لا يكسر التنفيذ أبدًا.
+     */
+    suspend fun recordTaskRun(taskId: String, commandAr: String, startedAtMs: Long) {
+        val runDao = taskRunDao ?: return
+        val command = if (privacyPreferences?.isPrivacyModeEnabled() == true) {
+            "وضع الخصوصية مفعّل — أُخفي الأمر لحماية خصوصيتك."
+        } else {
+            SensitiveDataScrubber.scrub(commandAr)
+        }
+        runCatching {
+            runDao.insertRun(
+                TaskRunEntity(
+                    taskId = taskId,
+                    commandAr = command,
+                    startedAtMs = startedAtMs
+                )
+            )
+        }
+    }
+
+    fun observeTaskRuns(): Flow<List<TaskRunEntity>> =
+        taskRunDao?.observeAllRuns() ?: kotlinx.coroutines.flow.flowOf(emptyList())
 }

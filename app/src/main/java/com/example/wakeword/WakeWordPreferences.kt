@@ -6,6 +6,8 @@
 // No estimate is recorded here — the numbers come from Ali's phone.
 package com.example.wakeword
 
+import androidx.core.content.edit
+
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,7 +37,9 @@ class WakeWordPreferences(context: Context) {
     fun isEnabled(): Boolean = prefs.getBoolean(KEY_ENABLED, false)
 
     fun setEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ENABLED, enabled).commit()
+        prefs.edit {
+            putBoolean(KEY_ENABLED, enabled)
+        }
         _enabled.value = enabled
     }
 
@@ -56,10 +60,10 @@ class WakeWordPreferences(context: Context) {
 
     /** Call when the service starts listening (also on every restart). */
     fun recordStarted() {
-        prefs.edit()
-            .putLong(KEY_LAST_STARTED_MS, System.currentTimeMillis())
-            .putLong(KEY_RESTARTS, totalRestarts() + 1)
-            .commit()
+        prefs.edit {
+            putLong(KEY_LAST_STARTED_MS, System.currentTimeMillis())
+            putLong(KEY_RESTARTS, totalRestarts() + 1)
+        }
     }
 
     /** Call when the service stops listening; adds the session uptime. */
@@ -67,17 +71,17 @@ class WakeWordPreferences(context: Context) {
         val now = System.currentTimeMillis()
         val started = lastStartedMs()
         val sessionMs = if (started > 0) (now - started).coerceAtLeast(0L) else 0L
-        prefs.edit()
-            .putLong(KEY_LAST_STOPPED_MS, now)
-            .putLong(KEY_LISTENING_MS, totalListeningMs() + sessionMs)
-            .commit()
+        prefs.edit {
+            putLong(KEY_LAST_STOPPED_MS, now)
+            putLong(KEY_LISTENING_MS, totalListeningMs() + sessionMs)
+        }
     }
 
     fun recordWakeDetected() {
-        prefs.edit()
-            .putLong(KEY_LAST_WAKE_MS, System.currentTimeMillis())
-            .putLong(KEY_DETECTIONS, totalDetections() + 1)
-            .commit()
+        prefs.edit {
+            putLong(KEY_LAST_WAKE_MS, System.currentTimeMillis())
+            putLong(KEY_DETECTIONS, totalDetections() + 1)
+        }
     }
 
     companion object {

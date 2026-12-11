@@ -68,7 +68,23 @@ enum class StepActionType {
     SWIPE,
     OPEN_NOTIFICATIONS,
     PRESS_HOME,
-    PRESS_BACK;
+    PRESS_BACK,
+    /**
+     * Slice 1 (update plan): constrained coordinate tap — only issued
+     * by the tool loop when a screenshot was sent AND the tree is
+     * sparse/empty (Canvas/WebView/icon-only), never as a substitute
+     * for tap_element on a labelled screen. Target carries "x,y" in
+     * percent of screen (2..98). performTapAt guards still apply.
+     */
+    TAP_AT,
+    /** Slice 1: keyboard Enter / IME action (submit search). */
+    PRESS_ENTER,
+    /** Slice 1: system Recents screen. */
+    OPEN_RECENTS,
+    /** Slice 1: scroll-search for a labelled target, tap when found. */
+    SCROLL_SEARCH,
+    /** Slice 1: drag between two percent points ("x1,y1,x2,y2"). */
+    DRAG_AT;
 
     companion object {
         fun fromString(value: String?): StepActionType {

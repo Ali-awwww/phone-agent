@@ -37,12 +37,23 @@ class AppContainer(context: Context) {
         PrivacyPreferences(appContext)
     }
 
+    // 1.0.56: مخزن التجميع اليومي الدائم لاستهلاك النموذج (Room) —
+    // يبقى بعد موت العملية، آخر ٣٠ يومًا.
+    val modelUsageDailyStore by lazy {
+        com.example.data.local.ModelUsageDailyStore(database.modelUsageDailyDao())
+    }
+
     // v1.0.29 (133): ONE session usage counter for the whole app. The
     // ViewModel, the executor and the organizer all count into it (the
     // ViewModel owns the display strings and re-reads them from here on
-    // every recordModelRouteUsage call). Session-only by construction.
+    // every recordModelRouteUsage call). Since 1.0.56 each recorded
+    // call is also forwarded once to the persistent daily store.
     val modelUsageCounter by lazy {
-        com.example.data.ai.ModelUsageCounter()
+        com.example.data.ai.ModelUsageCounter(
+            onRecorded = { purpose, usedFallback, tokens ->
+                modelUsageDailyStore.record(purpose, usedFallback, tokens)
+            }
+        )
     }
 
     // v1.0.29 (133): the single callback handed to the executor and the
@@ -52,7 +63,9 @@ class AppContainer(context: Context) {
             modelUsageCounter.recordCall(
                 modelUsed = meta.modelUsed,
                 tierLabelAr = meta.tier.labelAr,
-                usedFallback = meta.usedFallback
+                usedFallback = meta.usedFallback,
+                purpose = meta.purpose,
+                tokens = meta.tokens
             )
         }
 
@@ -75,15 +88,29 @@ class AppContainer(context: Context) {
     val actionLogRepository by lazy {
         ActionLogRepository(
             dao = database.actionLogDao(),
-            privacyPreferences = privacyPreferences
+            privacyPreferences = privacyPreferences,
+            taskRunDao = database.taskRunDao()
         )
+    }
+
+    /** 1.0.71: مزوّدات مجانية احتياطية بمفاتيح علي المشفرة. */
+    val providerStore by lazy {
+        com.example.providers.ProviderStore(appContext)
+    }
+
+    val providerRouter by lazy {
+        com.example.providers.ProviderRouter(providerStore)
     }
 
     val geminiRepository by lazy {
         GeminiRepository(
             appCheckClient = FirebaseAppCheckClient(appContext),
             privacyPreferences = privacyPreferences,
-            networkTierProvider = { networkConnectivityMonitor.currentTier }
+            networkTierProvider = { networkConnectivityMonitor.currentTier },
+            providerRouter = providerRouter,
+            // نداءات التحقق/التصنيف بلا بيانات وصفية في النتيجة:
+            // تُحسب هنا في نفس عدّاد الجلسة (بقيّة الشريحة 0).
+            onModelCall = onModelRouteUsed
         )
     }
 
@@ -165,6 +192,21 @@ class AppContainer(context: Context) {
      */
     var pendingRunProcedureId: Long? = null
 
+    /**
+     * وجهة دخول من النظام (ودجت/اختصار أيقونة): StateFlow لا خانة
+     * عادية حتى يعمل الدخول والتطبيق مفتوح أصلًا (onNewIntent)
+     * لا عند الإقلاع البارد فقط. تستهلكها PhoneAgentApp مرة واحدة.
+     */
+    val pendingEntryDestination =
+        kotlinx.coroutines.flow.MutableStateFlow<com.example.system.EntryDestination?>(null)
+
+    /** عدّاد طلب تركيز حقل أمر المحادثة (أمر سريع من الودجت). */
+    val focusCommandInputRequests =
+        kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** آخر طلب تركيز استُهلك فعلًا — حتى لا يتكرر عند العودة للتبويب. */
+    var focusCommandInputConsumed: Int = 0
+
     val memoryAndHabitPreferences by lazy {
         com.example.security.MemoryAndHabitPreferences(appContext)
     }
@@ -176,6 +218,19 @@ class AppContainer(context: Context) {
             summaryDao = database.conversationSummaryDao(),
             privacyPreferences = privacyPreferences
         )
+    }
+
+    /** 1.0.59: إجراءات متعلمة لشاشة «ما تعلّمه الوكيل». */
+    val learnedProcedureDao by lazy { database.learnedProcedureDao() }
+
+    /** 1.0.59: ذاكرة ألعاب متعلمة لشاشة «ما تعلّمه الوكيل». */
+    val gameMemoryStore by lazy {
+        com.example.game.GameMemoryStore(appContext)
+    }
+
+    /** 1.0.60: احتفاظ بالبيانات — اختيار علي في «حول». */
+    val dataRetentionStore by lazy {
+        com.example.diagnostics.DataRetentionStore(appContext)
     }
 
     val habitLearningEngine by lazy {
@@ -212,6 +267,28 @@ class AppContainer(context: Context) {
     init {
         initScope.launch {
             runCatching { appOrganizer.seedInitialOrganizationsOnce() }
+        }
+        // 1.0.60: احتفاظ بالبيانات عند الإقلاع على IO فقط —
+        // الحاوية تُبنى في MainActivity.onCreate. الافتراضي
+        // «بلا حذف تلقائي» فلا يحدث شيء حتى يختار علي حدًّا.
+        initScope.launch {
+            runCatching {
+                dataRetentionStore.runOnStartup(
+                    actionLogDao = database.actionLogDao(),
+                    taskRunDao = database.taskRunDao(),
+                    diagnosticsStore =
+                        com.example.diagnostics.DiagnosticsStore(appContext)
+                )
+            }
+        }
+        // 1.0.64: نسخ احتياطي تلقائي محلي عند الإقلاع على IO
+        // فقط — نسخة أسبوعية في التخزين الخاص إن استحقت،
+        // بلا شبكة ولا صلاحيات. الفشل يُسجَّل للعرض في «حول».
+        initScope.launch {
+            runCatching {
+                com.example.backup.AutoBackupStore(appContext)
+                    .runOnStartup(com.example.BuildConfig.VERSION_NAME)
+            }
         }
     }
 }

@@ -19,6 +19,17 @@ object SensitiveDataScrubber {
     private const val MASK_CVV = "[CVV-محذوف]"
     private const val MASK_BANK = "[حساب-بنكي-محذوف]"
     private const val MASK_ADDRESS = "[عنوان-محذوف]"
+    private const val MASK_API_KEY = "[مفتاح-محذوف]"
+
+    /**
+     * صيغ مفاتيح مزوّدين معروفة (1.0.71): Groq ‏gsk_…،
+     * OpenRouter ‏sk-or-v1-…، مفاتيح sk-… العامة الطويلة،
+     * ومفاتيح Google ‏AIza… — تُحجب أينما ظهرت في نص خارج
+     * (تصدير/تقرير/ملخص/سجل/بحث) حتى بلا كلمة دلالية.
+     */
+    private val API_KEY_REGEX = Regex(
+        """\b(?:gsk_[A-Za-z0-9_-]{16,}|sk-or-v1-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{20,})\b"""
+    )
 
     private val EMAIL_REGEX = Regex(
         """(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"""
@@ -49,7 +60,7 @@ object SensitiveDataScrubber {
     )
 
     private val PASSWORD_KEYWORD_REGEX = Regex(
-        """(?i)(?:كلمة\s*(?:المرور|السر)|الرقم\s*السري|رمز\s*(?:المرور|الدخول|الأمان)|الباسورد|password|passwd|passcode|secret|api_key|token|bearer)\s*(?:هو|هي|is|[:=؛،,\-])\s*([^\s,؛]+)"""
+        """(?i)(?:كلمة\s*(?:المرور|السر)|الرقم\s*السري|رمز\s*(?:المرور|الدخول|الأمان)|الباسورد|مفتاح\s*(?:api|المزوّد|المزود)?|password|passwd|passcode|secret|api[_ ]?key|token|bearer)\s*(?:هو|هي|is|[:=؛،,\-])\s*([^\s,؛]+)"""
     )
 
     private val PHONE_WITH_KEYWORD_REGEX = Regex(
@@ -119,6 +130,9 @@ object SensitiveDataScrubber {
         if (input.isNullOrBlank()) return ""
         val normalized = normalizeArabicDigits(input)
         var result = normalized
+
+        // 0. مفاتيح API بصيغها المعروفة — قبل أي قاعدة أخرى
+        result = API_KEY_REGEX.replace(result, MASK_API_KEY)
 
         // 1. كلمات المرور والمفاتيح السرية
         result = PASSWORD_KEYWORD_REGEX.replace(result) { mr ->

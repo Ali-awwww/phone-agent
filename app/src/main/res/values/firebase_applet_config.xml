@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
-<resources>
-    <string name="recaptcha_site_key" translatable="false">6LesizIuAAAAAAOOdqoSSKx5n7qLpQkJd_a0NZzS</string>
+<!-- recaptcha_site_key يقرأه Firebase App Check بالاسم؛ ليس ميتًا رغم غياب مرجع R. -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string tools:ignore="UnusedResources" name="recaptcha_site_key" translatable="false">6LesizIuAAAAAAOOdqoSSKx5n7qLpQkJd_a0NZzS</string>
 </resources>

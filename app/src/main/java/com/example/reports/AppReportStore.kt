@@ -47,7 +47,12 @@ class AppReportStore(
                 context.packageManager.getPackageInfo(packageName, 0)
             }
             AppVersion(
-                versionCode = info.longVersionCode,
+                // longVersionCode من API 28؛ قبلها versionCode يكفي.
+                versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    info.longVersionCode
+                } else {
+                    @Suppress("DEPRECATION") info.versionCode.toLong()
+                },
                 versionName = info.versionName.orEmpty()
             )
         }.getOrNull()

@@ -13,13 +13,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -58,6 +61,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +75,12 @@ import com.example.model.AppFolder
 import com.example.organizer.AppOrganizer
 import com.example.organizer.InstalledAppInfo
 import com.example.ui.components.ApplePanelCard
+import com.example.ui.components.GroupedSegment
+import com.example.ui.components.StatusKind
+import com.example.ui.components.StatusPill
+import com.example.ui.components.uiNumber
+import com.example.ui.components.EmptyState
+import com.example.ui.components.LoadingState
 import com.example.ui.components.GameAccessibilityGateDialog
 import com.example.ui.components.MarkdownText
 import com.example.ui.components.PlayFeatureInfoDialog
@@ -89,7 +100,15 @@ import com.example.ui.theme.StatusPending
 import com.example.ui.theme.StatusPendingContainer
 import com.example.ui.viewmodel.AppsViewModel
 import com.example.ui.viewmodel.SummarizeBlockedReason
+import com.ali.theme.aliPersonalityShape
+import com.ali.theme.aliAccentBorder
+import com.ali.theme.aliButtonShape
+import com.ali.theme.aliCardBorderStroke
+import com.ali.theme.aliChipShape
+import com.example.ui.theme.AppleAccentRule
+import com.example.ui.components.DialogSecondaryAction
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppsScreen(
     viewModel: AppsViewModel,
@@ -123,12 +142,13 @@ fun AppsScreen(
                 Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
                         text = stringResource(R.string.apps_title),
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                         color = AppleTextPrimary
                     )
+                    AppleAccentRule()
                     Text(
-                        text = "${state.filteredApps.size} تطبيق",
+                        text = uiNumber(state.filteredApps.size) + " تطبيق",
                         style = MaterialTheme.typography.bodyMedium,
                         color = AppleTextSecondary
                     )
@@ -137,15 +157,15 @@ fun AppsScreen(
                 FilterChip(
                     selected = state.showHiddenApps,
                     onClick = { viewModel.toggleShowHidden() },
-                    modifier = Modifier.testTag("toggle_hidden_apps"),
-                    shape = androidx.compose.foundation.shape.CircleShape,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("toggle_hidden_apps"),
+                    shape = aliChipShape(),
                     colors = FilterChipDefaults.filterChipColors(
                         containerColor = AppleCardSurface,
                         labelColor = AppleTextPrimary,
                         selectedContainerColor = AppleTeal,
                         selectedLabelColor = AppleOnTeal
                     ),
-                    border = BorderStroke(0.8.dp, if (state.showHiddenApps) AppleTeal else AppleSeparator),
+                    border = aliCardBorderStroke() ?: (BorderStroke(0.8.dp, if (state.showHiddenApps) AppleTeal else AppleSeparator)),
                     leadingIcon = {
                         Icon(
                             imageVector = if (state.showHiddenApps) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
@@ -179,21 +199,20 @@ fun AppsScreen(
                     unfocusedTextColor = AppleTextPrimary
                 ),
                 singleLine = true,
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+                shape = aliButtonShape()
             )
 
-            Button(
+            // تنظيف الواجهة: التصنيف إجراء ثانوي، لا زر أساسي بعرض الشاشة.
+            OutlinedButton(
                 onClick = { viewModel.autoCategorizeWithGemini() },
                 enabled = !state.isAutoCategorizing && state.allApps.isNotEmpty(),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(48.dp)
                     .testTag("auto_categorize_button"),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AppleTeal,
-                    contentColor = AppleOnTeal
-                )
+                shape = aliButtonShape(),
+                border = aliAccentBorder() ?: BorderStroke(1.dp, AppleSeparator),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppleTeal)
             ) {
                 if (state.isAutoCategorizing) {
                     CircularProgressIndicator(
@@ -212,9 +231,9 @@ fun AppsScreen(
 
             state.statusMessage?.let { msg ->
                 Surface(
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                    shape = aliPersonalityShape(14.dp),
                     color = StatusCyanInfoContainer,
-                    border = BorderStroke(0.8.dp, AppleTeal.copy(alpha = 0.65f))
+                    border = aliCardBorderStroke() ?: (BorderStroke(0.8.dp, AppleTeal.copy(alpha = 0.65f)))
                 ) {
                     Row(
                         modifier = Modifier
@@ -229,48 +248,53 @@ fun AppsScreen(
                             color = AppleTextPrimary,
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(onClick = { viewModel.clearStatusMessage() }) {
+                        DialogSecondaryAction(onClick = { viewModel.clearStatusMessage() }) {
                             Text("حسناً", color = AppleTeal)
                         }
                     }
                 }
             }
 
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // FlowRow لا LazyRow: شرائح المجلدات كانت تنقصّ عند حافة
+            // الشاشة وتختفي بلا مؤشر تمرير (لقطات 2026-12-11).
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                item {
+                run {
                     FilterChip(
                         selected = state.selectedFolder == null,
                         onClick = { viewModel.selectFolder(null) },
-                        shape = androidx.compose.foundation.shape.CircleShape,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = aliChipShape(),
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = AppleCardSurface,
                             labelColor = AppleTextPrimary,
                             selectedContainerColor = AppleTeal,
                             selectedLabelColor = AppleOnTeal
                         ),
-                        border = BorderStroke(0.8.dp, if (state.selectedFolder == null) AppleTeal else AppleSeparator),
+                        border = aliCardBorderStroke() ?: (BorderStroke(0.8.dp, if (state.selectedFolder == null) AppleTeal else AppleSeparator)),
                         leadingIcon = {
                             Icon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
                         },
                         label = { Text("الكل") }
                     )
                 }
-                items(AppFolder.entries) { folder ->
+                AppFolder.entries.forEach { folder ->
                     val count = state.folderCounts[folder] ?: 0
                     val selected = state.selectedFolder == folder
                     FilterChip(
                         selected = selected,
                         onClick = { viewModel.selectFolder(folder) },
-                        shape = androidx.compose.foundation.shape.CircleShape,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = aliChipShape(),
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = AppleCardSurface,
                             labelColor = AppleTextPrimary,
                             selectedContainerColor = AppleTeal,
                             selectedLabelColor = AppleOnTeal
                         ),
-                        border = BorderStroke(0.8.dp, if (selected) AppleTeal else AppleSeparator),
+                        border = aliCardBorderStroke() ?: (BorderStroke(0.8.dp, if (selected) AppleTeal else AppleSeparator)),
                         leadingIcon = {
                             Icon(folder.icon, contentDescription = null, modifier = Modifier.size(18.dp))
                         },
@@ -280,51 +304,23 @@ fun AppsScreen(
             }
 
             if (state.isLoading) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = AppleTeal)
-                }
+                LoadingState(
+                    message = "جارٍ تحميل التطبيقات…",
+                    modifier = Modifier.weight(1f)
+                )
             } else if (state.filteredApps.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    PlayWithAgentPromoCard(
-                        onTakeOverPlayClick = onStartGameplayFromApps,
-                        onExplainFeatureClick = { showPlayFeatureDialog = true }
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "لا توجد تطبيقات مطابقة لبحثك في هذا المجلد.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = AppleTextSecondary
-                        )
-                    }
-                }
+                EmptyState(
+                    icon = Icons.Rounded.Apps,
+                    message = "لا توجد تطبيقات مطابقة لبحثك في هذا المجلد.",
+                    modifier = Modifier.weight(1f)
+                )
             } else {
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
-                    item(key = "apps_play_feature_spotlight") {
-                        PlayWithAgentPromoCard(
-                            onTakeOverPlayClick = onStartGameplayFromApps,
-                            onExplainFeatureClick = { showPlayFeatureDialog = true }
-                        )
-                    }
-                    items(state.filteredApps, key = { it.packageName }) { app ->
+                    itemsIndexed(state.filteredApps, key = { _, it -> it.packageName }) { index, app ->
                         val onOpenApp = remember(app, viewModel, context) {
                             { viewModel.openApp(context, app) }
                         }
@@ -345,13 +341,15 @@ fun AppsScreen(
                         val onToggleHideApp = remember(app, viewModel) {
                             { viewModel.toggleHideApp(app) }
                         }
-                        AppItemCard(
-                            app = app,
-                            onOpen = onOpenApp,
-                            onTryAndSummarize = onTrySummarize,
-                            onMoveClick = onMoveApp,
-                            onToggleHide = onToggleHideApp
-                        )
+                        GroupedSegment(index = index, count = state.filteredApps.size) {
+                            AppItemCard(
+                                app = app,
+                                onOpen = onOpenApp,
+                                onTryAndSummarize = onTrySummarize,
+                                onMoveClick = onMoveApp,
+                                onToggleHide = onToggleHideApp
+                            )
+                        }
                     }
                 }
             }
@@ -362,17 +360,18 @@ fun AppsScreen(
         AlertDialog(
             onDismissRequest = { moveDialogApp = null },
             containerColor = AppleCardSurface,
-            shape = MaterialTheme.shapes.large,
+            shape = aliPersonalityShape(28.dp),
             title = { Text("نقل «${app.label}» إلى مجلد", color = AppleTextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     AppFolder.entries.forEach { folder ->
                         FilledTonalButton(
+                            border = aliAccentBorder(),
                             onClick = {
                                 viewModel.moveAppToFolder(app, folder)
                                 moveDialogApp = null
                             },
-                            shape = MaterialTheme.shapes.small,
+                            shape = aliButtonShape(),
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = AppleCardSecondary,
                                 contentColor = AppleTextPrimary
@@ -390,7 +389,7 @@ fun AppsScreen(
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { moveDialogApp = null }) {
+                DialogSecondaryAction(onClick = { moveDialogApp = null }) {
                     Text("إغلاق", color = AppleTeal)
                 }
             }
@@ -413,11 +412,12 @@ fun AppsScreen(
         AlertDialog(
             onDismissRequest = { viewModel.setSummarizeBlockedReason(null) },
             containerColor = AppleCardSurface,
-            shape = MaterialTheme.shapes.large,
+            shape = aliPersonalityShape(28.dp),
             title = { Text(title, color = AppleTextPrimary) },
             text = { Text(message, color = AppleTextPrimary) },
             confirmButton = {
                 Button(
+                    border = aliAccentBorder(),
                     onClick = {
                         viewModel.setSummarizeBlockedReason(null)
                         val type = when (blockedReason) {
@@ -426,14 +426,14 @@ fun AppsScreen(
                         }
                         PermissionHelper.openPermissionSettings(context, type)
                     },
-                    shape = MaterialTheme.shapes.small,
+                    shape = aliButtonShape(),
                     colors = ButtonDefaults.buttonColors(containerColor = AppleTeal, contentColor = AppleOnTeal)
                 ) {
                     Text(buttonText, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { viewModel.setSummarizeBlockedReason(null) }) {
+                DialogSecondaryAction(onClick = { viewModel.setSummarizeBlockedReason(null) }) {
                     Text("إلغاء", color = AppleTeal)
                 }
             }
@@ -444,7 +444,7 @@ fun AppsScreen(
         AlertDialog(
             onDismissRequest = { viewModel.cancelSummarizing() },
             containerColor = AppleCardSurface,
-            shape = MaterialTheme.shapes.large,
+            shape = aliPersonalityShape(28.dp),
             title = { Text("جاري استكشاف وتلخيص «${state.summarizingAppName}»", color = AppleTextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -461,22 +461,23 @@ fun AppsScreen(
                             )
                             Text(
                                 text = "الزمن المنقضي: ${state.summarizingElapsedSeconds} ثانية",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = AppleTextSecondary
                             )
                         }
                     }
                     Text(
                         text = "قد يستغرق التشغيل الكامل نحو دقيقتين، يمكنك الإلغاء في أي وقت.",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = AppleTealSoft
                     )
                 }
             },
             confirmButton = {
                 Button(
+                    border = aliAccentBorder(),
                     onClick = { viewModel.cancelSummarizing() },
-                    shape = MaterialTheme.shapes.small,
+                    shape = aliButtonShape(),
                     colors = ButtonDefaults.buttonColors(containerColor = StatusCancelled, contentColor = Color.White)
                 ) {
                     Text("إلغاء", fontWeight = FontWeight.Bold)
@@ -489,7 +490,7 @@ fun AppsScreen(
         AlertDialog(
             onDismissRequest = { viewModel.dismissSummaryDialog() },
             containerColor = AppleCardSurface,
-            shape = MaterialTheme.shapes.large,
+            shape = aliPersonalityShape(28.dp),
             icon = { Icon(Icons.Rounded.Summarize, contentDescription = null, tint = AppleTeal) },
             title = { Text("ملخص تطبيق «$appName»", color = AppleTextPrimary) },
             text = {
@@ -499,8 +500,9 @@ fun AppsScreen(
             },
             confirmButton = {
                 Button(
+                    border = aliAccentBorder(),
                     onClick = { viewModel.dismissSummaryDialog() },
-                    shape = MaterialTheme.shapes.small,
+                    shape = aliButtonShape(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppleTeal,
                         contentColor = AppleOnTeal
@@ -557,13 +559,12 @@ private fun AppItemCard(
     // الإطار نفسه فلا يتجاوز 3 أبداً. الإشارة الصحيحة هي hasVisualOverflow
     // (تُحسب من didExceedMaxLines، أي من ellipsis السطر الأخير الظاهر).
     var summaryOverflows by remember(app.packageName) { mutableStateOf(false) }
-    ApplePanelCard {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -588,45 +589,12 @@ private fun AppItemCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = StatusCyanInfoContainer,
-                            border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.5f))
-                        ) {
-                            Text(
-                                text = app.folder.titleAr,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AppleTeal,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
+                        StatusPill(text = app.folder.titleAr, kind = StatusKind.INFO)
                         if (app.isUnused) {
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = StatusPendingContainer,
-                                border = BorderStroke(1.dp, StatusPending.copy(alpha = 0.6f))
-                            ) {
-                                Text(
-                                    text = "غير مستخدم",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = StatusPending,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
-                            }
+                            StatusPill(text = "غير مستخدم", kind = StatusKind.WARN)
                         }
                         if (app.isHidden) {
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = AppleCardSecondary,
-                                border = BorderStroke(1.dp, AppleSeparator)
-                            ) {
-                                Text(
-                                    text = "مخفي",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = AppleTextSecondary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
-                            }
+                            StatusPill(text = "مخفي", kind = StatusKind.NEUTRAL)
                         }
                     }
                 }
@@ -634,9 +602,9 @@ private fun AppItemCard(
 
             if (!app.lastSummary.isNullOrBlank()) {
                 Surface(
-                    shape = MaterialTheme.shapes.small,
+                    shape = aliPersonalityShape(8.dp),
                     color = AppleBgNavy,
-                    border = BorderStroke(1.dp, AppleSeparator)
+                    border = aliCardBorderStroke() ?: (BorderStroke(1.dp, AppleSeparator))
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
@@ -652,12 +620,14 @@ private fun AppItemCard(
                         )
                         if (isSummaryExpanded || summaryOverflows) {
                             TextButton(
+                                shape = aliButtonShape(),
                                 onClick = { isSummaryExpanded = !isSummaryExpanded },
+                                modifier = Modifier.heightIn(min = 48.dp),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
                             ) {
                                 Text(
                                     text = if (isSummaryExpanded) "عرض أقل" else "عرض المزيد",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = AppleTeal
                                 )
@@ -672,8 +642,9 @@ private fun AppItemCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
+                    border = aliAccentBorder(),
                     onClick = onOpen,
-                    shape = MaterialTheme.shapes.small,
+                    shape = aliButtonShape(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppleTeal,
                         contentColor = AppleOnTeal
@@ -689,8 +660,9 @@ private fun AppItemCard(
                 }
 
                 FilledTonalButton(
+                    border = aliAccentBorder(),
                     onClick = onTryAndSummarize,
-                    shape = MaterialTheme.shapes.small,
+                    shape = aliButtonShape(),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = AppleCardSecondary,
                         contentColor = AppleTeal
@@ -704,55 +676,52 @@ private fun AppItemCard(
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.apps_try_and_summarize), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-            }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+                // نقل/إخفاء أيقونتان بوصف صوتي كامل — صف إجراءات
+                // واحد مرتب بدل صفين (1.0.76)، بلا حذف أي فعل.
+                val moveFolderDesc = stringResource(R.string.apps_move_folder)
+                val hideDesc = stringResource(R.string.apps_hide)
+                val unhideDesc = stringResource(R.string.apps_unhide)
                 OutlinedButton(
                     onClick = onMoveClick,
-                    shape = MaterialTheme.shapes.small,
-                    border = BorderStroke(1.dp, AppleSeparator),
+                    shape = aliButtonShape(),
+                    border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleSeparator)),
                     modifier = Modifier
-                        .weight(1f)
+                        .width(52.dp)
                         .height(48.dp)
+                        .semantics { contentDescription = moveFolderDesc },
+                    contentPadding = PaddingValues(0.dp)
                 ) {
-                    Icon(Icons.Rounded.DriveFileMove, contentDescription = null, modifier = Modifier.size(18.dp), tint = AppleTextPrimary)
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.apps_move_folder), maxLines = 1, overflow = TextOverflow.Ellipsis, color = AppleTextPrimary)
+                    Icon(Icons.Rounded.DriveFileMove, contentDescription = null, modifier = Modifier.size(20.dp), tint = AppleTextPrimary)
                 }
 
                 OutlinedButton(
                     onClick = onToggleHide,
-                    shape = MaterialTheme.shapes.small,
-                    border = BorderStroke(1.dp, AppleSeparator),
+                    shape = aliButtonShape(),
+                    border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleSeparator)),
                     modifier = Modifier
-                        .weight(1f)
+                        .width(52.dp)
                         .height(48.dp)
+                        .semantics {
+                            contentDescription = if (app.isHidden) unhideDesc else hideDesc
+                        },
+                    contentPadding = PaddingValues(0.dp)
                 ) {
                     Icon(
                         imageVector = if (app.isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
                         tint = AppleTextPrimary
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        if (app.isHidden) stringResource(R.string.apps_unhide) else stringResource(R.string.apps_hide),
-                        maxLines = 1,
-                        color = AppleTextPrimary
                     )
                 }
             }
-        }
     }
 }
 
 @Composable
 private fun AppDrawableIcon(packageName: String, icon: ImageBitmap?, label: String) {
     val cachedBitmap = icon ?: AppOrganizer.getCachedIcon(packageName)
-    val squircle = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+    val squircle = aliPersonalityShape(14.dp)
     if (cachedBitmap != null) {
         Image(
             bitmap = cachedBitmap,

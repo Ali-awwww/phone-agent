@@ -6,6 +6,8 @@
 // ولا يلغيه أي وضع فرعي).
 package com.example.game
 
+import androidx.core.content.edit
+
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,7 +39,9 @@ class PlaySubModePreferences(context: Context) {
     }
 
     fun setPlaySubMode(mode: PlaySubMode) {
-        prefs.edit().putString(KEY_PLAY_SUB_MODE, mode.name).commit()
+        prefs.edit {
+            putString(KEY_PLAY_SUB_MODE, mode.name)
+        }
         _playSubMode.value = mode
     }
 

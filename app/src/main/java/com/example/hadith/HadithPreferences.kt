@@ -1,5 +1,7 @@
 package com.example.hadith
 
+import androidx.core.content.edit
+
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.night.NightDates
@@ -64,7 +66,9 @@ class HadithPreferences(context: Context) {
     fun isEnabled(): Boolean = prefs.getBoolean(KEY_ENABLED, true)
 
     fun setEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ENABLED, enabled).commit()
+        prefs.edit {
+            putBoolean(KEY_ENABLED, enabled)
+        }
         _enabled.value = enabled
     }
 
@@ -73,7 +77,9 @@ class HadithPreferences(context: Context) {
         prefs.getInt(KEY_MORNING_HOUR, HadithScheduler.DEFAULT_MORNING_HOUR).coerceIn(0, 23)
 
     fun setMorningHour(hour: Int) {
-        prefs.edit().putInt(KEY_MORNING_HOUR, hour.coerceIn(0, 23)).commit()
+        prefs.edit {
+            putInt(KEY_MORNING_HOUR, hour.coerceIn(0, 23))
+        }
     }
 
     /** الحديث المجهَّز لذلك التاريخ (بداية اليوم بالملي ثانية)، أو null. */
@@ -98,14 +104,14 @@ class HadithPreferences(context: Context) {
 
     /** يحفظ حديثاً مجهَّزاً لتاريخه، ويسجّله في نافذة الـ 30 يوماً. */
     fun storePrepared(dateStartMillis: Long, hadith: HadithOfDay) {
-        prefs.edit()
-            .putLong(KEY_PICKED_DATE, dateStartMillis)
-            .putString(KEY_PICKED_BOOK, if (hadith.book == HadithBook.BUKHARI) "B" else "M")
-            .putInt(KEY_PICKED_ID, hadith.idInBook)
-            .putInt(KEY_PICKED_CHAPTER_ID, hadith.chapterId)
-            .putString(KEY_PICKED_CHAPTER, hadith.chapterArabic)
-            .putString(KEY_PICKED_TEXT, hadith.arabic)
-            .commit()
+        prefs.edit {
+            putLong(KEY_PICKED_DATE, dateStartMillis)
+            putString(KEY_PICKED_BOOK, if (hadith.book == HadithBook.BUKHARI) "B" else "M")
+            putInt(KEY_PICKED_ID, hadith.idInBook)
+            putInt(KEY_PICKED_CHAPTER_ID, hadith.chapterId)
+            putString(KEY_PICKED_CHAPTER, hadith.chapterArabic)
+            putString(KEY_PICKED_TEXT, hadith.arabic)
+        }
         recordShown(hadith.ref(), dateStartMillis)
     }
 
@@ -129,7 +135,9 @@ class HadithPreferences(context: Context) {
             day != null && day >= cutoff
         }.toMutableSet()
         kept.add("${ref.key()}:$dateStartMillis")
-        prefs.edit().putStringSet(KEY_SHOWN_KEYS, kept).commit()
+        prefs.edit {
+            putStringSet(KEY_SHOWN_KEYS, kept)
+        }
     }
 
     /** آخر يوم سُجّل فيه إشعار (بداية اليوم)، أو 0 إن لم يُرسل أبداً. */
@@ -146,12 +154,12 @@ class HadithPreferences(context: Context) {
     fun lastMissReason(): String? = prefs.getString(KEY_LAST_MISS_REASON, null)
 
     fun recordDelivered(dateStartMillis: Long, atMillis: Long) {
-        prefs.edit()
-            .putLong(KEY_LAST_STATUS_DATE, dateStartMillis)
-            .putString(KEY_LAST_STATUS, HadithDeliveryStatus.DELIVERED.name)
-            .putLong(KEY_LAST_STATUS_AT, atMillis)
-            .putString(KEY_LAST_MISS_REASON, null)
-            .commit()
+        prefs.edit {
+            putLong(KEY_LAST_STATUS_DATE, dateStartMillis)
+            putString(KEY_LAST_STATUS, HadithDeliveryStatus.DELIVERED.name)
+            putLong(KEY_LAST_STATUS_AT, atMillis)
+            putString(KEY_LAST_MISS_REASON, null)
+        }
     }
 
     fun recordMissed(
@@ -160,12 +168,12 @@ class HadithPreferences(context: Context) {
         status: HadithDeliveryStatus,
         reasonAr: String
     ) {
-        prefs.edit()
-            .putLong(KEY_LAST_STATUS_DATE, dateStartMillis)
-            .putString(KEY_LAST_STATUS, status.name)
-            .putLong(KEY_LAST_STATUS_AT, atMillis)
-            .putString(KEY_LAST_MISS_REASON, reasonAr)
-            .commit()
+        prefs.edit {
+            putLong(KEY_LAST_STATUS_DATE, dateStartMillis)
+            putString(KEY_LAST_STATUS, status.name)
+            putLong(KEY_LAST_STATUS_AT, atMillis)
+            putString(KEY_LAST_MISS_REASON, reasonAr)
+        }
     }
 
     /**

@@ -17,10 +17,14 @@ import org.json.JSONObject
  * `Tool.functionDeclarations`); this file is the pure, harness-testable
  * half: parsing + validation + mapping to [AgentPlanStep].
  *
- * Deliberately NOT exposed: `tap_at(x, y)` (model-guessed pixels),
- * `run_shell`, `open_url`, `install_app`, file/contact readers.
- * Coordinates come from the tree only — the model picks an element BY
- * INDEX, never pixels (research §2.1).
+ * Slice 1: `tap_at(x_percent, y_percent)` IS exposed but constrained
+ * in code, not by prompt: the tool loop refuses it unless a
+ * screenshot was sent this turn AND the tree is sparse/empty
+ * (Canvas/WebView/icon-only). On a labelled screen the model picks
+ * an element BY INDEX, never pixels (research §2.1). performTapAt's
+ * sensitive/purchase guards apply to every coordinate tap.
+ * Still NOT exposed: `run_shell`, `open_url`, `install_app`,
+ * file/contact readers.
  *
  * Cost honesty (research §1.2, §4): tool-calling does NOT reduce the
  * number of Gemini calls — one big plan call becomes several small ones
@@ -67,7 +71,8 @@ val AGENT_TOOL_DECLARATIONS: List<AgentToolDeclaration> = listOf(
         description = "Type text into one element of the freshly captured screen tree, by its index. Never type into a password field; never auto-fill credentials.",
         parameters = listOf(
             ToolParameter("element_index", "int", "Index of the input element in the current screen tree", true),
-            ToolParameter("text", "string", "Exact text to type", true)
+            ToolParameter("text", "string", "Exact text to type (empty only with mode=clear)", false),
+            ToolParameter("mode", "string", "replace (default), append, or clear", false)
         ),
         actionType = StepActionType.INPUT_TEXT
     ),
@@ -136,6 +141,48 @@ val AGENT_TOOL_DECLARATIONS: List<AgentToolDeclaration> = listOf(
         actionType = StepActionType.SEND_MESSAGE
     ),
     AgentToolDeclaration(
+        name = "tap_at",
+        description = "Tap at screen coordinates as PERCENT of width/height (2..98). ONLY when a screenshot was provided and the element has no index (game canvas, icon-only, unlabelled WebView). Never use when the target has an index. Never tap buy/subscribe/pay controls.",
+        parameters = listOf(
+            ToolParameter("x_percent", "int", "X as percent of screen width, 2..98", true),
+            ToolParameter("y_percent", "int", "Y as percent of screen height, 2..98", true),
+            ToolParameter("reason", "string", "What you are tapping and why, in Arabic", true)
+        ),
+        actionType = StepActionType.TAP_AT
+    ),
+    AgentToolDeclaration(
+        name = "drag_at",
+        description = "Drag/swipe between two percent points (match-3 moves, sliders, canvas gestures). Same constraint as tap_at: screenshot provided and no indexed element can do it.",
+        parameters = listOf(
+            ToolParameter("from_x_percent", "int", "Start X percent, 2..98", true),
+            ToolParameter("from_y_percent", "int", "Start Y percent, 2..98", true),
+            ToolParameter("to_x_percent", "int", "End X percent, 2..98", true),
+            ToolParameter("to_y_percent", "int", "End Y percent, 2..98", true),
+            ToolParameter("reason", "string", "What this drag does, in Arabic", true)
+        ),
+        actionType = StepActionType.DRAG_AT
+    ),
+    AgentToolDeclaration(
+        name = "press_enter",
+        description = "Press keyboard Enter / IME action in the focused field (submit a search). Use after input_text when the screen has no visible submit button.",
+        parameters = emptyList(),
+        actionType = StepActionType.PRESS_ENTER
+    ),
+    AgentToolDeclaration(
+        name = "open_recents",
+        description = "Open the system Recents (recent apps) screen.",
+        parameters = emptyList(),
+        actionType = StepActionType.OPEN_RECENTS
+    ),
+    AgentToolDeclaration(
+        name = "scroll_search",
+        description = "Scroll the current screen searching for a labelled element below the fold, and tap it when found. Use when the target label is known but not in the current tree.",
+        parameters = listOf(
+            ToolParameter("label", "string", "Exact visible label to search for and tap", true)
+        ),
+        actionType = StepActionType.SCROLL_SEARCH
+    ),
+    AgentToolDeclaration(
         name = "finish_task",
         description = "End the task with a short summary of what was actually done and verified. Use when the goal is reached or no further step is possible.",
         parameters = listOf(ToolParameter("summary", "string", "Short honest summary in Arabic", true)),
@@ -181,6 +228,11 @@ fun parseToolCallJson(json: JSONObject): ToolCall? {
                     "seconds" -> value in 1..5
                     "hour" -> value in 0..23
                     "minute" -> value in 0..59
+                    // Slice 1: coordinate percents stay off the very
+                    // edges (status/nav bars, edge gestures).
+                    "x_percent", "y_percent",
+                    "from_x_percent", "from_y_percent",
+                    "to_x_percent", "to_y_percent" -> value in 2..98
                     else -> true
                 }
                 if (!ok) return null
@@ -188,9 +240,13 @@ fun parseToolCallJson(json: JSONObject): ToolCall? {
             }
             else -> {
                 if (param.name == "direction" && raw !in SWIPE_DIRECTIONS) return null
+                if (param.name == "mode" && raw !in setOf("replace", "append", "clear")) return null
                 args[param.name] = raw
             }
         }
+    }
+    if (name == "input_text" && args["mode"] != "clear" && args["text"].isNullOrBlank()) {
+        return null
     }
     return ToolCall(name, args)
 }
@@ -210,10 +266,18 @@ fun toolCallToStep(call: ToolCall, stepNumber: Int): AgentPlanStep? {
     val actionType = declaration.actionType
     val target = when (call.name) {
         "tap_element", "long_press_element" -> "index:${call.args["element_index"]}"
-        "input_text" -> "index:${call.args["element_index"]}"
+        // Slice 1: input mode rides in the target ("index:N:append").
+        "input_text" -> "index:${call.args["element_index"]}:${call.args["mode"] ?: "replace"}"
+        "tap_at" -> "${call.args["x_percent"]},${call.args["y_percent"]}"
+        "drag_at" -> "${call.args["from_x_percent"]},${call.args["from_y_percent"]}," +
+            "${call.args["to_x_percent"]},${call.args["to_y_percent"]}"
+        "scroll_search" -> call.args["label"].orEmpty()
         "open_app" -> call.args["app_name"].orEmpty()
         "swipe" -> call.args["direction"].orEmpty()
         "send_message" -> call.args["messageBody"].orEmpty()
+        // Slice 0: wait carries its seconds in the target so the
+        // executor actually waits (they used to be dropped).
+        "wait" -> call.args["seconds"].orEmpty()
         "set_reminder" -> call.args["title"].orEmpty()
         "finish_task" -> call.args["summary"].orEmpty()
         else -> ""
@@ -227,6 +291,11 @@ fun toolCallToStep(call: ToolCall, stepNumber: Int): AgentPlanStep? {
         "go_back" -> "الرجوع"
         "open_notifications" -> "فتح الإشعارات"
         "press_home" -> "الرجوع إلى الرئيسية"
+        "tap_at" -> "النقر على: ${call.args["reason"].orEmpty()}"
+        "drag_at" -> "السحب: ${call.args["reason"].orEmpty()}"
+        "press_enter" -> "الضغط على إدخال (Enter)"
+        "open_recents" -> "فتح التطبيقات الحديثة"
+        "scroll_search" -> "البحث بالتمرير عن «${call.args["label"].orEmpty()}» والنقر عليه"
         "read_screen" -> "قراءة الشاشة"
         "wait" -> "الانتظار ${call.args["seconds"]} ثوانٍ"
         "set_alarm" -> "ضبط منبه"

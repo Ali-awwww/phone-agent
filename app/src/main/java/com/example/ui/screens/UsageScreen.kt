@@ -1,0 +1,396 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.data.ai.ActionLogStat
+import com.example.data.ai.ActionLogStats
+import com.example.data.ai.DailyUsageRecord
+import com.example.data.ai.ModelCallPurpose
+import com.example.data.ai.ModelUsageCounter
+import com.example.data.ai.ModelUsageDaily
+import com.example.data.ai.TaskStepStats
+import com.example.data.ai.UsageStats
+import com.example.data.local.ActionLogRepository
+import com.example.data.local.ModelUsageDailyStore
+import com.example.data.local.ActionStatus
+import com.example.ui.components.ApplePanelCard
+import com.example.ui.components.GroupDivider
+import com.example.ui.components.GroupedContainer
+import com.example.ui.components.ScreenIntro
+import com.example.ui.components.SettingRow
+import com.example.ui.components.StatRow
+import com.example.ui.components.WhyExpander
+import com.example.ui.components.uiNumber
+import com.example.ui.components.EmptyState
+import com.example.ui.components.LoadingState
+import com.example.ui.theme.AppleTextPrimary
+import com.example.ui.theme.AppleTextSecondary
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * شاشة «الاستهلاك» (أدوات متقدمة): شفافية بلا اختراع.
+ * - تجميع دائم آخر 30 يومًا (ModelUsageDailyStore في Room):
+ *   اليوم/٧ أيام/٣٠ يومًا نداءات وتوكنات مقسمة بالغرض، يبقى
+ *   بعد موت العملية. يبدأ من إصدار 1.0.56 — لا أثر رجعي.
+ * - نداءات الجلسة الحالية من ModelUsageCounter مقسمة بالغرض
+ *   والنموذج والمستوى؛ التوكنات فقط مما أبلغه الخادم في
+ *   usageMetadata، وما لم يُقاس يُعلن «غير مُقاس بعد».
+ * - إجراءات آخر 7 أيام من سجل الإجراءات المؤرخ (نجح/فشل/…)
+ *   مع تفصيل يومي.
+ * - متوسط خطوات المهمة من الخطوات المربوطة بمعرّف مهمة
+ *   (1.0.56 فصاعدًا)؛ الأقدم بلا معرّف ويُستثنى بصدق.
+ */
+@Composable
+fun UsageScreen(
+    modelUsageCounter: ModelUsageCounter,
+    actionLogRepository: ActionLogRepository,
+    modelUsageDailyStore: ModelUsageDailyStore,
+    providerStates: List<com.example.providers.ProviderUiState>? = null
+) {
+    val snapshot = remember { modelUsageCounter.snapshot() }
+    var logStats by remember { mutableStateOf<ActionLogStats?>(null) }
+    var taskStepStats by remember { mutableStateOf<TaskStepStats?>(null) }
+    var dailyRecords by remember { mutableStateOf<List<DailyUsageRecord>?>(null) }
+    LaunchedEffect(Unit) {
+        val now = System.currentTimeMillis()
+        val logs = withContext(Dispatchers.IO) {
+            actionLogRepository.getLogsSince(
+                UsageStats.windowStartMs(now, ModelUsageDaily.RETENTION_DAYS)
+            )
+        }
+        val stats = logs.map {
+            ActionLogStat(
+                it.timestamp, ActionStatus.fromName(it.status), it.taskId
+            )
+        }
+        logStats = UsageStats.summarizeActionLogs(logs = stats, nowMs = now)
+        taskStepStats = UsageStats.summarizeTaskSteps(logs = stats, nowMs = now)
+        dailyRecords = withContext(Dispatchers.IO) {
+            modelUsageDailyStore.loadLastDays(ModelUsageDaily.RETENTION_DAYS)
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("usage_screen"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            ScreenIntro(
+                title = "الاستهلاك",
+                shortLine = "أرقام حقيقية مقاسة — ما لا يُقاس مكتوب " +
+                    "صراحة، ولا تكلفة ولا فوترة هنا"
+            )
+        }
+
+        item {
+            GroupedContainer(title = "نداءات النموذج والتوكنات — تجميع دائم") {
+                    val records = dailyRecords
+                    when {
+                        records == null ->
+                            LoadingState("جارٍ قراءة التجميع اليومي…")
+                        records.all { it.calls == 0 } -> EmptyState(
+                            icon = Icons.Rounded.BarChart,
+                            message = "لا نداءات مسجلة في التجميع الدائم بعد — " +
+                                "يبدأ التجميع من هذا الإصدار ويبقى بعد " +
+                                "إغلاق التطبيق."
+                        )
+                        else -> {
+                            val now = System.currentTimeMillis()
+                            listOf(1 to "اليوم", 7 to "آخر 7 أيام", 30 to "آخر 30 يومًا")
+                                .forEach { (days, label) ->
+                                    val period = ModelUsageDaily.summarizePeriod(
+                                        records, now, days
+                                    )
+                                    UsageRow(
+                                        "$label — نداءات",
+                                        period.calls.toString(),
+                                        bold = days == 1
+                                    )
+                                    UsageRow(
+                                        "$label — توكنات",
+                                        if (period.callsWithTokens == 0) {
+                                            "غير مُقاسة بعد"
+                                        } else {
+                                            formatCount(period.totalTokens)
+                                        }
+                                    )
+                                }
+                            val month = ModelUsageDaily.summarizePeriod(
+                                records, now, ModelUsageDaily.RETENTION_DAYS
+                            )
+                            ModelCallPurpose.entries.forEach { purpose ->
+                                UsageRow(
+                                    "آخر 30 يومًا — ${purpose.labelAr}",
+                                    (month.callsByPurpose[purpose] ?: 0)
+                                        .toString()
+                                )
+                            }
+                            if (month.fallbackCalls > 0) {
+                                UsageRow(
+                                    "آخر 30 يومًا — تحويل احتياطي",
+                                    month.fallbackCalls.toString()
+                                )
+                            }
+                            Text(
+                                "التوكنات من ${month.callsWithTokens} نداءً " +
+                                    "أبلغ الخادم توكناته من أصل " +
+                                    "${month.calls} في آخر 30 يومًا.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = AppleTextSecondary,
+                                modifier = Modifier.padding(
+                                    horizontal = 16.dp, vertical = 8.dp
+                                )
+                            )
+                        }
+                    }
+            }
+        }
+
+        item {
+            GroupedContainer(title = "نداءات النموذج هذه الجلسة") {
+                    if (snapshot.totalCalls == 0) {
+                        EmptyState(
+                            icon = Icons.Rounded.BarChart,
+                            message = "لا نداءات نموذج في هذه الجلسة بعد — " +
+                                "أرسل أمرًا وستظهر هنا مقسمة بالغرض."
+                        )
+                    } else {
+                        UsageRow("المجموع", snapshot.totalCalls.toString(), bold = true)
+                        ModelCallPurpose.entries.forEach { purpose ->
+                            UsageRow(
+                                purpose.labelAr,
+                                (snapshot.callsByPurpose[purpose] ?: 0).toString()
+                            )
+                        }
+                        if (snapshot.fallbackCalls > 0) {
+                            UsageRow("تحويل احتياطي", snapshot.fallbackCalls.toString())
+                        }
+                        snapshot.lastModelUsed?.let {
+                            UsageRow("آخر نموذج", it)
+                        }
+                        snapshot.callsByModel.forEach { (model, count) ->
+                            UsageRow("نموذج $model", count.toString())
+                        }
+                        snapshot.callsByTier.forEach { (tier, count) ->
+                            UsageRow("المستوى $tier", count.toString())
+                        }
+                    }
+            }
+        }
+
+        item {
+            GroupedContainer(title = "التوكنات هذه الجلسة") {
+                    if (snapshot.callsWithTokens == 0) {
+                        Text(
+                            "غير مُقاسة بعد في هذه الجلسة: لم يصل رد نموذج " +
+                                "يحمل عدّاد توكنات حتى الآن، فلا رقم يُعرض.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppleTextSecondary
+                        )
+                    } else {
+                        UsageRow(
+                            "توكنات الإدخال",
+                            formatCount(snapshot.promptTokens)
+                        )
+                        UsageRow(
+                            "توكنات الرد",
+                            formatCount(snapshot.candidatesTokens)
+                        )
+                        UsageRow(
+                            "المجموع",
+                            formatCount(snapshot.totalTokens),
+                            bold = true
+                        )
+                        Text(
+                            buildString {
+                                append(
+                                    "من ${snapshot.callsWithTokens} نداءً أبلغ " +
+                                        "الخادم توكناته من أصل ${snapshot.totalCalls}."
+                                )
+                                if (snapshot.callsMissingCandidatesTokens > 0) {
+                                    append(
+                                        " ${snapshot.callsMissingCandidatesTokens} " +
+                                            "منها بلا عدّاد توكنات رد."
+                                    )
+                                }
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppleTextSecondary
+                        )
+                    }
+            }
+        }
+
+        item {
+            GroupedContainer(title = "إجراءات آخر 7 أيام (سجل الإجراءات)") {
+                    val stats = logStats
+                    when {
+                        stats == null -> LoadingState("جارٍ قراءة سجل الإجراءات…")
+                        stats.total == 0 -> EmptyState(
+                            icon = Icons.Rounded.BarChart,
+                            message = "لا إجراءات مسجلة في آخر 7 أيام."
+                        )
+                        else -> {
+                            UsageRow("نجح", stats.succeeded.toString(), bold = true)
+                            UsageRow("فشل", stats.failed.toString())
+                            if (stats.cancelled > 0) {
+                                UsageRow("أُلغي", stats.cancelled.toString())
+                            }
+                            if (stats.unverified > 0) {
+                                UsageRow("تعذّر التحقق", stats.unverified.toString())
+                            }
+                            if (stats.pendingApproval > 0) {
+                                UsageRow(
+                                    "بانتظار الموافقة",
+                                    stats.pendingApproval.toString()
+                                )
+                            }
+                            if (stats.undone > 0) {
+                                UsageRow("تم التراجع", stats.undone.toString())
+                            }
+                            // اسم اليوم عربي والتاريخ بأرقام لاتينية
+                            // معزولة الاتجاه حتى لا ينعكس 11/12 بصريًا.
+                            val weekdayFormat = remember {
+                                SimpleDateFormat("EEE", Locale("ar"))
+                            }
+                            val dateFormat = remember {
+                                SimpleDateFormat("dd/MM", Locale.US)
+                            }
+                            stats.days.asReversed().forEach { day ->
+                                UsageRow(
+                                    weekdayFormat.format(Date(day.dayStartMs)) +
+                                        " \u2066" +
+                                        dateFormat.format(Date(day.dayStartMs)) +
+                                        "\u2069",
+                                    "نجح ${day.succeeded} • فشل ${day.failed}" +
+                                        if (day.other > 0) " • أخرى ${day.other}" else ""
+                                )
+                            }
+                        }
+                    }
+            }
+        }
+
+        item {
+            GroupedContainer(title = "خطوات المهمة (آخر 30 يومًا)") {
+                    val steps = taskStepStats
+                    when {
+                        steps == null ->
+                            LoadingState("جارٍ قراءة سجل الإجراءات…")
+                        steps.averageSteps == null -> Text(
+                            "غير مُقاس بعد: لم تُنفَّذ مهمة بخطوات " +
+                                "مربوطة بمعرّف مهمة حتى الآن (الربط بدأ " +
+                                "في هذا الإصدار).",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppleTextSecondary
+                        )
+                        else -> {
+                            UsageRow(
+                                "متوسط الخطوات للمهمة",
+                                String.format(
+                                    Locale.US, "%.1f", steps.averageSteps
+                                ),
+                                bold = true
+                            )
+                            UsageRow(
+                                "مهام مقاسة",
+                                steps.measuredTasks.toString()
+                            )
+                            UsageRow(
+                                "خطوات مربوطة",
+                                steps.totalSteps.toString()
+                            )
+                        }
+                    }
+            }
+        }
+
+        if (providerStates != null) {
+            item {
+                GroupedContainer(title = "المزوّدات المجانية الاحتياطية") {
+                        Text(
+                            "Gemini الأساسي في البطاقات أعلاه. " +
+                                "الاحتياطيون مجانيون بمفاتيحك: كلفة " +
+                                "صفر بلا فوترة، لكن حصصهم اليومية " +
+                                "محدودة وتتغير عند المزوّد.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppleTextSecondary
+                        )
+                        providerStates.forEach { uiState ->
+                            UsageRow(
+                                uiState.config.nameAr + " — " +
+                                    uiState.status.labelAr,
+                                "نداءات ناجحة: " +
+                                    uiState.state.calls +
+                                    " — توكنات: " +
+                                    if (uiState.state
+                                            .callsWithTokens == 0
+                                    ) {
+                                        "غير مقاسة"
+                                    } else {
+                                        uiState.state.totalTokens
+                                            .toString()
+                                    }
+                            )
+                        }
+                    }
+            }
+        }
+
+        item {
+            GroupedContainer(title = "حدود القياس") {
+                    Text(
+                        "• التجميع الدائم يبدأ من إصدار 1.0.56 ويحتفظ " +
+                            "بآخر 30 يومًا؛ ما قبل ذلك غير مُقاس ولا " +
+                            "يُقدَّر. عدّاد الجلسة وحده يتصفّر بموت " +
+                            "العملية.\n" +
+                            "• متوسط الخطوات من خطوات مربوطة بمعرّف " +
+                            "مهمة فقط؛ السجلات الأقدم بلا معرّف " +
+                            "وتُستثنى، ومهمة امتدت عبر حد النافذة " +
+                            "تُحسب بخطواتها داخلها.\n" +
+                            "• التوكنات تُجمع فقط من ردود أبلغها الخادم؛ " +
+                            "لا تقدير ولا تكلفة مالية.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AppleTextSecondary
+                    )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsageRow(label: String, value: String, bold: Boolean = false) {
+    StatRow(label = label, value = value, bold = bold)
+    GroupDivider()
+}
+
+private fun formatCount(value: Long): String =
+    String.format(Locale.US, "%,d", value)

@@ -64,6 +64,11 @@ import com.example.ui.theme.AppleCardSecondary
 import com.example.ui.viewmodel.TeachPhase
 import com.example.ui.viewmodel.TestLoopPhase
 import com.example.ui.viewmodel.TestLoopViewModel
+import com.ali.theme.aliButtonShape
+import com.ali.theme.aliAccentBorder
+import com.ali.theme.aliPersonalityShape
+import com.example.ui.theme.AppleAccentRule
+import com.example.ui.components.DialogSecondaryAction
 
 /**
  * شاشة «اختبار تطبيقاً» — إعادة التصميم المعتمدة (v1.0.29):
@@ -102,6 +107,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
             fontWeight = FontWeight.Bold,
             softWrap = true
         )
+        AppleAccentRule()
         Spacer(modifier = Modifier.height(4.dp))
         // التحذير سطر هادئ تحت العنوان — بلا لافتة كهرمانية.
         AppleQuietNote(text = stringResource(R.string.testloop_quiet_warning))
@@ -132,6 +138,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         OutlinedTextField(
+                            shape = aliButtonShape(),
                             value = state.searchQuery,
                             onValueChange = { viewModel.updateSearchQuery(it) },
                             modifier = Modifier.fillMaxWidth(),
@@ -193,6 +200,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                         }
 
                         OutlinedTextField(
+                            shape = aliButtonShape(),
                             value = state.packageInput,
                             onValueChange = { viewModel.updatePackageInput(it) },
                             modifier = Modifier.fillMaxWidth(),
@@ -233,6 +241,8 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                 }
                                 if (selected) {
                                     Button(
+                                        border = aliAccentBorder(),
+                                        shape = aliButtonShape(),
                                         onClick = { viewModel.setWatchDuration(optionMs) },
                                         enabled = !isBusy,
                                         colors = ButtonDefaults.buttonColors(
@@ -244,12 +254,13 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                     }
                                 } else {
                                     OutlinedButton(
+                                        shape = aliButtonShape(),
                                         onClick = { viewModel.setWatchDuration(optionMs) },
                                         enabled = !isBusy,
-                                        border = BorderStroke(
+                                        border = aliAccentBorder() ?: (BorderStroke(
                                             1.dp,
                                             AppleSeparator.copy(alpha = 0.3f)
-                                        ),
+                                        )),
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = AppleTextSecondary
                                         )
@@ -280,11 +291,12 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
                                     OutlinedButton(
+                                        shape = aliButtonShape(),
                                         onClick = { viewModel.cancelTest() },
-                                        border = BorderStroke(
+                                        border = aliAccentBorder() ?: (BorderStroke(
                                             1.dp,
                                             AppleSeparator.copy(alpha = 0.3f)
-                                        ),
+                                        )),
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = AppleTextSecondary
                                         )
@@ -333,6 +345,8 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Button(
+                                            border = aliAccentBorder(),
+                                            shape = aliButtonShape(),
                                             onClick = { viewModel.shareReport() },
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = AppleTeal,
@@ -347,11 +361,12 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                             )
                                         }
                                         OutlinedButton(
+                                            shape = aliButtonShape(),
                                             onClick = { viewModel.dismissReport() },
-                                            border = BorderStroke(
+                                            border = aliAccentBorder() ?: (BorderStroke(
                                                 1.dp,
                                                 AppleSeparator.copy(alpha = 0.3f)
-                                            ),
+                                            )),
                                             colors = ButtonDefaults.outlinedButtonColors(
                                                 contentColor = AppleTextSecondary
                                             )
@@ -442,12 +457,13 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                     onClick = { viewModel.stopTeaching() }
                                 )
                                 OutlinedButton(
+                                    shape = aliButtonShape(),
                                     onClick = { viewModel.cancelTeaching() },
                                     modifier = Modifier.fillMaxWidth(),
-                                    border = BorderStroke(
+                                    border = aliAccentBorder() ?: (BorderStroke(
                                         1.dp,
                                         AppleSeparator.copy(alpha = 0.3f)
-                                    ),
+                                    )),
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         contentColor = AppleTextSecondary
                                     )
@@ -468,12 +484,13 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                     softWrap = true
                                 )
                                 OutlinedButton(
+                                    shape = aliButtonShape(),
                                     onClick = { viewModel.cancelProcedureRun() },
                                     modifier = Modifier.fillMaxWidth(),
-                                    border = BorderStroke(
+                                    border = aliAccentBorder() ?: (BorderStroke(
                                         1.dp,
                                         AppleSeparator.copy(alpha = 0.3f)
-                                    ),
+                                    )),
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         contentColor = AppleTextSecondary
                                     )
@@ -561,6 +578,8 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                     ) {
                                         if (failedRun?.reason == FailReason.SCREEN_CHANGED) {
                                             Button(
+                                                border = aliAccentBorder(),
+                                                shape = aliButtonShape(),
                                                 onClick = { viewModel.dismissStaleNotice() },
                                                 modifier = Modifier.fillMaxWidth(),
                                                 colors = ButtonDefaults.buttonColors(
@@ -572,6 +591,8 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                             }
                                         } else {
                                             Button(
+                                                border = aliAccentBorder(),
+                                                shape = aliButtonShape(),
                                                 onClick = {
                                                     viewModel.dismissStaleNotice()
                                                     viewModel.startTeaching()
@@ -589,15 +610,16 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                             }
                                             if (isBugReportFlow) {
                                                 OutlinedButton(
+                                                    shape = aliButtonShape(),
                                                     onClick = {
                                                         viewModel.dismissStaleNotice()
                                                         viewModel.useFixedBugReportPath(staleId)
                                                     },
                                                     modifier = Modifier.fillMaxWidth(),
-                                                    border = BorderStroke(
+                                                    border = aliAccentBorder() ?: (BorderStroke(
                                                         1.dp,
                                                         AppleSeparator.copy(alpha = 0.3f)
-                                                    ),
+                                                    )),
                                                     colors = ButtonDefaults.outlinedButtonColors(
                                                         contentColor = AppleTextSecondary
                                                     )
@@ -670,6 +692,8 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                             )
                                         }
                                         Button(
+                                            border = aliAccentBorder(),
+                                            shape = aliButtonShape(),
                                             onClick = { viewModel.runProcedure(procedure.id) },
                                             enabled = !isTeachRunning && !isBusy,
                                             contentPadding = PaddingValues(
@@ -688,16 +712,17 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                                             )
                                         }
                                         OutlinedButton(
+                                            shape = aliButtonShape(),
                                             onClick = { viewModel.deleteProcedure(procedure.id) },
                                             enabled = !isTeachRunning,
                                             contentPadding = PaddingValues(
                                                 horizontal = 8.dp,
                                                 vertical = 6.dp
                                             ),
-                                            border = BorderStroke(
+                                            border = aliAccentBorder() ?: (BorderStroke(
                                                 1.dp,
                                                 AppleSeparator.copy(alpha = 0.3f)
-                                            ),
+                                            )),
                                             colors = ButtonDefaults.outlinedButtonColors(
                                                 contentColor = AppleTextSecondary
                                             )
@@ -736,6 +761,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
     // حوار تسمية الإجراء بعد إيقاف التسجيل.
     if (state.teachPhase == TeachPhase.NAMING) {
         AlertDialog(
+            shape = aliPersonalityShape(28.dp),
             onDismissRequest = { viewModel.cancelTeaching() },
             containerColor = AppleCardSecondary,
             title = {
@@ -748,6 +774,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
             },
             text = {
                 OutlinedTextField(
+                    shape = aliButtonShape(),
                     value = teachName,
                     onValueChange = { teachName = it },
                     placeholder = {
@@ -768,6 +795,8 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
             },
             confirmButton = {
                 Button(
+                    border = aliAccentBorder(),
+                    shape = aliButtonShape(),
                     onClick = {
                         viewModel.saveProcedure(teachName)
                         teachName = ""
@@ -786,7 +815,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = {
+                DialogSecondaryAction(onClick = {
                     teachName = ""
                     viewModel.cancelTeaching()
                 }) {
@@ -803,6 +832,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
     // حوار موافقة أثناء تشغيل إجراء متعلَّم.
     state.pendingTeachConfirmationAr?.let { question ->
         AlertDialog(
+            shape = aliPersonalityShape(28.dp),
             onDismissRequest = { /* لا يُغلق إلا بإجابة صريحة — الفعل حساس */ },
             containerColor = AppleCardSecondary,
             title = {
@@ -818,6 +848,8 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
             },
             confirmButton = {
                 Button(
+                    border = aliAccentBorder(),
+                    shape = aliButtonShape(),
                     onClick = { viewModel.answerTeachConfirmation(true) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppleTeal,
@@ -832,7 +864,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { viewModel.answerTeachConfirmation(false) }) {
+                DialogSecondaryAction(onClick = { viewModel.answerTeachConfirmation(false) }) {
                     Text(
                         stringResource(R.string.testloop_teach_confirm_no),
                         color = AppleTeal,
@@ -845,6 +877,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
 
     state.pendingConfirmationReport?.let { pending ->
         AlertDialog(
+            shape = aliPersonalityShape(28.dp),
             onDismissRequest = { /* لا يُغلق إلا بإجابة صريحة — الفعل حساس */ },
             containerColor = AppleCardSecondary,
             title = {
@@ -867,6 +900,8 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
             },
             confirmButton = {
                 Button(
+                    border = aliAccentBorder(),
+                    shape = aliButtonShape(),
                     onClick = { viewModel.answerBugReportConfirmation(true) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppleTeal,
@@ -881,7 +916,7 @@ fun TestLoopScreen(viewModel: TestLoopViewModel) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { viewModel.answerBugReportConfirmation(false) }) {
+                DialogSecondaryAction(onClick = { viewModel.answerBugReportConfirmation(false) }) {
                     Text(
                         stringResource(R.string.testloop_bugreport_confirm_no),
                         color = AppleTeal,

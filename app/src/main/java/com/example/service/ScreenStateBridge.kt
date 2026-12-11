@@ -21,6 +21,30 @@ object ScreenStateBridge {
     @Volatile
     private var screenReadActive: Boolean = false
 
+    // تحقق قياس الأداء: أثناء تشغيل مهمة قياس مسلَّح، نحتفظ بآخر لقطة
+    // لتطبيق آخر غير تطبيقنا. عند عودة علي لشاشة القياس للحكم تكون
+    // الشاشة الأمامية هي تطبيقنا نفسه، فلا دليل فيها على شاشة الهدف؛
+    // اللقطة المحفوظة من أثناء التشغيل هي الدليل. ذاكرة فقط، وتُمسح
+    // عند التسليح التالي أو بعد تسجيل الحكم، ونصوصها منقّاة أصلًا
+    // (والحساسة مفرَّغة في updateSnapshot).
+    @Volatile
+    private var benchmarkOwnPackage: String? = null
+
+    @Volatile
+    private var retainedBenchmarkSnapshot: ScreenSnapshot? = null
+
+    fun armBenchmarkCapture(ownPackage: String) {
+        retainedBenchmarkSnapshot = null
+        benchmarkOwnPackage = ownPackage
+    }
+
+    fun disarmBenchmarkCapture() {
+        benchmarkOwnPackage = null
+        retainedBenchmarkSnapshot = null
+    }
+
+    fun retainedBenchmarkSnapshot(): ScreenSnapshot? = retainedBenchmarkSnapshot
+
     fun attachService(service: PhoneAgentAccessibilityService) {
         serviceRef = WeakReference(service)
         _isServiceConnected.value = true
@@ -50,15 +74,22 @@ object ScreenStateBridge {
     }
 
     fun updateSnapshot(snapshot: ScreenSnapshot) {
-        if (snapshot.hasSensitiveSecurityField) {
-            _latestSnapshot.value = snapshot.copy(
+        val stored = if (snapshot.hasSensitiveSecurityField) {
+            snapshot.copy(
                 visibleTexts = emptyList(),
                 clickableLabels = emptyList(),
                 editableHints = emptyList(),
                 hasSensitiveSecurityField = true
             )
         } else {
-            _latestSnapshot.value = snapshot
+            snapshot
+        }
+        _latestSnapshot.value = stored
+        val own = benchmarkOwnPackage
+        if (own != null && stored.packageName.isNotBlank() &&
+            stored.packageName != own
+        ) {
+            retainedBenchmarkSnapshot = stored
         }
     }
 

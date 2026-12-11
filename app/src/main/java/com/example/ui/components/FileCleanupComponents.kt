@@ -61,6 +61,10 @@ import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusCancelledContainer
 import com.example.ui.theme.StatusPending
 import com.example.ui.theme.StatusPendingContainer
+import com.ali.theme.aliPersonalityShape
+import com.ali.theme.aliAccentBorder
+import com.ali.theme.aliButtonShape
+import com.ali.theme.aliCardBorderStroke
 
 @Composable
 fun FilePermissionExplanationDialog(
@@ -71,7 +75,7 @@ fun FilePermissionExplanationDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = AppleCardSurface,
-        shape = RoundedCornerShape(22.dp),
+        shape = aliPersonalityShape(28.dp),
         icon = {
             Icon(
                 imageVector = Icons.Rounded.FolderOpen,
@@ -98,7 +102,7 @@ fun FilePermissionExplanationDialog(
                     color = AppleTextPrimary
                 )
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = aliPersonalityShape(14.dp),
                     color = StatusPendingContainer,
                     border = BorderStroke(0.8.dp, StatusPending.copy(alpha = 0.6f))
                 ) {
@@ -116,25 +120,26 @@ fun FilePermissionExplanationDialog(
                             text = "• يُستبعد مجلد Android/ ومجلدات النظام تلقائياً.\n" +
                                 "• لن يُحذف أي عنصر دون موافقتك الصريحة على كل دفعة.\n" +
                                 "• المحذوفات تُنقل إلى سلة المهملات لمدة 7 أيام ويمكنك استعادتها.",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = AppleTextPrimary
                         )
                     }
                 }
                 Text(
                     text = "إذا رفضت الصلاحية، سيتابع الوكيل الفحص داخل المجلدات المتاحة بالتخزين المحدود (التنزيلات والمستندات والوسائط).",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = AppleTextSecondary
                 )
             }
         },
         confirmButton = {
             Button(
+                border = aliAccentBorder(),
                 onClick = onRequestAllFilesPermission,
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("grant_all_files_permission_button"),
-                shape = RoundedCornerShape(12.dp),
+                shape = aliButtonShape(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppleTeal,
                     contentColor = AppleOnTeal
@@ -149,8 +154,8 @@ fun FilePermissionExplanationDialog(
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("fallback_scoped_storage_button"),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, AppleSeparator)
+                shape = aliButtonShape(),
+                border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleSeparator))
             ) {
                 Text("متابعة بالتخزين المحدود", color = AppleTextPrimary)
             }
@@ -173,7 +178,7 @@ fun FileCleanupBatchApprovalDialog(
     AlertDialog(
         onDismissRequest = onCancelBatch,
         containerColor = AppleCardSurface,
-        shape = RoundedCornerShape(22.dp),
+        shape = aliPersonalityShape(28.dp),
         icon = {
             Icon(
                 imageVector = Icons.Rounded.FolderDelete,
@@ -191,7 +196,7 @@ fun FileCleanupBatchApprovalDialog(
                 )
                 Text(
                     text = "عدد العناصر: ${batch.items.size} • الحجم الإجمالي: $totalSizeLabel",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     color = AppleTealSoft
                 )
             }
@@ -204,7 +209,7 @@ fun FileCleanupBatchApprovalDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = aliPersonalityShape(12.dp),
                     color = StatusPendingContainer,
                     border = BorderStroke(0.8.dp, StatusPending.copy(alpha = 0.55f))
                 ) {
@@ -221,7 +226,7 @@ fun FileCleanupBatchApprovalDialog(
                         )
                         Text(
                             text = "ستُنقل العناصر الموافَق عليها إلى سلة المهملات لمدة 7 أيام، مع التحقق من فراغ المجلدات لحظة الحذف.",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = AppleTextPrimary
                         )
                     }
@@ -235,9 +240,9 @@ fun FileCleanupBatchApprovalDialog(
                 ) {
                     items(batch.items, key = { it.path }) { item ->
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = aliPersonalityShape(12.dp),
                             color = AppleCardSecondary,
-                            border = BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.65f))
+                            border = aliCardBorderStroke() ?: (BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.65f)))
                         ) {
                             Column(
                                 modifier = Modifier
@@ -280,11 +285,12 @@ fun FileCleanupBatchApprovalDialog(
         },
         confirmButton = {
             Button(
+                border = aliAccentBorder(),
                 onClick = onConfirmBatch,
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("confirm_file_batch_button"),
-                shape = RoundedCornerShape(12.dp),
+                shape = aliButtonShape(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = StatusCancelled,
                     contentColor = Color.White
@@ -299,8 +305,8 @@ fun FileCleanupBatchApprovalDialog(
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("cancel_file_batch_button"),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, AppleSeparator)
+                shape = aliButtonShape(),
+                border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleSeparator))
             ) {
                 Text("إلغاء الدفعة", color = AppleTextPrimary)
             }
@@ -326,9 +332,9 @@ fun TrashBinContent(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = aliPersonalityShape(12.dp),
             color = AppleCardSecondary,
-            border = BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.65f))
+            border = aliCardBorderStroke() ?: (BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.65f)))
         ) {
             Column(
                 modifier = Modifier
@@ -348,7 +354,7 @@ fun TrashBinContent(
                 )
                 Text(
                     text = "تُحفظ العناصر المحذوفة محلياً لمدة 7 أيام مع إمكانية التراجع والاستعادة، ثم تُحذف نهائياً تلقائياً عند انتهاء المدة.",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = AppleTextSecondary
                 )
             }
@@ -361,6 +367,7 @@ fun TrashBinContent(
             ) {
                 if (onRestoreAll != null) {
                     Button(
+                        border = aliAccentBorder(),
                         onClick = {
                             confirmEmptyTrash = false
                             onRestoreAll()
@@ -369,7 +376,7 @@ fun TrashBinContent(
                             .weight(1f)
                             .height(48.dp)
                             .testTag("restore_all_trash_button"),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = aliButtonShape(),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AppleTeal,
                             contentColor = AppleOnTeal
@@ -398,7 +405,7 @@ fun TrashBinContent(
                             .weight(1f)
                             .height(48.dp)
                             .testTag("empty_trash_button"),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = aliButtonShape(),
                         border = BorderStroke(1.dp, StatusCancelled),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = StatusCancelledContainer,
@@ -438,9 +445,9 @@ fun TrashBinContent(
                 items(items, key = { it.id }) { item ->
                     Surface(
                         modifier = Modifier.testTag("trash_item_card_${item.id}"),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = aliPersonalityShape(14.dp),
                         color = AppleBgNavy,
-                        border = BorderStroke(0.8.dp, AppleSeparator.copy(alpha = 0.7f))
+                        border = aliCardBorderStroke() ?: (BorderStroke(0.8.dp, AppleSeparator.copy(alpha = 0.7f)))
                     ) {
                         Column(
                             modifier = Modifier
@@ -480,12 +487,13 @@ fun TrashBinContent(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Button(
+                                    border = aliAccentBorder(),
                                     onClick = { onRestoreItem(item.id) },
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(48.dp)
                                         .testTag("restore_trash_item_${item.id}"),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = aliButtonShape(),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = AppleTeal,
                                         contentColor = AppleOnTeal
@@ -505,7 +513,7 @@ fun TrashBinContent(
                                         .weight(1f)
                                         .height(48.dp)
                                         .testTag("delete_trash_item_${item.id}"),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = aliButtonShape(),
                                     border = BorderStroke(1.dp, StatusCancelled),
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         containerColor = StatusCancelledContainer,
@@ -542,7 +550,7 @@ fun FileTrashDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("file_trash_dialog"),
         containerColor = AppleCardSurface,
-        shape = RoundedCornerShape(22.dp),
+        shape = aliPersonalityShape(28.dp),
         icon = {
             Icon(
                 imageVector = Icons.Rounded.DeleteSweep,
@@ -568,13 +576,13 @@ fun FileTrashDialog(
             )
         },
         confirmButton = {
-            TextButton(
+            DialogPrimaryAction(
                 onClick = onDismiss,
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("close_trash_dialog_button")
             ) {
-                Text("إغلاق", color = AppleTeal, fontWeight = FontWeight.Bold)
+                Text("إغلاق", fontWeight = FontWeight.Bold)
             }
         }
     )

@@ -42,6 +42,7 @@ object AssistantRoleHelper {
      * available on this device / Android version.
      */
     fun createRequestRoleIntent(context: Context): Intent? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         if (!isRoleAvailable(context)) return null
         val roleManager = context.getSystemService(RoleManager::class.java) ?: return null
         return roleManager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)

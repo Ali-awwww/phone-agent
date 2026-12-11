@@ -1,5 +1,8 @@
 package com.example.ui.viewmodel
 
+import androidx.core.content.edit
+import androidx.core.net.toUri
+
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
@@ -112,17 +115,11 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
-import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.BuildConfig
-import com.example.MainActivity
-import com.example.R
 import com.example.chat.ChatTurn
 import com.example.chat.ConversationMemory
 import com.example.data.local.QueuedCommandDao
-import com.example.data.local.QueuedCommandEntity
-import com.example.data.local.QueuedCommandStatus
 import com.example.executor.ModelRouteTier
 import com.example.game.ForegroundAppPolicy
 import com.example.network.NetworkConnectivityMonitor
@@ -151,142 +148,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private const val TAG = "CommandsViewModel"
-
-enum class ErrorRetryType {
-    CONNECTION_CHECK,
-    COMMAND,
-    VOICE,
-    GAMEPLAY,
-    MINI_CHAT
-}
-
-data class CompactErrorState(
-    val titleAr: String,
-    val summaryAr: String,
-    val technicalDetails: String,
-    val isAppCheckDebugError: Boolean = false,
-    val retryCommand: String? = null,
-    val retryType: ErrorRetryType = ErrorRetryType.CONNECTION_CHECK
-)
-
-sealed interface ModelConnectionStatus {
-    data object NotChecked : ModelConnectionStatus
-    data object Checking : ModelConnectionStatus
-    data class Connected(val latencyMs: Long, val detailsAr: String) : ModelConnectionStatus
-    data class Disconnected(
-        val category: DisconnectionCategory,
-        val exactError: String,
-        val explanationAr: String
-    ) : ModelConnectionStatus
-}
-
-sealed interface CommandsUiState {
-    data object Idle : CommandsUiState
-    data object Planning : CommandsUiState
-    data class PlanActive(val plan: AgentPlan) : CommandsUiState
-    data class Error(val message: String) : CommandsUiState
-}
-
-data class CommandsScreenState(
-    val inputText: String = "",
-    val isListening: Boolean = false,
-    val partialTranscript: String = "",
-    val voiceConversationMode: Boolean = true,
-    val lastSpokenReply: String = "",
-    val uiState: CommandsUiState = CommandsUiState.Idle,
-    val pendingApprovalStep: AgentPlanStep? = null,
-    val pendingApprovalPlan: AgentPlan? = null,
-    val pendingApprovalNextStep: AgentPlanStep? = null,
-    val pendingApprovalLogId: Long? = null,
-    // v1.0.27 (117): the gate offered graduated consent for the pending
-    // step (low-risk class only) — the dialog then shows the session /
-    // always buttons next to the once-only confirm.
-    val pendingApprovalGraduatedOptions: Boolean = false,
-    val pendingTaskCancelConfirmation: AgentTaskEntity? = null,
-    val isExecuting: Boolean = false,
-    val isBusyWorking: Boolean = false,
-    val isGameplayRunning: Boolean = false,
-    val isPaused: Boolean = false,
-    val isHandedOver: Boolean = false,
-    val statusNoticeAr: String = "",
-    val showPlayFeatureDialog: Boolean = false,
-    val executionTruthReportAr: String? = null,
-    val modelConnectionStatus: ModelConnectionStatus = ModelConnectionStatus.NotChecked,
-    val appCheckDebugToken: String = "",
-    val activeProjectId: String = "",
-    val isModelStatusExpanded: Boolean = false,
-    val activeError: CompactErrorState? = null,
-    val isErrorDetailsExpanded: Boolean = false,
-    val lastModelTraceAr: String = "",
-    // v1.0.27 (115/item 69, finding 125): one-line session usage
-    // summary («N طلبات هذه الجلسة • آخرها نموذج X • تحويل احتياطي M»),
-    // shown next to lastModelTraceAr; blank until the first model call.
-    val modelUsageSummaryAr: String = "",
-    // v1.0.29 (142): per-model / per-tier breakdown lines, from the
-    // counter's existing data (breakdownAr) — no new counting.
-    val modelUsageBreakdownAr: String = "",
-    val showFilePermissionDialog: Boolean = false,
-    val pendingFileQuery: String? = null,
-    val latestFileReport: FileScanReport? = null,
-    val pendingFileBatches: List<FileCleanupBatch> = emptyList(),
-    val currentFileBatchIndex: Int = 0,
-    val showTrashDialog: Boolean = false,
-    val trashItems: List<TrashItemRecord> = emptyList(),
-    val liveDoingNowAr: String = "",
-    val liveNextStepAr: String = "",
-    val liveWaitingForUserAr: String = "",
-    val isPrivacyModeEnabled: Boolean = false,
-    val geminiElapsedSeconds: Int = 0,
-    val geminiTimeoutSeconds: Int = (com.example.data.ai.TOTAL_GEMINI_COMMAND_TIMEOUT_MS / 1000L).toInt(),
-    val pendingMorningRoutineApproval: Boolean = false,
-    /**
-     * طلب موافقة تثبيت معلّق (v1.0.23 — المنفّذ العام): يعرض CommandsScreen
-     * حوار موافقة صريحاً (الاسم + الحزمة + «من Play Store»)؛ بلا موافقة لا
-     * يبدأ التثبيت أبداً. يُمسح عند الموافقة أو الرفض.
-     */
-    val pendingInstallConsent: InstallConsentRequest? = null,
-    val activePredictiveSuggestion: PredictiveSuggestion? = null,
-    val showMemoryHabitsDialog: Boolean = false,
-    val predictiveLearningEnabled: Boolean = false,
-    val morningRoutineApproved: Boolean = false,
-    val networkTier: NetworkTier = NetworkTier.NORMAL,
-    val queuedCommandsCount: Int = 0,
-    val activeAgentMode: AgentMode = AgentMode.NORMAL,
-    // v1.0.31 (N3): الوضع الفرعي داخل وضع اللعب.
-    val playSubMode: com.example.game.PlaySubMode = com.example.game.PlaySubMode.DEFAULT,
-    val gameGateBlockedState: Pair<String, String>? = null,
-    val lastUndoableTrashRecords: List<TrashItemRecord> = emptyList(),
-    val updateInfo: com.example.update.AppUpdateInfo? = null,
-    val isUpdateCardDismissed: Boolean = false,
-    val isAccessibilityAlertDismissed: Boolean = false
-) {
-    val isAnyTaskRunning: Boolean
-        get() = isBusyWorking || uiState is CommandsUiState.Planning || isExecuting || isGameplayRunning
-
-    val currentPendingFileBatch: FileCleanupBatch?
-        get() = pendingFileBatches.getOrNull(currentFileBatchIndex)
-}
-
-/**
- * v1.0.33 (SPEC-1.0.33 §8): نتائج تدفق اللعب الموثّقة — كل مسار في
- * تدفق اللعب ينتهي بواحدة منها ولا شيء غيرها، وكل نتيجة لها نص واحد
- * ملزم يُرسل عبر postPlayReply. لا نص جاهز ولا رد Gemini محادثة.
- */
-sealed interface VerifiedPlayResult {
-    data class LaunchedVerified(val label: String) : VerifiedPlayResult
-    data class LaunchFailed(val label: String, val reasonAr: String) : VerifiedPlayResult
-    data class GameNotFound(val query: String) : VerifiedPlayResult
-    data class MultipleMatches(val query: String, val candidates: List<String>) : VerifiedPlayResult
-    data object NeedGameName : VerifiedPlayResult
-    data class FastGameDeclined(val label: String) : VerifiedPlayResult
-    data class GateBlocked(val explanationAr: String) : VerifiedPlayResult
-    data class LoopStopped(val reasonAr: String) : VerifiedPlayResult
-}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CommandsViewModel(
@@ -347,6 +211,12 @@ class CommandsViewModel(
     ),
     private val networkConnectivityMonitor: NetworkConnectivityMonitor = NetworkConnectivityMonitor(appContext),
     private val queuedCommandDao: QueuedCommandDao = PhoneAgentDatabase.getInstance(appContext).queuedCommandDao(),
+    private val taskSurvivalStore: com.example.executor.TaskSurvivalStore =
+        com.example.executor.TaskSurvivalStore(appContext),
+    // 1.0.66: ساعات الهدوء — تكتم سرد الخطوات فقط أثناء
+    // النافذة؛ الموافقات والتنفيذ وردود أوامر علي لا تُكتم.
+    private val quietHoursStore: com.example.quiet.QuietHoursStore =
+        com.example.quiet.QuietHoursStore(appContext),
     val appUpdateManager: com.example.update.AppUpdateManager = com.example.update.AppUpdateManager(appContext),
     // v1.0.29 (133): the session usage counter — AppContainer owns ONE
     // instance and passes it here (via Factory) so executor/organizer
@@ -356,13 +226,19 @@ class CommandsViewModel(
     // v1.0.29 (159): app-report store (Room `app_reports` + crawler).
     // Nullable + default null so every existing construction keeps
     // compiling; AppContainer owns the one instance (via Factory).
-    private val appReportStore: com.example.reports.AppReportStore? = null
+    private val appReportStore: com.example.reports.AppReportStore? = null,
+    // Slice 4: taught procedures matched by name before planning.
+    private val learnedProcedureDao: com.example.data.local.LearnedProcedureDao =
+        PhoneAgentDatabase.getInstance(appContext).learnedProcedureDao()
 ) : ViewModel() {
+
+    // Slice 4: low-confidence voice transcript awaiting «نعم» confirmation.
+    @Volatile private var pendingVoiceTranscript: String? = null
+    @Volatile private var lastVoiceConfidence: Float = -1f
 
     private val _state = MutableStateFlow(CommandsScreenState())
     val state: StateFlow<CommandsScreenState> = _state.asStateFlow()
 
-    private val queueDrainMutex = Mutex()
     @Volatile
     private var previousObservedNetworkTier: NetworkTier = networkConnectivityMonitor.currentTier
 
@@ -432,6 +308,7 @@ class CommandsViewModel(
 
     private var activeTaskJob: Job? = null
     private var executionJob: Job? = null
+    private var lastNarrationAtMs: Long = 0L
     // v1.0.29 (146): عدد خطوات آخر خطة نُفذت — يُقرأ عند إرسال نتيجة
     // طلب وارد إلى متصله (0 إن لم تُنفَّذ خطة).
     private var lastPlanStepsExecuted: Int = 0
@@ -600,6 +477,62 @@ class CommandsViewModel(
         }
     }
 
+    // 1.0.78 (إصلاح انهيار الإقلاع): المفوّضان قبل كتلة init حتمًا —
+    // init يطلق collect على StateFlow فيصل emit متزامنًا أثناء الإنشاء
+    // ويلمس refreshPredictiveSuggestion/taskCoordinator؛ وترتيب تهيئة
+    // Kotlin بترتيب الظهور، فإعلان by lazy بعد init يعني مفوّضًا null
+    // عند أول لمس (NPE على Lazy.getValue في سجل هاتف علي).
+
+    // Task coordination (offline queue + plan presentation) lives in
+    // CommandsTaskCoordinator; execution stays here via the callback.
+    private val taskCoordinator by lazy {
+        CommandsTaskCoordinator(
+            state = _state,
+            appContext = appContext,
+            queuedCommandDao = queuedCommandDao,
+            chatHistoryRepository = chatHistoryRepository,
+            actionLogRepository = actionLogRepository,
+            networkConnectivityMonitor = networkConnectivityMonitor,
+            agentPolicy = agentPolicy,
+            privacyPreferences = privacyPreferences,
+            screenVerifier = screenVerifier,
+            recordConversationTurn = { u, a -> recordConversationTurn(u, a) },
+            speakIfEnabled = { speakIfEnabled(it) },
+            executeCommand = { command, addUserBubble, allowQueueWhenOffline ->
+                executeCommandInternal(command, addUserBubble, allowQueueWhenOffline)
+            }
+        )
+    }
+
+    // Slice 5: side domains live in CommandsSideFeatures; thin wrappers
+    // keep the public API the UI and router already call.
+    private val sideFeatures by lazy {
+        CommandsSideFeatures(
+            state = _state,
+            scope = viewModelScope,
+            appContext = appContext,
+            geminiRepository = geminiRepository,
+            chatHistoryRepository = chatHistoryRepository,
+            actionLogRepository = actionLogRepository,
+            userMemoryRepository = userMemoryRepository,
+            memoryAndHabitPreferences = memoryAndHabitPreferences,
+            privacyPreferences = privacyPreferences,
+            habitLearningEngine = habitLearningEngine,
+            agentPolicy = agentPolicy,
+            floatingControlManager = floatingControlManager,
+            playSubModePreferences = playSubModePreferences,
+            recordConversationTurn = { u, a -> recordConversationTurn(u, a) },
+            speakIfEnabled = { speakIfEnabled(it) },
+            ensureInstalledAppsLoaded = { ensureInstalledAppsLoaded() },
+            clearConversationTurns = { synchronized(conversationTurns) { conversationTurns.clear() } },
+            nightSummaryDao = nightSummaryDao,
+            networkConnectivityMonitor = networkConnectivityMonitor,
+            startGeminiProgressTimer = { d, n -> startGeminiProgressTimer(d, n) },
+            stopGeminiProgressTimer = { stopGeminiProgressTimer() },
+            recordModelRouteUsage = { meta, cmd -> recordModelRouteUsage(meta, cmd) }
+        )
+    }
+
     private val packageChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
@@ -621,6 +554,10 @@ class CommandsViewModel(
     }
 
     init {
+        // إيقاف من إشعار التنفيذ يمر بمسار الإلغاء نفسه هنا.
+        com.example.service.TaskExecutionService.onStopRequested = {
+            cancelCurrentTask()
+        }
         val debugToken = if (BuildConfig.DEBUG) {
             getEffectiveDebugSecret(appContext)
         } else ""
@@ -647,6 +584,21 @@ class CommandsViewModel(
                     it.modelConnectionStatus
                 }
             )
+        }
+        // Slice 3 survival: surface a task interrupted by process
+        // death, reset stuck RUNNING queue rows, load narration pref.
+        _state.update { it.copy(narrationEnabled = taskSurvivalStore.isNarrationEnabled()) }
+        viewModelScope.launch {
+            runCatching {
+                taskCoordinator.resetStuckRunningQueuedCommands()
+                taskSurvivalStore.loadInterrupted()?.let { interrupted ->
+                    _state.update { it.copy(interruptedTaskAr = interrupted.describeAr()) }
+                    chatHistoryRepository.addAgentMessage(
+                        interrupted.describeAr() + " قل «أكمل المهمة» للإعادة أو «تجاهل» للإلغاء.",
+                        ChatMessageType.TEXT
+                    )
+                }
+            }
         }
         viewModelScope.launch {
             networkConnectivityMonitor.networkTierFlow.collect { tier ->
@@ -677,9 +629,7 @@ class CommandsViewModel(
         }
         viewModelScope.launch {
             runCatching {
-                queuedCommandDao.observePendingCount().collect { count ->
-                    _state.update { it.copy(queuedCommandsCount = count) }
-                }
+                taskCoordinator.observePendingCount()
             }.onFailure { err ->
                 if (err is CancellationException) throw err
             }
@@ -777,7 +727,9 @@ class CommandsViewModel(
                 prefs.getStringSet("always_fingerprints", emptySet()) ?: emptySet()
 
             override fun saveAlwaysFingerprints(fingerprints: Set<String>) {
-                prefs.edit().putStringSet("always_fingerprints", fingerprints).apply()
+                prefs.edit {
+                    putStringSet("always_fingerprints", fingerprints)
+                }
             }
         })
         if (BuildConfig.DEBUG && initialTier != NetworkTier.OFFLINE) {
@@ -1133,6 +1085,12 @@ class CommandsViewModel(
                 analyzeAndPlanCommand(commandOverride = request.text)
             is com.example.intents.InboundAgentRequest.OpenApp ->
                 analyzeAndPlanCommand(commandOverride = "افتح ${request.query}")
+            // مسودة مشاركة: حقل الإدخال فقط، لا تنفيذ تلقائي أبدًا
+            // (المسار الطبيعي يستهلكها CommandsScreen مع التركيز).
+            is com.example.intents.InboundAgentRequest.SharedDraft -> {
+                updateInputText(request.text)
+                return
+            }
             is com.example.intents.InboundAgentRequest.None -> return
         }
         if (resultTarget == null) return
@@ -1211,7 +1169,10 @@ class CommandsViewModel(
             onPartialResult = { partial ->
                 _state.update { it.copy(partialTranscript = partial, inputText = partial) }
             },
+            onFinalConfidence = { confidence -> lastVoiceConfidence = confidence },
             onFinalTranscript = { transcript ->
+                val confidence = lastVoiceConfidence
+                lastVoiceConfidence = -1f
                 _state.update {
                     it.copy(
                         isListening = false,
@@ -1219,7 +1180,15 @@ class CommandsViewModel(
                         inputText = transcript
                     )
                 }
-                analyzeAndPlanCommand(transcript)
+                if (confidence in 0f..0.45f) {
+                    // Slice 4: misheard commands are confirmed, not executed.
+                    pendingVoiceTranscript = transcript
+                    val ask = "سمعتك تقول: «$transcript» — صح؟ قل «نعم» للتنفيذ أو أعد الأمر."
+                    _state.update { it.copy(statusNoticeAr = ask, lastSpokenReply = ask) }
+                    speakIfEnabled(ask)
+                } else {
+                    analyzeAndPlanCommand(transcript)
+                }
             },
             onAudioRecordedFallback = { bytes, mime ->
                 processRecordedAudio(bytes, mime)
@@ -1296,7 +1265,9 @@ class CommandsViewModel(
                     // v1.0.29 (144): دون شبكة، جرّب التفريغ المحلي أولاً
                     // (Vosk — بعد تنزيل نموذجه في البند 33) قبل إعلان
                     // تعذّر التفريغ. بلا محرك مسجَّل يبقى السلوك القديم.
-                    val localText = voiceManager.transcribeAudioLocally(bytes, mimeType)
+                    val localText = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        voiceManager.transcribeAudioLocally(bytes, mimeType)
+                    }
                     if (!localText.isNullOrBlank()) {
                         clearCachedRecordedAudio()
                         _state.update {
@@ -1518,76 +1489,44 @@ class CommandsViewModel(
         }
     }
 
-    /**
-     * عرض خطة (من Gemini أو محلية) في المحادثة وتفعيلها — المسار المشترك
-     * (v1.0.18): فحص السياسة، ثم تأريض أسماء التطبيقات ضد المثبتات فعلاً،
-     * ثم ملخص الخطة في فقاعة خطة وحالة PlanActive بانتظار تأكيد المستخدم
-     * للتنفيذ. `planSourceAr` يظهر في سجل الرفض فقط («Gemini» / «محلية»).
-     */
+    // Plan presentation lives in CommandsTaskCoordinator; thin wrapper,
+    // same signature and behavior.
     private suspend fun presentPlan(
         rawPlan: AgentPlan,
         installed: List<InstalledAppInfo>,
         command: String,
         planSourceAr: String
-    ): Boolean {
-        val planPolicy = agentPolicy.validatePlan(rawPlan)
-        if (!planPolicy.allowed) {
-            val logDetails = if (privacyPreferences.isPrivacyModeEnabled()) {
-                "السبب: ${planPolicy.reasonAr}"
-            } else {
-                "${com.example.security.SensitiveDataScrubber.scrub(command)} | السبب: ${planPolicy.reasonAr}"
-            }
-            actionLogRepository.logAction(
-                title = "رفض خطة $planSourceAr وفق سياسة الوكيل",
-                details = logDetails,
-                status = ActionStatus.CANCELLED,
-                actionType = "POLICY_REJECTED_PLAN"
-            )
-            recordConversationTurn(command, planPolicy.reasonAr)
-            chatHistoryRepository.addAgentMessage(planPolicy.reasonAr, ChatMessageType.TEXT)
-            _state.update {
-                it.copy(
-                    isBusyWorking = false,
-                    statusNoticeAr = "",
-                    liveDoingNowAr = "",
-                    liveNextStepAr = "",
-                    liveWaitingForUserAr = "",
-                    lastSpokenReply = planPolicy.reasonAr,
-                    uiState = CommandsUiState.Idle
-                )
-            }
-            speakIfEnabled(planPolicy.reasonAr)
-            return false
-        }
-
-        val groundedPlan = screenVerifier.groundPlanAgainstReality(rawPlan, installed)
-        val planSummary = buildPlanChatSummary(groundedPlan)
-        recordConversationTurn(command, planSummary)
-        chatHistoryRepository.addAgentMessage(
-            planSummary,
-            ChatMessageType.PLAN
-        )
-
-        _state.update {
-            it.copy(
-                isBusyWorking = false,
-                statusNoticeAr = "",
-                liveDoingNowAr = "",
-                liveNextStepAr = "",
-                liveWaitingForUserAr = "",
-                lastSpokenReply = groundedPlan.spokenReplyAr,
-                uiState = CommandsUiState.PlanActive(groundedPlan)
-            )
-        }
-        speakIfEnabled(groundedPlan.spokenReplyAr)
-        return true
-    }
+    ): Boolean = taskCoordinator.presentPlan(rawPlan, installed, command, planSourceAr)
 
     internal suspend fun executeCommandInternal(
         command: String,
         addUserBubble: Boolean = true,
         allowQueueWhenOffline: Boolean = true
     ): Boolean {
+            // لعب-3: أوامر تسليم صوتية/نصية أثناء اللعب تسبق كل تخطيط.
+            if (_state.value.isGameplayRunning || _state.value.isHandedOver) {
+                when (com.example.game.PlayHandoverCommands.parse(command)) {
+                    com.example.game.PlayHandoverCommand.TAKE_OVER -> {
+                        if (addUserBubble) chatHistoryRepository.addUserMessage(command)
+                        handOverControlToUser()
+                        _state.update { it.copy(isBusyWorking = false) }
+                        return true
+                    }
+                    com.example.game.PlayHandoverCommand.RESUME -> {
+                        if (addUserBubble) chatHistoryRepository.addUserMessage(command)
+                        resumeFromHandOver()
+                        _state.update { it.copy(isBusyWorking = false) }
+                        return true
+                    }
+                    com.example.game.PlayHandoverCommand.STOP -> {
+                        if (addUserBubble) chatHistoryRepository.addUserMessage(command)
+                        stopCurrentTask()
+                        _state.update { it.copy(isBusyWorking = false) }
+                        return true
+                    }
+                    null -> Unit
+                }
+            }
         _state.update {
             it.copy(
                 uiState = CommandsUiState.Idle,
@@ -1637,6 +1576,99 @@ class CommandsViewModel(
                 }
                 speakIfEnabled(reason)
                 return false
+            }
+
+            // Slice 4: connected memory — explicit remember/forget/recall,
+            // voice confirmation, and taught-procedure invocation by name,
+            // all before planning (voice recall included: same path).
+            val pendingVoice = pendingVoiceTranscript
+            if (pendingVoice != null &&
+                com.example.teach.normalizeArabicForMatch(command) in setOf("نعم", "اي", "أي", "نفذ", "صح")
+            ) {
+                pendingVoiceTranscript = null
+                return executeCommandInternal(pendingVoice, addUserBubble = false, allowQueueWhenOffline)
+            }
+            when (val memoryIntent = com.example.data.local.MemoryIntents.parse(command)) {
+                is com.example.data.local.MemoryIntent.Remember -> {
+                    val id = userMemoryRepository.rememberFact(memoryIntent.fact)
+                    val reply = if (id >= 0) "حفظتها في ذاكرتي: «${memoryIntent.fact}»"
+                        else "وضع الخصوصية مفعّل — لم أحفظ شيئاً."
+                    chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
+                    _state.update { it.copy(isBusyWorking = false, statusNoticeAr = "", lastSpokenReply = reply, uiState = CommandsUiState.Idle) }
+                    speakIfEnabled(reply)
+                    return true
+                }
+                is com.example.data.local.MemoryIntent.Forget -> {
+                    val matches = userMemoryRepository.getAllMemories().filter {
+                        com.example.data.local.MemoryIntents.relevance(memoryIntent.query, it.fact) > 0
+                    }
+                    matches.forEach { userMemoryRepository.forgetFact(it.id) }
+                    val reply = if (matches.isEmpty()) "لا أجد في ذاكرتي شيئاً عن «${memoryIntent.query}»."
+                        else "نسيت ${matches.size} معلومة عن «${memoryIntent.query}»."
+                    chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
+                    _state.update { it.copy(isBusyWorking = false, statusNoticeAr = "", lastSpokenReply = reply, uiState = CommandsUiState.Idle) }
+                    speakIfEnabled(reply)
+                    return true
+                }
+                is com.example.data.local.MemoryIntent.Recall -> {
+                    val facts = com.example.data.local.MemoryIntents.relevantFacts(
+                        memoryIntent.query, userMemoryRepository.getAllMemories(), 1200
+                    ).filter {
+                        memoryIntent.query.isBlank() ||
+                            com.example.data.local.MemoryIntents.relevance(memoryIntent.query, it.fact) > 0
+                    }
+                    val reply = if (facts.isEmpty()) "لا أتذكر شيئاً محفوظاً عن ذلك بعد. قل «تذكّر أن…» لأحفظ."
+                        else "أتذكّر:\n" + facts.joinToString("\n") { "- ${it.fact}" }
+                    chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
+                    _state.update { it.copy(isBusyWorking = false, statusNoticeAr = "", lastSpokenReply = reply, uiState = CommandsUiState.Idle) }
+                    speakIfEnabled(reply)
+                    return true
+                }
+                null -> Unit
+            }
+            val procedureMatch = runCatching {
+                val normalizedCommand = com.example.teach.normalizeArabicForMatch(command)
+                learnedProcedureDao.getAll().firstOrNull { entity ->
+                    val name = com.example.teach.normalizeArabicForMatch(entity.name)
+                    name.isNotBlank() && entity.status == "ACTIVE" &&
+                        (normalizedCommand == name || normalizedCommand.contains(name))
+                }
+            }.getOrNull()
+            if (procedureMatch != null) {
+                val procedure = com.example.teach.LearnedProcedure.fromJson(procedureMatch.stepsJson)
+                val service = ScreenStateBridge.getService()
+                if (procedure != null && procedure.steps.isNotEmpty() && service != null) {
+                    _state.update { it.copy(statusNoticeAr = "أشغّل الإجراء المعلَّم «${procedureMatch.name}»…") }
+                    val result = com.example.teach.LearnedProcedureRunner().run(
+                        procedure = procedure,
+                        service = service,
+                        onProgress = { stepAr ->
+                            _state.update { it.copy(statusNoticeAr = "«${procedureMatch.name}» — $stepAr") }
+                        },
+                        onNeedsUserConfirmation = { questionAr ->
+                            requestUserApprovalViaUi(
+                                SensitiveActionRequest(
+                                    source = com.example.policy.SensitiveActionSource.PLAN_STEP,
+                                    actionType = null,
+                                    titleAr = "تأكيد إجراء معلَّم",
+                                    descriptionAr = questionAr,
+                                    targetAppName = procedureMatch.name,
+                                    safetyReasonAr = questionAr
+                                )
+                            )
+                        }
+                    )
+                    if (result.stale) {
+                        runCatching { learnedProcedureDao.updateStatus(procedureMatch.id, "STALE") }
+                    }
+                    val reply = if (result.success)
+                        "اكتمل الإجراء المعلَّم «${procedureMatch.name}» — ${result.stepsExecuted} خطوة."
+                    else "تعذّر الإجراء المعلَّم «${procedureMatch.name}»: ${result.failedStepAr}"
+                    chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
+                    _state.update { it.copy(isBusyWorking = false, statusNoticeAr = "", lastSpokenReply = reply, uiState = CommandsUiState.Idle) }
+                    speakIfEnabled(reply)
+                    return result.success
+                }
             }
 
             // v1.0.18 — المخطط المحلي دون إنترنت: قبل أي تصنيف أو Gemini، إن كان
@@ -1708,7 +1740,13 @@ class CommandsViewModel(
                     val memoryContext = if (privacyPreferences.isPrivacyModeEnabled()) {
                         ""
                     } else {
-                        userMemoryRepository.buildConciseMemoryContext(600)
+                        userMemoryRepository.buildRelevantMemoryContext(
+                            query = command,
+                            procedureNames = runCatching {
+                                learnedProcedureDao.getAll().map { it.name }
+                            }.getOrDefault(emptyList()),
+                            maxChars = 900
+                        )
                     }
                     val activeMode = _state.value.activeAgentMode
                     val enrichedScreenSummary = buildString {
@@ -1852,122 +1890,13 @@ class CommandsViewModel(
         }
     }
 
-    private suspend fun enqueueOfflineCommand(commandText: String, reasonAr: String) {
-        queuedCommandDao.enqueue(
-            QueuedCommandEntity(
-                commandText = commandText,
-                status = QueuedCommandStatus.PENDING.name
-            )
-        )
-        val queueMsg = "أنت غير متصل بالإنترنت حالياً. أضفت الأمر «$commandText» إلى طابور الانتظار في القاعدة وسأنفّذه تلقائياً مع إشعارك فور عودة الشبكة.\n($reasonAr)"
-        actionLogRepository.logAction(
-            title = "جدولة أمر في طابور انتظار الشبكة",
-            details = com.example.security.SensitiveDataScrubber.scrub(commandText),
-            status = ActionStatus.PENDING_APPROVAL,
-            actionType = "OFFLINE_COMMAND_QUEUED"
-        )
-        recordConversationTurn(commandText, queueMsg)
-        chatHistoryRepository.addAgentMessage(queueMsg, ChatMessageType.TEXT)
-        val pendingCount = queuedCommandDao.getPendingCommands().size
-        _state.update {
-            it.copy(
-                lastSpokenReply = queueMsg,
-                queuedCommandsCount = pendingCount
-            )
-        }
-        speakIfEnabled(queueMsg)
-    }
+    // Offline queue drain + pending-command handling live in
+    // CommandsTaskCoordinator; thin wrappers, same signatures/behavior.
+    private suspend fun enqueueOfflineCommand(commandText: String, reasonAr: String) =
+        taskCoordinator.enqueueOfflineCommand(commandText, reasonAr)
 
-    internal suspend fun drainPendingQueuedCommands(): Int = queueDrainMutex.withLock {
-        if (networkConnectivityMonitor.refreshNow() == NetworkTier.OFFLINE) {
-            return@withLock 0
-        }
-        val pending = queuedCommandDao.getPendingCommands()
-        if (pending.isEmpty()) return@withLock 0
-
-        var processedCount = 0
-        for (item in pending) {
-            if (networkConnectivityMonitor.refreshNow() == NetworkTier.OFFLINE) break
-            queuedCommandDao.updateStatus(
-                id = item.id,
-                status = QueuedCommandStatus.RUNNING.name,
-                executedAt = null,
-                errorMessage = null
-            )
-            val ok = runCatching {
-                executeCommandInternal(
-                    command = item.commandText,
-                    addUserBubble = false,
-                    allowQueueWhenOffline = false
-                )
-            }.getOrDefault(false)
-
-            val now = System.currentTimeMillis()
-            if (ok) {
-                processedCount++
-                val doneMsg = "✅ عاد الاتصال بالشبكة: نُفّذ الأمر المجدول «${item.commandText}» بنجاح."
-                chatHistoryRepository.addAgentMessage(doneMsg, ChatMessageType.TEXT)
-                showQueuedCommandNotification(item.commandText, success = true)
-                queuedCommandDao.updateStatus(
-                    id = item.id,
-                    status = QueuedCommandStatus.COMPLETED.name,
-                    executedAt = now,
-                    errorMessage = null
-                )
-            } else {
-                showQueuedCommandNotification(item.commandText, success = false)
-                queuedCommandDao.updateStatus(
-                    id = item.id,
-                    status = QueuedCommandStatus.FAILED.name,
-                    executedAt = now,
-                    errorMessage = "تعذر التنفيذ التلقائي بعد عودة الشبكة"
-                )
-            }
-        }
-        val remaining = queuedCommandDao.getPendingCommands().size
-        _state.update { it.copy(queuedCommandsCount = remaining) }
-        processedCount
-    }
-
-    private fun showQueuedCommandNotification(commandText: String, success: Boolean) {
-        runCatching {
-            ReminderReceiver.ensureReminderChannel(appContext)
-            val canNotify = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                ContextCompat.checkSelfPermission(
-                    appContext,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) == PackageManager.PERMISSION_GRANTED
-            if (!canNotify) return
-
-            val openIntent = Intent(appContext, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            val notifId = ((System.currentTimeMillis() % 100_000L).toInt() + 8000)
-            val pendingIntent = android.app.PendingIntent.getActivity(
-                appContext,
-                notifId,
-                openIntent,
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
-            )
-            val title = if (success) "اكتمل تنفيذ أمر من الطابور" else "تعذّر تنفيذ أمر من الطابور"
-            val body = if (success) {
-                "عاد الاتصال وتم تنفيذ: $commandText"
-            } else {
-                "عاد الاتصال لكن تعذّر إكمال: $commandText"
-            }
-            val notification = NotificationCompat.Builder(appContext, ReminderReceiver.CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setAutoCancel(true)
-                .setContentIntent(pendingIntent)
-                .build()
-            NotificationManagerCompat.from(appContext).notify(notifId, notification)
-        }.onFailure { error ->
-            android.util.Log.w("CommandsViewModel", "Queued command notification failed", error)
-        }
-    }
+    internal suspend fun drainPendingQueuedCommands(): Int =
+        taskCoordinator.drainPendingQueuedCommands()
 
     private suspend fun handleLocalOpenApp(
         route: ChatRouteIntent.LocalOpenApp,
@@ -2106,7 +2035,7 @@ class CommandsViewModel(
     ) {
         val dialIntent = Intent(Intent.ACTION_DIAL).apply {
             if (!route.phoneNumber.isNullOrBlank()) {
-                data = Uri.parse("tel:${route.phoneNumber}")
+                data = "tel:${route.phoneNumber}".toUri()
             }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -2533,6 +2462,7 @@ class CommandsViewModel(
             speakIfEnabled(report.reportAr)
             // v1.0.29 (arrow): إخفاء السهم بانتهاء التثبيت.
             floatingControlManager.hideExecutionArrow()
+                floatingControlManager.hideTapTrace()
         }
     }
 
@@ -3797,7 +3727,10 @@ class CommandsViewModel(
         // analyzeMiniChatDirective calls twice for one logical request
         // (first attempt + strict-JSON retry, GeminiRepository.kt:1347
         // + :1361), so a choke-point counter would double-count it.
-        modelUsageCounter.recordCall(meta.modelUsed, meta.tier.labelAr, meta.usedFallback)
+        modelUsageCounter.recordCall(
+            meta.modelUsed, meta.tier.labelAr, meta.usedFallback,
+            purpose = meta.purpose, tokens = meta.tokens
+        )
         val fallbackNote = if (meta.usedFallback) " (تحويل احتياطي من ${meta.intendedModel})" else ""
         val traceText = "آخر استجابة: ${meta.modelUsed} • ${meta.tier.labelAr}$fallbackNote"
         Log.i(
@@ -3906,6 +3839,40 @@ class CommandsViewModel(
                                     lastLaunchedGame = app
                                     postPlayReply(result, resolvedGoal)
                                     delay(1200L)
+                                    // وضع اللعب (لعب-0): تقرير كامل قبل أول ضغطة،
+                                    // من الشاشة الفعلية فقط.
+                                    runCatching {
+                                        val obs = ScreenStateBridge.getService()
+                                            ?.captureDetailedScreenForGame()
+                                        // لعب-3/4: ذاكرة متعلمة + نوع/استراتيجية +
+                                        // معرفة نموذج موسومة منفصلة عن حقائق الشاشة.
+                                        val memory = com.example.game.GameMemoryStore(appContext)
+                                            .load(app.packageName, app.label)
+                                        val genre = com.example.game.GameGenreStrategy.detect(
+                                            app.label, app.packageName,
+                                            obs?.snapshot?.visibleTexts ?: emptyList(), resolvedGoal
+                                        ).let { if (it == com.example.game.GameGenre.UNKNOWN) memory.genre else it }
+                                        val modelKnowledge = runCatching {
+                                            kotlinx.coroutines.withTimeoutOrNull(8000L) {
+                                                geminiRepository.conversationalReply(
+                                                    userMessage = "لعبة أندرويد اسمها «${app.label}». بثلاثة أسطر عربية فقط: نوعها، كيف تُلعب، وما أزرار تحكمها الشائعة؟ إن لم تعرفها قل «لا أعرف هذه اللعبة تحديدًا» ولا تخترع.",
+                                                    contextSummary = ""
+                                                )
+                                            }.orEmpty()
+                                        }.getOrDefault("")
+                                        val report = com.example.game.PlaySession.preGameReportAr(
+                                            gameLabel = app.label,
+                                            goalAr = resolvedGoal,
+                                            visibleTexts = obs?.snapshot?.visibleTexts ?: emptyList(),
+                                            clickableLabels = obs?.snapshot?.clickableLabels ?: emptyList(),
+                                            memorySummaryAr = memory.summaryAr(),
+                                            genreStrategyAr = "نوع مقدّر: ${genre.titleAr}. " +
+                                                com.example.game.GameGenreStrategy.strategyAr(genre),
+                                            modelKnowledgeAr = modelKnowledge
+                                        )
+                                        chatHistoryRepository.addAgentMessage(report, ChatMessageType.TEXT)
+                                        speakIfEnabled("جهّزت تقرير اللعبة قبل اللعب.")
+                                    }
                                     startGameplayLoop("$resolvedGoal — التطبيق المختار: ${app.label}")
                                 }
                                 is VerifiedPlayResult.GateBlocked -> {
@@ -4081,6 +4048,15 @@ class CommandsViewModel(
         executionController.reset()
         lastGameplayGoal = goalText
 
+        // لعب-3: لمس علي داخل اللعبة يسلّمه التحكم فورًا.
+        ScreenStateBridge.getService()?.let { svc ->
+            svc.onUserTouchDuringPlay = {
+                if (_state.value.isGameplayRunning && !_state.value.isHandedOver) {
+                    handOverControlToUser()
+                }
+            }
+            svc.playTouchTakeoverEnabled = true
+        }
         gameLoopJob = viewModelScope.launch {
             _state.update {
                 it.copy(
@@ -4147,6 +4123,10 @@ class CommandsViewModel(
                     retryType = ErrorRetryType.GAMEPLAY
                 )
             } finally {
+                ScreenStateBridge.getService()?.let { svc ->
+                    svc.playTouchTakeoverEnabled = false
+                    svc.onUserTouchDuringPlay = null
+                }
                 executionController.reset()
                 _state.update {
                     it.copy(
@@ -4345,10 +4325,30 @@ class CommandsViewModel(
         appReportText: String,
         nextStepNumber: Int,
         screenshotsUsed: Int,
-        onStatusUpdate: (suspend (String) -> Unit)? = null
+        onStatusUpdate: (suspend (String) -> Unit)? = null,
+        // Slice 2: primary per-step decision (not only rescue).
+        taskState: com.example.executor.TaskLoopState? = null,
+        primaryDecision: Boolean = false
     ): Pair<AgentPlanStep?, Int> {
-        val service = ScreenStateBridge.getService() ?: return null to screenshotsUsed
-        val observation = service.captureDetailedScreenForGame() ?: return null to screenshotsUsed
+        // رجوع صامت للخطة كان يخفي عن علي لماذا توقف قرار الشاشة
+        // الحية؛ في المسار الأساسي نُعلمه بالسبب قبل الرجوع.
+        suspend fun notifyFallback(reasonAr: String) {
+            if (primaryDecision) {
+                onStatusUpdate?.invoke(
+                    "تعذّر قرار الخطوة التالية من الشاشة الحية ($reasonAr) — أكمل بالخطة الأصلية."
+                )
+            }
+        }
+        val service = ScreenStateBridge.getService()
+        if (service == null) {
+            notifyFallback("خدمة إمكانية الوصول غير متصلة")
+            return null to screenshotsUsed
+        }
+        val observation = service.captureDetailedScreenForGame()
+        if (observation == null) {
+            notifyFallback("تعذّرت قراءة الشاشة الحالية")
+            return null to screenshotsUsed
+        }
         val snapshot = observation.snapshot
         // v1.0.31 (P0-4): an observation from the agent's own package is
         // the overlay, not the app — treat it as an EMPTY foreground:
@@ -4371,7 +4371,13 @@ class CommandsViewModel(
             } else {
                 appendLine(snapshot.toCompactPromptText())
             }
-            appendLine("الخطوة الفاشلة: ${failedStep.titleAr} — السبب: $failureReasonAr")
+            if (taskState != null) appendLine(taskState.toPromptText())
+            if (primaryDecision) {
+                appendLine("الخطوة السابقة: ${failedStep.titleAr} — $failureReasonAr")
+                appendLine("قرّر الخطوة التالية الواحدة من الشاشة الحية، أو finish_task إن تحقق الهدف.")
+            } else {
+                appendLine("الخطوة الفاشلة: ${failedStep.titleAr} — السبب: $failureReasonAr")
+            }
             append(indexedText)
         }
         // v1.0.31 (P0-2): the game flag is computed, not hardcoded —
@@ -4381,7 +4387,7 @@ class CommandsViewModel(
         val isGame = isGameForeground(effectiveObservation, appReportText)
         val stats = buildScreenshotTreeStats(effectiveObservation, isGame)
         var used = screenshotsUsed
-        val screenshot = if (shouldCaptureScreenshot(stats, used, lastStepFailedVerification = true)) {
+        val screenshot = if (shouldCaptureScreenshot(stats, used, lastStepFailedVerification = !primaryDecision)) {
             service.captureScreenshotForModel()?.also { used++ }
         } else {
             null
@@ -4391,7 +4397,7 @@ class CommandsViewModel(
         // screen — the model must not defer to the (empty) tree.
         val screenshotIsPrimary = screenshot != null &&
             (stats.isWebViewOrGame || (stats.clickableCount == 0 && stats.namedNodeCount == 0))
-        val meta = runCatching {
+        val meta = try {
             geminiRepository.decideNextToolCallWithMeta(
                 goal = goal,
                 completedStepsAr = completedStepsAr,
@@ -4401,9 +4407,22 @@ class CommandsViewModel(
                 screenshotIsPrimary = screenshotIsPrimary,
                 onStatusUpdate = onStatusUpdate
             )
-        }.getOrNull() ?: return null to used
-        recordModelRouteUsage(meta, "أداة بعد فشل خطوة")
-        val call = meta.value ?: return null to used
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            notifyFallback("انتهت مهلة رد النموذج")
+            return null to used
+        } catch (e: CancellationException) {
+            // إلغاء علي ليس فشل قرار — لا يُبتلع ولا يكمل التنفيذ.
+            throw e
+        } catch (e: Exception) {
+            notifyFallback(classifyModelError(e).category.titleAr)
+            return null to used
+        }
+        recordModelRouteUsage(meta, if (primaryDecision) "قرار لكل خطوة" else "أداة بعد فشل خطوة")
+        val call = meta.value
+        if (call == null) {
+            notifyFallback("لم يرد النموذج بقرار قابل للتنفيذ")
+            return null to used
+        }
         val screenTexts = effectiveObservation.snapshot.visibleTexts +
             effectiveObservation.snapshot.clickableLabels
         val decision = validateToolCall(call, screenTexts) { text ->
@@ -4413,10 +4432,26 @@ class CommandsViewModel(
             // R1/R2/R7: refused or blocked — never execute; fall back
             // to the JSON replan, which re-decides from the same live
             // screen.
+            notifyFallback("رفضت بوابة الأمان قرار النموذج")
             return null to used
         }
+        // Slice 1: coordinate tools are refused in CODE unless a
+        // screenshot was actually sent this turn AND the tree is
+        // sparse/empty — on a labelled screen coordinates are
+        // guessing and tap_element is the only honest path.
+        if (call.name == "tap_at" || call.name == "drag_at") {
+            val sparse = com.example.tools.isSparseTree(
+                clickableCount = stats.clickableCount,
+                namedNodeCount = stats.namedNodeCount,
+                isGame = isGame
+            )
+            if (screenshot == null || !sparse) {
+                notifyFallback("قرار إحداثيات بلا لقطة أو على شاشة موسومة")
+                return null to used
+            }
+        }
         val step = toolCallToStep(call, nextStepNumber) ?: return null to used
-        if (com.example.executor.isSameFailedTap(step, failedStep)) return null to used
+        if (!primaryDecision && com.example.executor.isSameFailedTap(step, failedStep)) return null to used
         val label = when (call.name) {
             "tap_element", "long_press_element", "input_text" -> {
                 val index = call.args["element_index"]?.toIntOrNull()
@@ -4433,6 +4468,32 @@ class CommandsViewModel(
         if (_state.value.isExecuting) return
 
         executionController.reset()
+        // 1.0.56: معرّف تشغيل واحد لهذه الخطة — تُربط به سجلات
+        // خطواتها في action_logs لقياس متوسط خطوات المهمة بصدق.
+        val taskRunId = java.util.UUID.randomUUID().toString()
+        // 1.0.57: رأس المهمة (الأمر + وقت البدء) لسجل «المهام»
+        // المجمّع — كتابة IO محروسة، فشلها لا يوقف التنفيذ.
+        viewModelScope.launch(Dispatchers.IO) {
+            actionLogRepository.recordTaskRun(
+                taskId = taskRunId,
+                commandAr = currentState.plan.originalCommand,
+                startedAtMs = System.currentTimeMillis()
+            )
+        }
+        // Slice 3: foreground service + persisted task snapshot so
+        // the task survives / is surfaced after process death.
+        com.example.service.TaskExecutionService.start(
+            appContext, "ينفّذ: ${currentState.plan.originalCommand}"
+        )
+        taskSurvivalStore.saveRunning(
+            com.example.executor.InterruptedTask(
+                commandAr = currentState.plan.originalCommand,
+                stepNumber = 1,
+                totalSteps = currentState.plan.steps.size.coerceAtLeast(1),
+                startedAtMs = System.currentTimeMillis(),
+                updatedAtMs = System.currentTimeMillis()
+            )
+        )
         executionJob = viewModelScope.launch {
             _state.update {
                 it.copy(
@@ -4513,13 +4574,18 @@ class CommandsViewModel(
                 // (ScreenshotPrep.MAX_SCREENSHOTS_PER_TASK).
                 var screenshotsUsed = 0
                 val replannedStepNumbers = mutableSetOf<Int>()
+                // Slice 2: structured task state for per-step decisions.
+                var taskState = com.example.executor.TaskLoopState(
+                    goalAr = plan.originalCommand,
+                    subgoalsAr = steps.map { it.titleAr }
+                )
                 var currentAppReportText: String? = null
                 var currentAppReportPackage: String? = null
                 while (index < steps.size) {
                     // حد الخطوات الأعلى (10): توقف بتقرير صادق بدل الاستمرار.
-                    if (stepsExecuted >= GenericTaskConfig.MAX_STEPS) {
+                    if (stepsExecuted >= MAX_LOOP_STEPS) {
                         failedList.add(
-                            "بلغت المهمة حد الخطوات (${GenericTaskConfig.MAX_STEPS}) دون اكتمال — توقفت. قل لي كيف أكمل أو أعد الأمر بخطوات أصغر."
+                            "بلغت المهمة حد الخطوات ($MAX_LOOP_STEPS) دون اكتمال — توقفت. قل لي كيف أكمل أو أعد الأمر بخطوات أصغر."
                         )
                         break
                     }
@@ -4548,6 +4614,34 @@ class CommandsViewModel(
                         )
                     }
                     floatingControlManager.updateStatus(stepNotice, executionController.isPaused.value)
+                    // إشعار التنفيذ يعرض الخطوة الحالية (مخنوق المعدل).
+                    com.example.service.TaskExecutionService.update(appContext, stepNotice)
+                    // Slice 3: persist progress + optional narration.
+                    taskSurvivalStore.saveRunning(
+                        com.example.executor.InterruptedTask(
+                            commandAr = plan.originalCommand,
+                            stepNumber = step.stepNumber,
+                            totalSteps = steps.size,
+                            startedAtMs = System.currentTimeMillis(),
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    )
+                    // 1.0.66: ساعات الهدوء تكتم سرد الخطوات
+                    // أثناء النافذة فقط — لا الموافقات الحساسة
+                    // ولا إشعار التنفيذ ولا ردود أوامر علي.
+                    if (com.example.executor.NarrationPolicy.shouldNarrate(
+                            _state.value.narrationEnabled, lastNarrationAtMs,
+                            System.currentTimeMillis()
+                        ) && !com.example.quiet.QuietHoursPolicy
+                            .shouldSuppress(
+                                com.example.quiet.QuietEffect
+                                    .STEP_NARRATION,
+                                quietHoursStore.isActiveNow()
+                            )
+                    ) {
+                        lastNarrationAtMs = System.currentTimeMillis()
+                        voiceManager.speakArabic(stepNotice)
+                    }
 
                     val stepPolicy = agentPolicy.validateStep(step)
                     if (!stepPolicy.allowed) {
@@ -4555,7 +4649,8 @@ class CommandsViewModel(
                             title = "إيقاف خطوة مخالفة للسياسة: ${step.titleAr}",
                             details = stepPolicy.reasonAr,
                             status = ActionStatus.CANCELLED,
-                            actionType = "POLICY_BLOCKED"
+                            actionType = "POLICY_BLOCKED",
+                            taskId = taskRunId
                         )
                         steps[index] = step.copy(
                             status = StepStatus.CANCELLED,
@@ -4665,7 +4760,20 @@ class CommandsViewModel(
                         // لا من تسمية — فـ findTargetBounds لا يعرف
                         // «index:». عند F9 يجب أن يستدعي مسار النقر
                         // بالإحداثيات pointExecutionArrowAt أولاً.
-                        val targetRect = if (step.targetQueryOrText.trim().lowercase().startsWith("index:")) {
+                        val coordParts = step.targetQueryOrText.split(",")
+                            .map { it.trim().toIntOrNull() }
+                        val targetRect = if (
+                            (step.actionType == StepActionType.TAP_AT ||
+                                step.actionType == StepActionType.DRAG_AT) &&
+                            coordParts.size >= 2 && coordParts[0] != null && coordParts[1] != null
+                        ) {
+                            // Slice 1 / play-mode: arrow precedes the
+                            // coordinate tap; flash/trace show the finger.
+                            val dm = appContext.resources.displayMetrics
+                            val cx = (dm.widthPixels * coordParts[0]!! / 100f).toInt()
+                            val cy = (dm.heightPixels * coordParts[1]!! / 100f).toInt()
+                            android.graphics.Rect(cx - 24, cy - 24, cx + 24, cy + 24)
+                        } else if (step.targetQueryOrText.trim().lowercase().startsWith("index:")) {
                             val observation = service?.captureDetailedScreenForGame()
                             val bound = com.example.game.PlayModeGates.resolveIndexElement(
                                 observation, step.targetQueryOrText
@@ -4688,12 +4796,41 @@ class CommandsViewModel(
                             stepAr = "الخطوة ${step.stepNumber}: ${step.titleAr}"
                         )
                         delay(400L)
+                        // Slice 1 / play-mode لعب-1: ring flash at the
+                        // tap point / line along the drag, synced with
+                        // the gesture that follows immediately.
+                        if (step.actionType == StepActionType.TAP_AT &&
+                            coordParts.size >= 2 && coordParts[0] != null && coordParts[1] != null
+                        ) {
+                            floatingControlManager.flashTapAt(
+                                coordParts[0]!! / 100f, coordParts[1]!! / 100f
+                            )
+                        } else if (step.actionType == StepActionType.DRAG_AT &&
+                            coordParts.size >= 4 && coordParts.all { it != null }
+                        ) {
+                            floatingControlManager.traceSwipe(
+                                coordParts[0]!! / 100f, coordParts[1]!! / 100f,
+                                coordParts[2]!! / 100f, coordParts[3]!! / 100f
+                            )
+                        } else if (step.actionType == StepActionType.SWIPE) {
+                            val dir = step.targetQueryOrText.trim().lowercase()
+                            val (sx, sy, ex, ey) = when (dir) {
+                                "down", "أسفل", "اسفل", "تحت" ->
+                                    floatArrayOf(0.5f, 0.28f, 0.5f, 0.78f)
+                                "left", "يسار" -> floatArrayOf(0.78f, 0.5f, 0.28f, 0.5f)
+                                "right", "يمين" -> floatArrayOf(0.28f, 0.5f, 0.78f, 0.5f)
+                                else -> floatArrayOf(0.5f, 0.78f, 0.5f, 0.28f)
+                            }
+                            floatingControlManager.traceSwipe(sx, sy, ex, ey)
+                        }
                     }
 
+                    val beforeSnapshot = ScreenStateBridge.getService()?.captureCurrentScreen()
                     val outcome = commandExecutor.executeStep(
                         step = steps[index],
                         installedApps = installed,
-                        approvalToken = stepApprovalToken
+                        approvalToken = stepApprovalToken,
+                        taskId = taskRunId
                     )
                     stepsExecuted++
 
@@ -4727,6 +4864,20 @@ class CommandsViewModel(
                         else -> {
                             failedList.add("الخطوة ${step.stepNumber} (${step.titleAr}): ${outcome.messageAr}")
                             speakIfEnabled(outcome.verification.explanationAr)
+                        }
+                    }
+                    // Slice 2: deterministic before/after verification
+                    // (no model call) + task-state memory across steps.
+                    val afterSnapshot = ScreenStateBridge.getService()?.captureCurrentScreen()
+                    val deterministic = com.example.executor.verifyDeterministically(
+                        beforeSnapshot, afterSnapshot, step.expectedScreenHint
+                    )
+                    if (outcome.success) {
+                        taskState = taskState.recordCompleted(
+                            "${step.titleAr} [تحقق حتمي: ${deterministic.explanationAr}]"
+                        )
+                        if (step.actionType == StepActionType.READ_SCREEN_AND_SUMMARIZE) {
+                            taskState = taskState.recordRead(outcome.messageAr)
                         }
                     }
                     if (outcome.rolledBack) {
@@ -4764,6 +4915,85 @@ class CommandsViewModel(
                             }
                         }
                         replansForCurrentStep = 0
+                        // Slice 2 PRIMARY PATH: observe -> decide one
+                        // tool call from the live screen -> act -> verify.
+                        // The pre-written plan is checklist/fallback only.
+                        val remainingPending = steps.drop(index + 1)
+                            .any { it.status == StepStatus.PENDING }
+                        if (remainingPending && !taskState.budgetExhausted &&
+                            com.example.executor.isScreenLoopAction(step.actionType.name)
+                        ) {
+                            val decisionNumber =
+                                (steps.maxOfOrNull { it.stepNumber } ?: 0) + 1
+                            val (decided, usedAfterDecision) = tryToolStepAfterFailure(
+                                goal = plan.originalCommand,
+                                completedStepsAr = succeededList,
+                                failedStep = step,
+                                failureReasonAr = "نجحت وتحققت حتميًا: ${deterministic.explanationAr}",
+                                appReportText = currentAppReportText.orEmpty(),
+                                nextStepNumber = decisionNumber,
+                                screenshotsUsed = screenshotsUsed,
+                                onStatusUpdate = { statusMsg ->
+                                    _state.update {
+                                        it.copy(statusNoticeAr = statusMsg, liveDoingNowAr = statusMsg)
+                                    }
+                                },
+                                taskState = taskState,
+                                primaryDecision = true
+                            )
+                            screenshotsUsed = usedAfterDecision
+                            if (decided != null) {
+                                val fp = com.example.executor.actionFingerprint(
+                                    decided.actionType.name + ":" + decided.targetQueryOrText,
+                                    afterSnapshot
+                                )
+                                if (decided.actionType == StepActionType.SPEAK_ANSWER) {
+                                    // finish_task: goal reached per live screen.
+                                    succeededList.add(
+                                        "إنهاء بقرار من الشاشة الحية: ${decided.titleAr}"
+                                    )
+                                    val kept = steps.take(index + 1)
+                                    steps.clear(); steps.addAll(kept)
+                                    plan = plan.copy(steps = steps.toList(), isComplete = true)
+                                    _state.update {
+                                        it.copy(uiState = CommandsUiState.PlanActive(plan))
+                                    }
+                                    break
+                                }
+                                if (!taskState.isLooping(fp)) {
+                                    taskState = taskState.recordDecision(fp)
+                                    // Decided step replaces the blind
+                                    // remainder; checklist lives in state.
+                                    val kept = steps.take(index + 1)
+                                    steps.clear(); steps.addAll(kept)
+                                    steps.add(decided)
+                                    plan = plan.copy(steps = steps.toList())
+                                    _state.update {
+                                        it.copy(uiState = CommandsUiState.PlanActive(plan))
+                                    }
+                                    index++
+                                    continue
+                                }
+                                // Looping decision: fall back to plan.
+                                _state.update {
+                                    it.copy(
+                                        statusNoticeAr = "قرار الشاشة الحية يكرر نفس الفعل على نفس الشاشة — أكمل بالخطة الأصلية بدل التكرار.",
+                                        liveDoingNowAr = "أكمل بالخطة الأصلية بدل تكرار نفس الفعل."
+                                    )
+                                }
+                            }
+                            // No/refused decision: fallback = planned next
+                            // (سبب الرجوع أُعلن داخل tryToolStepAfterFailure).
+                        } else if (remainingPending && taskState.budgetExhausted &&
+                            com.example.executor.isScreenLoopAction(step.actionType.name)
+                        ) {
+                            _state.update {
+                                it.copy(
+                                    statusNoticeAr = "بلغت حد قرارات الشاشة الحية (${taskState.maxDecisions}) — أكمل بالخطة الأصلية.",
+                                    liveDoingNowAr = "أكمل بالخطة الأصلية بعد بلوغ حد القرارات."
+                                )
+                            }
+                        }
                         index++
                         continue
                     }
@@ -4821,7 +5051,7 @@ class CommandsViewModel(
                             "الشاشة الحالية هي شاشة وكيل الهاتف نفسه — لا عناصر تطبيق آخر ظاهرة."
                         else -> liveSnapshot.toCompactPromptText()
                     }
-                    val replanMeta = runCatching {
+                    val replanMeta = try {
                         geminiRepository.replanNextStepWithMeta(
                             goal = plan.originalCommand,
                             completedStepsAr = succeededList,
@@ -4833,10 +5063,16 @@ class CommandsViewModel(
                                 _state.update { it.copy(statusNoticeAr = statusMsg, liveDoingNowAr = statusMsg) }
                             }
                         )
-                    }.getOrNull()
+                    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                        null
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
                     if (replanMeta == null) {
                         failedList.add(
-                            "الخطوة ${step.stepNumber} (${step.titleAr}): تعذّرت إعادة التخطيط (${outcome.verification.explanationAr}) — توقفت بتقرير صادق."
+                            "الخطوة ${step.stepNumber} (${step.titleAr}): تعذّرت إعادة التخطيط (${outcome.verification.explanationAr}) — توقفت بتقرير صادق. تحقق من الاتصال ثم أعد إرسال الأمر."
                         )
                         break
                     }
@@ -4888,12 +5124,17 @@ class CommandsViewModel(
                     retryCommand = lastSubmittedCommand
                 )
             } finally {
+                // Slice 3: task ended (done/failed/cancelled in-process)
+                // — clear snapshot and drop the foreground service.
+                taskSurvivalStore.clear()
+                com.example.service.TaskExecutionService.stop(appContext)
                 overlayWatcherJob.cancel()
                 executionController.reset()
                 // v1.0.29 (146): خزّن عدد الخطوات لنتيجة الطلب الوارد.
                 lastPlanStepsExecuted = stepsExecuted
                 // v1.0.29 (arrow): إخفاء السهم بانتهاء التنفيذ.
                 floatingControlManager.hideExecutionArrow()
+                floatingControlManager.hideTapTrace()
                 if (!floatingControlManager.isMiniChatOpen()) {
                     floatingControlManager.dismiss()
                 }
@@ -4910,6 +5151,28 @@ class CommandsViewModel(
                 }
             }
         }
+    }
+
+    /** Slice 3: toggle spoken step narration (persisted). */
+    fun toggleNarration() {
+        val next = !_state.value.narrationEnabled
+        taskSurvivalStore.setNarrationEnabled(next)
+        _state.update { it.copy(narrationEnabled = next) }
+    }
+
+    /** Slice 3: resume = honest re-run of the interrupted command. */
+    fun resumeInterruptedTask() {
+        val interrupted = taskSurvivalStore.loadInterrupted() ?: return
+        taskSurvivalStore.clear()
+        _state.update { it.copy(interruptedTaskAr = null) }
+        viewModelScope.launch {
+            executeCommandInternal(interrupted.commandAr, addUserBubble = false)
+        }
+    }
+
+    fun dismissInterruptedTask() {
+        taskSurvivalStore.clear()
+        _state.update { it.copy(interruptedTaskAr = null) }
     }
 
     fun togglePauseResume() {
@@ -5010,6 +5273,15 @@ class CommandsViewModel(
 
         val wasGameplay = _state.value.isGameplayRunning || _state.value.isHandedOver
         val previousGoal = lastGameplayGoal
+        // لعب-3: تسليم صوتي/نصي من الشريط المصغّر دون قتل الحلقة.
+        if (wasGameplay) {
+            when (com.example.game.PlayHandoverCommands.parse(command)) {
+                com.example.game.PlayHandoverCommand.TAKE_OVER -> { handOverControlToUser(); return }
+                com.example.game.PlayHandoverCommand.RESUME -> { resumeFromHandOver(); return }
+                com.example.game.PlayHandoverCommand.STOP -> { stopCurrentTask(); return }
+                null -> Unit
+            }
+        }
 
         // مقاطعة الخطة أو حلقة اللعب الجارية دون إغلاق الشريط/الحبّة العائمة
         activeTaskJob?.cancel()
@@ -5558,15 +5830,16 @@ class CommandsViewModel(
         }
         val approvalNotice = "بانتظار موافقتك: ${request.titleAr}"
         floatingControlManager.updateStatus(approvalNotice, executionController.isPaused.value)
-        if (request.source != SensitiveActionSource.PLAN_STEP ||
-            _state.value.isGameplayRunning ||
-            floatingControlManager.isMiniChatOpen()
-        ) {
-            floatingControlManager.showApprovalPrompt(
-                titleAr = request.titleAr,
-                detailsAr = request.descriptionAr
-            )
-        }
+        // Slice 0: ALWAYS show the floating approval card. It used to
+        // be skipped for plan steps, so during execution inside another
+        // app the request sat invisibly in the agent's own background
+        // screen — the user saw a freeze, then a 120s timeout failure.
+        // showApprovalPrompt no-ops safely when no overlay is up; the
+        // in-app dialog remains as the fallback.
+        floatingControlManager.showApprovalPrompt(
+            titleAr = request.titleAr,
+            detailsAr = request.descriptionAr
+        )
         speakIfEnabled("إجراء حساس: ${request.titleAr}. وافق أو ألغِ.")
 
         var approved = false
@@ -5783,17 +6056,8 @@ class CommandsViewModel(
         }
     }
 
-    private fun buildPlanChatSummary(plan: AgentPlan): String = buildString {
-        appendLine("جهّزت خطة من ${plan.steps.size} خطوات: ${plan.understandingSummaryAr}")
-        plan.steps.forEach { step ->
-            val tag = if (step.requiresApproval) " [يتطلب موافقتك]" else ""
-            appendLine("${step.stepNumber}. ${step.titleAr}$tag")
-        }
-        if (plan.spokenReplyAr.isNotBlank()) {
-            appendLine()
-            append(plan.spokenReplyAr)
-        }
-    }.trim()
+    private fun buildPlanChatSummary(plan: AgentPlan): String =
+        CommandsTaskCoordinatorLogic.planChatSummary(plan)
 
     // v1.0.25 (item 75a — honest scheduling): returns (scheduled, exact).
     // The old Boolean hid the inexact fallback: the caller said "مجدول
@@ -5850,6 +6114,7 @@ class CommandsViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        com.example.service.TaskExecutionService.onStopRequested = null
         sensitiveActionGate.setApprovalHandler(null)
         ScreenStateBridge.setTaskActive(false)
         clearCachedRecordedAudio()
@@ -5858,498 +6123,58 @@ class CommandsViewModel(
         voiceManager.release()
     }
 
-    // ==================== وظائف المرحلة 6 (الذاكرة، العادات، الروتين الصباحي، التلخيص اليومي، التنبؤ) ====================
-
-    fun openMemoryHabitsDialog() {
-        _state.update { it.copy(showMemoryHabitsDialog = true) }
-    }
-
-    fun dismissMemoryHabitsDialog() {
-        _state.update { it.copy(showMemoryHabitsDialog = false) }
-    }
-
-    fun forgetMemoryFact(id: Long) {
-        viewModelScope.launch {
-            userMemoryRepository.forgetFact(id)
-        }
-    }
-
-    fun clearAllUserMemory() {
-        viewModelScope.launch {
-            synchronized(conversationTurns) {
-                conversationTurns.clear()
-            }
-            userMemoryRepository.clearMemory()
-            memoryAndHabitPreferences.setTurnsSinceLastSummary(0)
-        }
-    }
-
-    fun clearAllHabits() {
-        viewModelScope.launch {
-            userMemoryRepository.clearHabits()
-            memoryAndHabitPreferences.clearDismissedSuggestionKeys()
-            _state.update { it.copy(activePredictiveSuggestion = null) }
-        }
-    }
-
-    fun setPredictiveLearningEnabled(enabled: Boolean) {
-        memoryAndHabitPreferences.setPredictiveLearningEnabled(enabled)
-        _state.update {
-            it.copy(
-                predictiveLearningEnabled = enabled,
-                activePredictiveSuggestion = if (!enabled) null else it.activePredictiveSuggestion
-            )
-        }
-        if (enabled) {
-            viewModelScope.launch { refreshPredictiveSuggestion() }
-        }
-    }
-
-    fun resetMorningRoutineApproval() {
-        memoryAndHabitPreferences.setMorningRoutineApproved(false)
-        _state.update { it.copy(morningRoutineApproved = false) }
-    }
-
-    fun dismissPredictiveSuggestion() {
-        val current = _state.value.activePredictiveSuggestion ?: return
-        memoryAndHabitPreferences.addDismissedSuggestionKey(current.key)
-        _state.update { it.copy(activePredictiveSuggestion = null) }
-    }
-
-    /**
-     * التعلّم التنبؤي لا ينفّذ تلقائياً أبداً: عند ضغط المستخدم على زر التجهيز نضع الأمر المقترح في مربع الإدخال فقط ليراجعه ويرسله بنفسه.
-     */
-    fun applyPredictiveSuggestion() {
-        val current = _state.value.activePredictiveSuggestion ?: return
-        _state.update {
-            it.copy(
-                inputText = current.suggestedCommand,
-                activePredictiveSuggestion = null
-            )
-        }
-    }
-
-    suspend fun refreshPredictiveSuggestion(nowMillis: Long = System.currentTimeMillis()) {
-        if (privacyPreferences.isPrivacyModeEnabled() || !memoryAndHabitPreferences.isPredictiveLearningEnabled()) {
-            _state.update { it.copy(activePredictiveSuggestion = null) }
-            return
-        }
-        val localSuggestion = habitLearningEngine.detectLocalPredictiveSuggestion(nowMillis)
-        if (localSuggestion == null) {
-            _state.update { it.copy(activePredictiveSuggestion = null) }
-            return
-        }
-
-        // v1.0.33 (§10.2): المصدر الوحيد لنص البطاقة هو القالب المحلي
-        // (اسم العادة + عدد التكرار + الفترة) — كل كلمة فيه قابلة
-        // للتتبع إلى سجل عادة مسجل. فرع تحسين Gemini محذوف: جمله
-        // العامة عن «استراحة» لا علاقة لها بالأمر المقترح، والتركيب
-        // من مصدرين هو التخربط نفسه.
-        val finalSuggestion = localSuggestion
-
-        _state.update { it.copy(activePredictiveSuggestion = finalSuggestion) }
-    }
-
-    private suspend fun handleMorningRoutine(
-        installedApps: List<InstalledAppInfo>,
-        userCommand: String
-    ) {
-        if (!memoryAndHabitPreferences.isMorningRoutineApproved()) {
-            val promptMsg = morningRoutineApprovalPrompt()
-            recordConversationTurn(userCommand, promptMsg)
-            chatHistoryRepository.addAgentMessage(promptMsg, ChatMessageType.TEXT)
-            _state.update {
-                it.copy(
-                    uiState = CommandsUiState.Idle,
-                    pendingMorningRoutineApproval = true,
-                    lastSpokenReply = promptMsg
-                )
-            }
-            speakIfEnabled(promptMsg)
-            return
-        }
-        executeMorningRoutineSteps(installedApps, userCommand)
-    }
-
-    fun approveMorningRoutine() {
-        memoryAndHabitPreferences.setMorningRoutineApproved(true)
-        _state.update {
-            it.copy(
-                pendingMorningRoutineApproval = false,
-                morningRoutineApproved = true
-            )
-        }
-        viewModelScope.launch {
-            actionLogRepository.logAction(
-                title = "الموافقة الأولى على الروتين الصباحي",
-                details = "اعتمد المستخدم اختصار الروتين الصباحي للتشغيل بأمر واحد مستقبلاً.",
-                status = ActionStatus.SUCCESS,
-                actionType = "MORNING_ROUTINE_APPROVED"
-            )
-            val installed = ensureInstalledAppsLoaded()
-            executeMorningRoutineSteps(installed, "الروتين الصباحي")
-        }
-    }
-
-    fun dismissMorningRoutineApproval() {
-        _state.update { it.copy(pendingMorningRoutineApproval = false) }
-        viewModelScope.launch {
-            val msg = "تم إلغاء تفعيل الروتين الصباحي بناءً على طلبك."
-            chatHistoryRepository.addAgentMessage(msg, ChatMessageType.TEXT)
-            _state.update { it.copy(lastSpokenReply = msg) }
-        }
-    }
-
+    fun openMemoryHabitsDialog() = sideFeatures.openMemoryHabitsDialog()
+    fun dismissMemoryHabitsDialog() = sideFeatures.dismissMemoryHabitsDialog()
+    fun forgetMemoryFact(id: Long) = sideFeatures.forgetMemoryFact(id)
+    fun clearAllUserMemory() = sideFeatures.clearAllUserMemory()
+    fun clearAllHabits() = sideFeatures.clearAllHabits()
+    fun setPredictiveLearningEnabled(enabled: Boolean) = sideFeatures.setPredictiveLearningEnabled(enabled)
+    fun resetMorningRoutineApproval() = sideFeatures.resetMorningRoutineApproval()
+    fun dismissPredictiveSuggestion() = sideFeatures.dismissPredictiveSuggestion()
+    fun applyPredictiveSuggestion() = sideFeatures.applyPredictiveSuggestion()
+    suspend fun refreshPredictiveSuggestion(nowMillis: Long = System.currentTimeMillis()) =
+        sideFeatures.refreshPredictiveSuggestion(nowMillis)
+    private suspend fun handleMorningRoutine(installedApps: List<InstalledAppInfo>, userCommand: String) =
+        sideFeatures.handleMorningRoutine(installedApps, userCommand)
+    fun approveMorningRoutine() = sideFeatures.approveMorningRoutine()
+    fun dismissMorningRoutineApproval() = sideFeatures.dismissMorningRoutineApproval()
     internal suspend fun executeMorningRoutineSteps(
         installedApps: List<InstalledAppInfo>,
         userCommand: String = "الروتين الصباحي"
-    ) {
-        habitLearningEngine.syncHabits(installedApps)
-        val activeTasks = chatHistoryRepository.getActiveTasks()
-        val pendingTasks = activeTasks.filter { !it.isCompleted && !it.isCancelled }
-        val habits = userMemoryRepository.getTopHabits()
-        val favoriteMorningApp = HabitLearningEngine.selectMorningFavoriteApp(habits, installedApps)
-
-        var openedAppNote = ""
-        if (favoriteMorningApp != null && agentPolicy.evaluateCommand("افتح ${favoriteMorningApp.label}").allowed) {
-            val morningGate = GameAccessGate.checkBeforeOpeningApp(
-                context = appContext,
-                packageName = favoriteMorningApp.packageName,
-                label = favoriteMorningApp.label,
-                knownFolder = favoriteMorningApp.folder
-            )
-            if (!morningGate.allowed) {
-                openedAppNote = "• تم تجاوز فتح «${favoriteMorningApp.label}» لأن خدمة إمكانية الوصول غير مفعّلة للألعاب."
-            } else {
-                val launchIntent = AppOrganizer.createLaunchIntent(appContext, favoriteMorningApp.packageName)
-                if (launchIntent != null) {
-                    val started = runCatching { appContext.startActivity(launchIntent) }.isSuccess
-                    if (started) {
-                        openedAppNote = "• تم فتح تطبيقك الصباحي المعتاد: «${favoriteMorningApp.label}»."
-                    }
-                }
-            }
-        }
-
-        val summary = buildString {
-            appendLine("☀️ تم تنفيذ «الروتين الصباحي»:")
-            // v1.0.22 (N2): ملخص مجهز ليلاً لهذا اليوم — يُعرض كما هو دون
-            // إعادة حساب؛ إن لم يوجد (أو كان ليوم آخر) تُستخدم القائمة الحية.
-            val preparedSummary = runCatching { nightSummaryDao.getLatest() }.getOrNull()
-                ?.takeIf { NightDates.isSameLocalDay(it.targetDateMillis, System.currentTimeMillis()) }
-            if (preparedSummary != null) {
-                appendLine(preparedSummary.summaryText)
-                val preparedTime = SimpleDateFormat("HH:mm", Locale("ar"))
-                    .format(Date(preparedSummary.preparedAtMillis))
-                appendLine("• (مُجهز ليلاً $preparedTime — أي مهمة أُضيفت بعده تظهر في قائمتك الحية.)")
-            } else if (pendingTasks.isEmpty()) {
-                appendLine("• لا توجد مهام أو منبهات معلّقة حالياً.")
-            } else {
-                appendLine("• لديك ${pendingTasks.size} مهام/تذكيرات نشطة: ${pendingTasks.take(4).joinToString("، ") { it.title }}.")
-            }
-            if (openedAppNote.isNotBlank()) {
-                appendLine(openedAppNote)
-            } else {
-                appendLine("• يمكنك قول «ذكّرني بـ...» أو «لخّص يومي» لمتابعة يومك.")
-            }
-        }.trim()
-
-        val cal = Calendar.getInstance()
-        userMemoryRepository.recordHabit(
-            actionName = "الروتين الصباحي",
-            hourOfDay = cal.get(Calendar.HOUR_OF_DAY),
-            dayOfWeek = HabitLearningEngine.calendarDayToIso(cal.get(Calendar.DAY_OF_WEEK))
-        )
-        actionLogRepository.logAction(
-            title = "تنفيذ الروتين الصباحي",
-            details = summary,
-            status = ActionStatus.SUCCESS,
-            actionType = "MORNING_ROUTINE"
-        )
-        recordConversationTurn(userCommand, summary)
-        chatHistoryRepository.addAgentMessage(summary, ChatMessageType.TEXT)
-        _state.update { it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = summary) }
-        speakIfEnabled(summary)
-    }
-
+    ) = sideFeatures.executeMorningRoutineSteps(installedApps, userCommand)
     internal suspend fun handleSummarizeMyDay(
         installedApps: List<InstalledAppInfo>,
         userCommand: String = "لخّص يومي"
-    ) {
-        habitLearningEngine.syncHabits(installedApps)
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val startOfDayMillis = cal.timeInMillis
-        val todayLogs = actionLogRepository.getLogsSince(startOfDayMillis)
-        val tasks = chatHistoryRepository.getActiveTasks()
-        val habits = userMemoryRepository.getTopHabits()
-        val digest = HabitLearningEngine.buildDaySummaryDigest(todayLogs, tasks, habits)
-
-        val isPrivacy = privacyPreferences.isPrivacyModeEnabled()
-        val isOffline = networkConnectivityMonitor.refreshNow() == NetworkTier.OFFLINE
-        val finalReply = if (isPrivacy || isOffline) {
-            val label = if (isPrivacy) "📋 ملخص يومك المحلي (وضع الخصوصية مفعّل):" else "📋 ملخص يومك المحلي (دون اتصال بالشبكة):"
-            "$label\n$digest"
-        } else {
-            runCatching {
-                startGeminiProgressTimer(
-                    doingNowAr = "ألخّص إنجازات يومك ومهامك...",
-                    nextStepAr = "عرض ملخص اليوم في المحادثة",
-                )
-                val meta = geminiRepository.summarizeDayWithLite(digest)
-                recordModelRouteUsage(meta, userCommand)
-                meta.value
-            }.getOrNull()?.takeIf { it.isNotBlank() } ?: "📋 ملخص يومك:\n$digest"
-        }
-        stopGeminiProgressTimer()
-
-        val nowCal = Calendar.getInstance()
-        userMemoryRepository.recordHabit(
-            actionName = "لخّص يومي",
-            hourOfDay = nowCal.get(Calendar.HOUR_OF_DAY),
-            dayOfWeek = HabitLearningEngine.calendarDayToIso(nowCal.get(Calendar.DAY_OF_WEEK))
-        )
-        actionLogRepository.logAction(
-            title = "تلخيص اليوم (لخّص يومي)",
-            details = "تم تلخيص ${todayLogs.size} إجراءات و${tasks.size} مهام.",
-            status = ActionStatus.SUCCESS,
-            actionType = "SUMMARIZE_MY_DAY"
-        )
-        recordConversationTurn(userCommand, finalReply)
-        chatHistoryRepository.addAgentMessage(finalReply, ChatMessageType.TEXT)
-        _state.update {
-            it.copy(
-                uiState = CommandsUiState.Idle,
-                liveDoingNowAr = "",
-                liveNextStepAr = "",
-                liveWaitingForUserAr = "",
-                lastSpokenReply = finalReply
-            )
-        }
-        speakIfEnabled(finalReply)
-    }
-
-    // ==================== وظائف المرحلة 8 (الأوضاع كأدوات: التعلّم، التنظيف، السفر) ====================
-
-    fun selectAgentMode(mode: AgentMode) {
-        viewModelScope.launch {
-            val installed = ensureInstalledAppsLoaded()
-            handleActivateAgentMode(
-                route = ChatRouteIntent.ActivateAgentMode(
-                    mode = mode,
-                    enable = mode != AgentMode.NORMAL,
-                    rawCommand = if (mode == AgentMode.NORMAL) "الوضع العادي" else "فعّل ${mode.titleAr}"
-                ),
-                installedApps = installed
-            )
-        }
-    }
-
+    ) = sideFeatures.handleSummarizeMyDay(installedApps, userCommand)
+    fun selectAgentMode(mode: AgentMode) = sideFeatures.selectAgentMode(mode)
     internal suspend fun handleActivateAgentMode(
         route: ChatRouteIntent.ActivateAgentMode,
         installedApps: List<InstalledAppInfo>
-    ) {
-        val targetMode = if (!route.enable) AgentMode.NORMAL else route.mode
-        memoryAndHabitPreferences.setActiveAgentMode(targetMode)
-        _state.update { it.copy(activeAgentMode = targetMode, uiState = CommandsUiState.Idle) }
-
-        val cal = Calendar.getInstance()
-        runCatching {
-            userMemoryRepository.recordHabit(
-                actionName = targetMode.titleAr,
-                hourOfDay = cal.get(Calendar.HOUR_OF_DAY),
-                dayOfWeek = HabitLearningEngine.calendarDayToIso(cal.get(Calendar.DAY_OF_WEEK))
-            )
-        }
-
-        // v1.0.31 (D5): بقي فرع الوضع العادي وحده — التعلّم والتنظيف
-        // والسفر حُذفت. لا قدرة حُذفت معها: الشرح والتنظيف والسفر
-        // تعيش في الوضع العادي (شرح ذكي، إدارة الملفات، المحادثة).
-        when (targetMode) {
-            AgentMode.NORMAL -> {
-                val reply = "تم إيقاف الوضع الخاص والعودة إلى «${AgentMode.NORMAL.titleAr}»."
-                actionLogRepository.logAction(
-                    title = "العودة إلى الوضع العادي",
-                    details = reply,
-                    status = ActionStatus.SUCCESS,
-                    actionType = "AGENT_MODE_NORMAL"
-                )
-                recordConversationTurn(route.rawCommand, reply)
-                chatHistoryRepository.addAgentMessage(reply, ChatMessageType.TEXT)
-                _state.update { it.copy(lastSpokenReply = reply) }
-                speakIfEnabled(reply)
-            }
-        }
-    }
-
-
-
-    /**
-     * v1.0.31 (N3): تبديل الوضع الفرعي داخل وضع اللعب.
-     * يحفظ التفضيل ويحدّث الحالة؛ وعند الإعلان في شريط الدردشة
-     * المصغّر يرسل سطر تأكيد قصيراً واحداً.
-     */
-    fun selectPlaySubMode(
-        mode: com.example.game.PlaySubMode,
-        announceInMiniChat: Boolean = false
-    ) {
-        playSubModePreferences.setPlaySubMode(mode)
-        _state.update { it.copy(playSubMode = mode) }
-        floatingControlManager.setPlaySubMode(mode)
-        if (announceInMiniChat) {
-            viewModelScope.launch {
-                floatingControlManager.showMiniChatReply(
-                    com.example.game.PlayModeGates.switchConfirmAr(mode)
-                )
-            }
-        }
-    }
+    ) = sideFeatures.handleActivateAgentMode(route, installedApps)
+    fun selectPlaySubMode(mode: com.example.game.PlaySubMode, announceInMiniChat: Boolean = false) =
+        sideFeatures.selectPlaySubMode(mode, announceInMiniChat)
 
     companion object {
         internal const val MAX_ACTIVE_CONVERSATION_TURNS = 30
         internal const val KEEP_AFTER_TRUNCATION_TURNS = 20
         /** v1.0.29 (160): أقصى إعادة تخطيط حي لكل مهمة (واحدة لكل خطوة). */
         internal const val MAX_REPLANS_PER_TASK = 3
+        // Slice 2: per-step loop step cap (decision budget caps cost).
+        internal const val MAX_LOOP_STEPS = 20
 
-        // v1.0.36 (A-02/A-03): نصوص الردود القصيرة — دوال نقية تُفحص
-        // مباشرة في الاختبار؛ الصياغة هنا هي المصدر الوحيد للرد.
-        internal fun morningRoutineApprovalPrompt(): String =
-            "«الروتين الصباحي» جاهز — موافقة واحدة فقط لتشغيله بأمر واحد. سأعرض مهامك وتذكيرات اليوم دون تنفيذ أي إجراء محظور."
-
-        internal fun storeAlreadyInstalledReply(appQuery: String): String =
-            "تطبيق «$appQuery» مثبّت أصلاً — قل «افتح $appQuery» لفتحه."
-
-        internal fun storeSearchFailedReply(appQuery: String): String =
-            "تعذّر فتح بحث المتجر لـ «$appQuery» — تأكد من اتصال الشبكة وأن المتجر يعمل."
-
-        internal fun storeResultsUnreadableReply(appQuery: String): String =
-            "بحث المتجر عن «$appQuery» مفتوح — اختر التطبيق، افتح صفحته ثم قل «ثبّت هذا التطبيق»، أو أرسل اسم حزمته (com.…)."
-
-        internal fun storeResultsFoundReply(appQuery: String, listed: String): String =
-            "وجدت في المتجر لـ «$appQuery»:\n$listed\nاختر التطبيق الصحيح — أرسل اسم حزمته (com.…\u200e) أو افتح صفحته ثم قل «ثبّت هذا التطبيق». لن أثبّت أول نتيجة تلقائياً أبداً."
-
-        internal fun resolveTimeoutSeconds(tier: NetworkTier): Int = when (tier) {
-            NetworkTier.WEAK_E_2G -> (com.example.data.ai.WEAK_NETWORK_COMMAND_TIMEOUT_MS / 1000L).toInt()
-            else -> (com.example.data.ai.TOTAL_GEMINI_COMMAND_TIMEOUT_MS / 1000L).toInt()
-        }
-
+        // Slice 5: wording lives in CommandsReplies; these wrappers keep
+        // the companion API (and its tests) unchanged.
+        internal fun morningRoutineApprovalPrompt(): String = CommandsReplies.morningRoutineApprovalPrompt()
+        internal fun storeAlreadyInstalledReply(appQuery: String): String = CommandsReplies.storeAlreadyInstalledReply(appQuery)
+        internal fun storeSearchFailedReply(appQuery: String): String = CommandsReplies.storeSearchFailedReply(appQuery)
+        internal fun storeResultsUnreadableReply(appQuery: String): String = CommandsReplies.storeResultsUnreadableReply(appQuery)
+        internal fun storeResultsFoundReply(appQuery: String, listed: String): String = CommandsReplies.storeResultsFoundReply(appQuery, listed)
+        internal fun resolveTimeoutSeconds(tier: NetworkTier): Int = CommandsReplies.resolveTimeoutSeconds(tier)
         internal fun buildTruthReport(
             succeeded: List<String>,
             unverified: List<String> = emptyList(),
             failed: List<String> = emptyList(),
             rolledBack: List<String> = emptyList()
-        ): String? {
-            if (succeeded.isEmpty() && unverified.isEmpty() && failed.isEmpty() && rolledBack.isEmpty()) {
-                return null
-            }
-            return buildString {
-                var hasPrevious = false
-                if (succeeded.isNotEmpty()) {
-                    appendLine("✅ ما نجح فعلياً:")
-                    succeeded.forEach { appendLine("• $it") }
-                    hasPrevious = true
-                }
-                if (unverified.isNotEmpty()) {
-                    if (hasPrevious) appendLine()
-                    appendLine("⚠️ ما تعذّر التحقق منه:")
-                    unverified.forEach { appendLine("• $it") }
-                    hasPrevious = true
-                }
-                if (failed.isNotEmpty()) {
-                    if (hasPrevious) appendLine()
-                    appendLine("❌ ما فشل ولماذا:")
-                    failed.forEach { appendLine("• $it") }
-                    hasPrevious = true
-                }
-                if (rolledBack.isNotEmpty()) {
-                    if (hasPrevious) appendLine()
-                    appendLine("↩️ ما تم التراجع عنه:")
-                    rolledBack.forEach { appendLine("• $it") }
-                }
-            }.trim()
-        }
-    }
-
-    class Factory(
-        private val geminiRepository: GeminiRepository,
-        private val commandExecutor: CommandExecutor,
-        private val actionLogRepository: ActionLogRepository,
-        private val appOrganizer: AppOrganizer,
-        private val screenVerifier: ScreenVerifier,
-        private val voiceManager: VoiceAssistantManager,
-        private val chatHistoryRepository: ChatHistoryRepository,
-        private val generalGameEngine: GeneralGameEngine,
-        private val executionController: AgentExecutionController,
-        private val floatingControlManager: AgentFloatingControlManager,
-        private val appContext: Context,
-        private val agentPolicy: AgentPolicy = AgentPolicy(),
-        private val sensitiveActionGate: SensitiveActionGate = SensitiveActionGate(agentPolicy),
-        private val phoneFileManager: PhoneFileManager = PhoneFileManager(
-            context = appContext,
-            actionLogRepository = actionLogRepository,
-            agentPolicy = agentPolicy
-        ),
-        private val privacyPreferences: com.example.security.PrivacyPreferences = com.example.security.PrivacyPreferences(appContext),
-        private val userMemoryRepository: UserMemoryRepository? = null,
-        private val memoryAndHabitPreferences: MemoryAndHabitPreferences = MemoryAndHabitPreferences(appContext),
-        private val habitLearningEngine: HabitLearningEngine? = null,
-        private val networkConnectivityMonitor: NetworkConnectivityMonitor? = null,
-        private val queuedCommandDao: QueuedCommandDao? = null,
-        private val appUpdateManager: com.example.update.AppUpdateManager? = null,
-        // v1.0.29 (133): the shared session counter (AppContainer owns it).
-        private val modelUsageCounter: ModelUsageCounter = ModelUsageCounter(),
-        // v1.0.29 (159): the app-report store (AppContainer owns it).
-        private val appReportStore: com.example.reports.AppReportStore? = null
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            val db = PhoneAgentDatabase.getInstance(appContext)
-            val resolvedMemoryRepo = userMemoryRepository ?: UserMemoryRepository(
-                memoryDao = db.userMemoryDao(),
-                habitDao = db.habitLogDao(),
-                summaryDao = db.conversationSummaryDao(),
-                privacyPreferences = privacyPreferences
-            )
-            val resolvedHabitEngine = habitLearningEngine ?: HabitLearningEngine(
-                appContext = appContext,
-                userMemoryRepository = resolvedMemoryRepo,
-                actionLogDao = db.actionLogDao(),
-                memoryPrefs = memoryAndHabitPreferences,
-                privacyPreferences = privacyPreferences,
-                agentPolicy = agentPolicy
-            )
-            val resolvedNetworkMonitor = networkConnectivityMonitor ?: NetworkConnectivityMonitor(appContext)
-            val resolvedQueuedDao = queuedCommandDao ?: db.queuedCommandDao()
-            val resolvedAppUpdateManager = appUpdateManager ?: com.example.update.AppUpdateManager(appContext)
-            return CommandsViewModel(
-                geminiRepository = geminiRepository,
-                commandExecutor = commandExecutor,
-                actionLogRepository = actionLogRepository,
-                appOrganizer = appOrganizer,
-                screenVerifier = screenVerifier,
-                voiceManager = voiceManager,
-                chatHistoryRepository = chatHistoryRepository,
-                generalGameEngine = generalGameEngine,
-                executionController = executionController,
-                floatingControlManager = floatingControlManager,
-                appContext = appContext,
-                agentPolicy = agentPolicy,
-                sensitiveActionGate = sensitiveActionGate,
-                phoneFileManager = phoneFileManager,
-                privacyPreferences = privacyPreferences,
-                userMemoryRepository = resolvedMemoryRepo,
-                memoryAndHabitPreferences = memoryAndHabitPreferences,
-                habitLearningEngine = resolvedHabitEngine,
-                networkConnectivityMonitor = resolvedNetworkMonitor,
-                queuedCommandDao = resolvedQueuedDao,
-                appUpdateManager = resolvedAppUpdateManager,
-                modelUsageCounter = modelUsageCounter,
-                appReportStore = appReportStore
-            ) as T
-        }
+        ): String? = CommandsReplies.buildTruthReport(succeeded, unverified, failed, rolledBack)
     }
 }

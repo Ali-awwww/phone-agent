@@ -523,7 +523,13 @@ class Phase8GameGateModesTrashTest {
 
         // 1) Local open app command
         env.commandsVm.refreshInstalledAppsCache(forceRefresh = true)
-        delay(150)
+        // 1.0.57: انتظار حقيقي لاكتمال تحديث ذاكرة التطبيقات بدل
+        // delay ثابت — على آلة بطيئة كان التحليل يسبق الذاكرة
+        // فيذهب للمخطط ولا تُضبط حالة حظر اللعبة أبدًا (سباق).
+        awaitCondition {
+            env.commandsVm.installedAppsByPackage.value
+                .containsKey("jp.konami.pesam")
+        }
         env.commandsVm.analyzeAndPlanCommand("افتح ايفتبول")
         awaitCondition { env.commandsVm.state.value.gameGateBlockedState != null }
         assertNull(shadowApp.nextStartedActivity)
@@ -862,7 +868,7 @@ class Phase8GameGateModesTrashTest {
 
         composeRule.onNodeWithTag("tab_trash_bin").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("action_log_trash_section").assertIsDisplayed()
-        composeRule.onNodeWithTag("tab_trash_bin").assertTextContains("سلة المهملات (1)")
+        composeRule.onNodeWithTag("tab_trash_bin").assertTextContains("السلة (1)")
         composeRule.onNodeWithTag("restore_trash_item_$trashId").performClick()
 
         awaitCondition { file.exists() }

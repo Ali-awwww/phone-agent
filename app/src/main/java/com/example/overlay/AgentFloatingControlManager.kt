@@ -1,5 +1,10 @@
 package com.example.overlay
 
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.drawable.toDrawable
+
+import androidx.core.graphics.toColorInt
+
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
@@ -198,6 +203,85 @@ class AgentFloatingControlManager(private val context: Context) {
     private var arrowPointsDown: Boolean = true
     private var arrowVisible: Boolean = false
 
+    // Slice 1 / play-mode لعب-1 foundations: tap flash + swipe trace
+    // on a full-screen NOT_TOUCHABLE canvas, and a who-controls
+    // indicator («الوكيل يتحكم» / «أنت تتحكم») prefixed to the arrow
+    // label and pill status so Ali always knows whose hand it is.
+    private var traceView: TapTraceView? = null
+    private var agentControls: Boolean = true
+
+    fun whoControlsLabelAr(): String =
+        if (agentControls) "الوكيل يتحكم" else "أنت تتحكم"
+
+    suspend fun setWhoControls(agent: Boolean) {
+        withContext(Dispatchers.Main) {
+            agentControls = agent
+            if (!agent) hideArrowViewInternal()
+            updateStatusInternal(
+                if (agent) "الوكيل يتحكم — ينفّذ" else "أنت تتحكم — الوكيل متوقف",
+                isPaused = !agent
+            )
+        }
+    }
+
+    private fun ensureTraceView(): TapTraceView? {
+        if (!Settings.canDrawOverlays(context)) return null
+        traceView?.let { return it }
+        val wm = windowManager
+            ?: (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+                ?.also { windowManager = it }
+            ?: return null
+        val view = TapTraceView(context)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            overlayLayoutType(),
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        return runCatching {
+            wm.addView(view, params)
+            traceView = view
+            view
+        }.getOrNull()
+    }
+
+    /** Ring flash at the tap point, synced with the gesture. */
+    suspend fun flashTapAt(xRatio: Float, yRatio: Float) {
+        withContext(Dispatchers.Main) {
+            val dm = context.resources.displayMetrics
+            ensureTraceView()?.flash(
+                dm.widthPixels * xRatio.coerceIn(0f, 1f),
+                dm.heightPixels * yRatio.coerceIn(0f, 1f)
+            )
+        }
+    }
+
+    /** Line tracing a swipe/drag path while it happens. */
+    suspend fun traceSwipe(
+        fromXRatio: Float, fromYRatio: Float,
+        toXRatio: Float, toYRatio: Float
+    ) {
+        withContext(Dispatchers.Main) {
+            val dm = context.resources.displayMetrics
+            ensureTraceView()?.trace(
+                dm.widthPixels * fromXRatio.coerceIn(0f, 1f),
+                dm.heightPixels * fromYRatio.coerceIn(0f, 1f),
+                dm.widthPixels * toXRatio.coerceIn(0f, 1f),
+                dm.heightPixels * toYRatio.coerceIn(0f, 1f)
+            )
+        }
+    }
+
+    suspend fun hideTapTrace() {
+        withContext(Dispatchers.Main) {
+            traceView?.let { runCatching { windowManager?.removeView(it) } }
+            traceView = null
+        }
+    }
+
     private var dotStep = 0
     private val dotAnimator = object : Runnable {
         override fun run() {
@@ -209,7 +293,9 @@ class AgentFloatingControlManager(private val context: Context) {
                     3 -> "..."
                     else -> "…"
                 }
-                statusTextView?.text = "${baseStatusAr.trimEnd('.', '…')}$dots"
+                statusTextView?.text = context.getString(
+                    R.string.overlay_status_dots, baseStatusAr.trimEnd('.', '…'), dots
+                )
             }
             mainHandler.postDelayed(this, 450L)
         }
@@ -385,10 +471,10 @@ class AgentFloatingControlManager(private val context: Context) {
                 }
             )
 
-            // 3 أزرار دائرية 40dp (إيقاف مؤقت رمادي داكن، إيقاف أحمر مصمت، يد/تسليم رمادي داكن)
+            // 3 أزرار دائرية 48dp (هدف لمس كامل 1.0.76) (إيقاف مؤقت رمادي داكن، إيقاف أحمر مصمت، يد/تسليم رمادي داكن)
             val pauseBtn = createCircularIconButton(
-                sizeDp = 40,
-                bgColor = Color.parseColor("#3A3A3C"),
+                sizeDp = 48,
+                bgColor = "#3A3A3C".toColorInt(),
                 iconRes = R.drawable.ic_pill_pause,
                 contentDesc = "إيقاف مؤقت"
             ) {
@@ -397,8 +483,8 @@ class AgentFloatingControlManager(private val context: Context) {
             pillPauseBtn = pauseBtn
 
             val stopBtn = createCircularIconButton(
-                sizeDp = 40,
-                bgColor = Color.parseColor("#FF3B30"),
+                sizeDp = 48,
+                bgColor = "#FF3B30".toColorInt(),
                 iconRes = R.drawable.ic_pill_stop,
                 contentDesc = "إيقاف"
             ) {
@@ -407,8 +493,8 @@ class AgentFloatingControlManager(private val context: Context) {
             pillStopBtn = stopBtn
 
             val handBtn = createCircularIconButton(
-                sizeDp = 40,
-                bgColor = Color.parseColor("#3A3A3C"),
+                sizeDp = 48,
+                bgColor = "#3A3A3C".toColorInt(),
                 iconRes = R.drawable.ic_pill_hand,
                 contentDesc = "أكمل بنفسي"
             ) {
@@ -416,9 +502,9 @@ class AgentFloatingControlManager(private val context: Context) {
             }
             pillHandBtn = handBtn
 
-            addView(pauseBtn, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(6) })
-            addView(stopBtn, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(6) })
-            addView(handBtn, LinearLayout.LayoutParams(dp(40), dp(40)))
+            addView(pauseBtn, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(6) })
+            addView(stopBtn, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(6) })
+            addView(handBtn, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
     }
 
@@ -435,7 +521,7 @@ class AgentFloatingControlManager(private val context: Context) {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(Color.argb(220, 24, 24, 28))
-                    setStroke(dp(2), Color.parseColor("#0A84FF"))
+                    setStroke(dp(2), "#0A84FF".toColorInt())
                 }
                 val circularBitmap = createCircularAgentDrawable()
                 if (circularBitmap != null) {
@@ -449,12 +535,14 @@ class AgentFloatingControlManager(private val context: Context) {
 
             val resumeBtn = TextView(context).apply {
                 text = "استئناف الوكيل"
-                setTextColor(Color.parseColor("#04211D"))
+                setTextColor("#04211D".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setPadding(dp(14), dp(10), dp(14), dp(10))
+                minHeight = dp(48)
+                gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#14B8A6"))
+                    setColor("#14B8A6".toColorInt())
                     cornerRadius = dp(22).toFloat()
                     setStroke(dp(1), Color.argb(70, 255, 255, 255))
                 }
@@ -501,7 +589,7 @@ class AgentFloatingControlManager(private val context: Context) {
 
             val titleTv = TextView(context).apply {
                 text = "وكيل الهاتف"
-                setTextColor(Color.parseColor("#AEAEB2"))
+                setTextColor("#AEAEB2".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setOnClickListener {
@@ -514,32 +602,32 @@ class AgentFloatingControlManager(private val context: Context) {
             )
 
             val mPause = createCircularIconButton(
-                sizeDp = 30,
-                bgColor = Color.parseColor("#3A3A3C"),
+                sizeDp = 48,
+                bgColor = "#3A3A3C".toColorInt(),
                 iconRes = R.drawable.ic_pill_pause,
                 contentDesc = "إيقاف مؤقت"
             ) { callbacks.onTogglePause() }
             miniPauseBtn = mPause
 
             val mStop = createCircularIconButton(
-                sizeDp = 30,
-                bgColor = Color.parseColor("#FF3B30"),
+                sizeDp = 48,
+                bgColor = "#FF3B30".toColorInt(),
                 iconRes = R.drawable.ic_pill_stop,
                 contentDesc = "إيقاف"
             ) { callbacks.onStopImmediately() }
             miniStopBtn = mStop
 
             val mHand = createCircularIconButton(
-                sizeDp = 30,
-                bgColor = Color.parseColor("#3A3A3C"),
+                sizeDp = 48,
+                bgColor = "#3A3A3C".toColorInt(),
                 iconRes = R.drawable.ic_pill_hand,
                 contentDesc = "أكمل بنفسي"
             ) { callbacks.onTakeOverByUser() }
             miniHandBtn = mHand
 
             val mClose = createCircularIconButton(
-                sizeDp = 30,
-                bgColor = Color.parseColor("#48484A"),
+                sizeDp = 48,
+                bgColor = "#48484A".toColorInt(),
                 iconRes = R.drawable.ic_pill_close,
                 contentDesc = "إغلاق شريط الدردشة"
             ) {
@@ -547,10 +635,10 @@ class AgentFloatingControlManager(private val context: Context) {
             }
             miniCloseBtn = mClose
 
-            topControlRow.addView(mPause, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(6) })
-            topControlRow.addView(mStop, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(6) })
-            topControlRow.addView(mHand, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(6) })
-            topControlRow.addView(mClose, LinearLayout.LayoutParams(dp(30), dp(30)))
+            topControlRow.addView(mPause, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(4) })
+            topControlRow.addView(mStop, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(4) })
+            topControlRow.addView(mHand, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(4) })
+            topControlRow.addView(mClose, LinearLayout.LayoutParams(dp(48), dp(48)))
             addView(topControlRow)
 
             // الصف العلوي: رد الوكيل في فقاعة داكنة صغيرة محاذاة لليمين + زر إعادة المحاولة عند الفشل
@@ -575,7 +663,7 @@ class AgentFloatingControlManager(private val context: Context) {
                 }
                 setPadding(dp(12), dp(7), dp(12), dp(7))
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#2C2C2E"))
+                    setColor("#2C2C2E".toColorInt())
                     cornerRadius = dp(14).toFloat()
                 }
             }
@@ -593,7 +681,7 @@ class AgentFloatingControlManager(private val context: Context) {
             // يوسّع الرد نفسه. لا يغيّر سلوك الرد ولا شكله عندما يكون قصيراً.
             val expandHintTv = TextView(context).apply {
                 text = "اضغط لعرض المزيد"
-                setTextColor(Color.parseColor("#98989F"))
+                setTextColor("#98989F".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 visibility = View.GONE
                 setPadding(dp(12), dp(2), dp(12), dp(2))
@@ -610,12 +698,12 @@ class AgentFloatingControlManager(private val context: Context) {
 
             val retryTv = TextView(context).apply {
                 text = "إعادة المحاولة"
-                setTextColor(Color.parseColor("#04211D"))
+                setTextColor("#04211D".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setPadding(dp(12), dp(5), dp(12), dp(5))
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#14B8A6"))
+                    setColor("#14B8A6".toColorInt())
                     cornerRadius = dp(12).toFloat()
                 }
                 visibility = View.GONE
@@ -650,7 +738,7 @@ class AgentFloatingControlManager(private val context: Context) {
 
             val inputEt = EditText(context).apply {
                 hint = "اكتب أمرك للوكيل…"
-                setHintTextColor(Color.parseColor("#AEAEB2"))
+                setHintTextColor("#AEAEB2".toColorInt())
                 setTextColor(Color.WHITE)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 maxLines = 2
@@ -658,7 +746,7 @@ class AgentFloatingControlManager(private val context: Context) {
                 imeOptions = EditorInfo.IME_ACTION_SEND
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#1C1C1E"))
+                    setColor("#1C1C1E".toColorInt())
                     cornerRadius = dp(20).toFloat()
                     setStroke(dp(1), Color.argb(40, 255, 255, 255))
                 }
@@ -680,7 +768,7 @@ class AgentFloatingControlManager(private val context: Context) {
 
             val micBtn = createCircularIconButton(
                 sizeDp = 38,
-                bgColor = Color.parseColor("#3A3A3C"),
+                bgColor = "#3A3A3C".toColorInt(),
                 iconRes = R.drawable.ic_pill_mic,
                 contentDesc = "تحدث بالصوت"
             ) {
@@ -690,7 +778,7 @@ class AgentFloatingControlManager(private val context: Context) {
 
             val sendBtn = createCircularIconButton(
                 sizeDp = 38,
-                bgColor = Color.parseColor("#14B8A6"),
+                bgColor = "#14B8A6".toColorInt(),
                 iconRes = R.drawable.ic_pill_send,
                 contentDesc = "إرسال"
             ) {
@@ -702,7 +790,7 @@ class AgentFloatingControlManager(private val context: Context) {
                 }
             }
             miniSendBtn = sendBtn
-            sendBtn.setColorFilter(Color.parseColor("#04211D")) // v1.0.35 (U-14): dark icon on teal (white vector was 2.49:1)
+            sendBtn.setColorFilter("#04211D".toColorInt()) // v1.0.35 (U-14): dark icon on teal (white vector was 2.49:1)
 
             inputRow.addView(
                 inputEt,
@@ -732,12 +820,12 @@ class AgentFloatingControlManager(private val context: Context) {
             val chips = PlaySubMode.entries.map { mode ->
                 val chip = TextView(context).apply {
                     text = mode.shortBadgeAr
-                    setTextColor(Color.parseColor("#AEAEB2"))
+                    setTextColor("#AEAEB2".toColorInt())
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     setTypeface(typeface, android.graphics.Typeface.BOLD)
                     setPadding(dp(14), dp(6), dp(14), dp(6))
                     background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#2C2C2E"))
+                        setColor("#2C2C2E".toColorInt())
                         cornerRadius = dp(14).toFloat()
                         setStroke(dp(1), Color.argb(52, 255, 255, 255))
                     }
@@ -784,12 +872,12 @@ class AgentFloatingControlManager(private val context: Context) {
             background = GradientDrawable().apply {
                 setColor(Color.argb(235, 22, 24, 32))
                 cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.parseColor("#FFB300"))
+                setStroke(dp(1), "#FFB300".toColorInt())
             }
 
             val headerTv = TextView(context).apply {
                 text = "موافقة مطلوبة قبل التنفيذ"
-                setTextColor(Color.parseColor("#FFD54F"))
+                setTextColor("#FFD54F".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
             }
@@ -815,12 +903,14 @@ class AgentFloatingControlManager(private val context: Context) {
             val approveBtn = TextView(context).apply {
                 text = "موافق، نفّذ"
                 gravity = Gravity.CENTER
-                setTextColor(Color.parseColor("#04211D"))
+                setTextColor("#04211D".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setPadding(dp(14), dp(10), dp(14), dp(10))
+                minHeight = dp(48)
+                gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#14B8A6"))
+                    setColor("#14B8A6".toColorInt())
                     cornerRadius = dp(12).toFloat()
                 }
                 setOnClickListener {
@@ -835,8 +925,10 @@ class AgentFloatingControlManager(private val context: Context) {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setPadding(dp(14), dp(10), dp(14), dp(10))
+                minHeight = dp(48)
+                gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#FF3B30"))
+                    setColor("#FF3B30".toColorInt())
                     cornerRadius = dp(12).toFloat()
                 }
                 setOnClickListener {
@@ -872,16 +964,16 @@ class AgentFloatingControlManager(private val context: Context) {
             val active = mode == currentPlaySubMode
             view.background = GradientDrawable().apply {
                 setColor(
-                    if (active) Color.parseColor("#0E7C7B") else Color.parseColor("#2C2C2E")
+                    if (active) "#0E7C7B".toColorInt() else "#2C2C2E".toColorInt()
                 )
                 cornerRadius = dp(14).toFloat()
                 setStroke(
                     dp(1),
-                    if (active) Color.parseColor("#2DD4BF") else Color.argb(52, 255, 255, 255)
+                    if (active) "#2DD4BF".toColorInt() else Color.argb(52, 255, 255, 255)
                 )
             }
             view.setTextColor(
-                if (active) Color.WHITE else Color.parseColor("#AEAEB2")
+                if (active) Color.WHITE else "#AEAEB2".toColorInt()
             )
         }
     }
@@ -957,7 +1049,9 @@ class AgentFloatingControlManager(private val context: Context) {
                     arrowCurrentY = 0
                 }
 
-                arrowLabelTextView?.text = stepAr.ifBlank { "ينفّذ…" }
+                arrowLabelTextView?.text = context.getString(
+                    R.string.overlay_arrow_label, whoControlsLabelAr(), stepAr.ifBlank { "ينفّذ…" }
+                )
                 val view = arrowView ?: return@withContext false
                 if (target != null && !target.isEmpty) {
                     val dm = context.resources.displayMetrics
@@ -1025,13 +1119,13 @@ class AgentFloatingControlManager(private val context: Context) {
             textSize = 13f
             // v1.0.35 (U-04): dark text on the teal label — same value as the
             // Compose token AppleOnTeal (#04211D, 6.8:1 on #14B8A6); white was 2.49:1.
-            setTextColor(Color.parseColor("#04211D"))
+            setTextColor("#04211D".toColorInt())
             maxLines = 4
             ellipsize = TextUtils.TruncateAt.END
             val bg = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(12).toFloat()
-                setColor(Color.parseColor("#14B8A6"))
+                setColor("#14B8A6".toColorInt())
             }
             background = bg
             setPadding(dp(10), dp(6), dp(10), dp(6))
@@ -1120,6 +1214,8 @@ class AgentFloatingControlManager(private val context: Context) {
     suspend fun collapseToHandOverBubble() {
         withContext(Dispatchers.Main) {
             isHandedOverState = true
+            agentControls = false
+            hideArrowViewInternal()
             isPausedState = true
             switchModeInternal(FloatingOverlayMode.BUBBLE)
             updateButtonIconsForPause(true)
@@ -1131,6 +1227,7 @@ class AgentFloatingControlManager(private val context: Context) {
     suspend fun resumeFromHandOver() {
         withContext(Dispatchers.Main) {
             isHandedOverState = false
+            agentControls = true
             isPausedState = false
             bubbleResumeBtn?.visibility = View.GONE
             switchModeInternal(FloatingOverlayMode.PILL)
@@ -1190,7 +1287,7 @@ class AgentFloatingControlManager(private val context: Context) {
         withContext(Dispatchers.Main) {
             miniMicBtn?.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor(if (isListening) "#FF3B30" else "#3A3A3C"))
+                setColor((if (isListening) "#FF3B30" else "#3A3A3C").toColorInt())
             }
             if (!partialText.isNullOrBlank()) {
                 miniInputEditText?.setText(partialText)
@@ -1313,7 +1410,7 @@ class AgentFloatingControlManager(private val context: Context) {
             contentDescription = desc
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor(bgHex))
+                setColor(bgHex.toColorInt())
             }
         }
         miniPauseBtn?.apply {
@@ -1321,7 +1418,7 @@ class AgentFloatingControlManager(private val context: Context) {
             contentDescription = desc
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor(bgHex))
+                setColor(bgHex.toColorInt())
             }
         }
     }
@@ -1421,14 +1518,14 @@ class AgentFloatingControlManager(private val context: Context) {
             val src = BitmapFactory.decodeResource(context.resources, R.drawable.ic_agent_glyph_1795550154766)
                 ?: return null
             val size = minOf(src.width, src.height)
-            val out = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+            val out = createBitmap(size, size)
             val canvas = Canvas(out)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
             }
             val r = size / 2f
             canvas.drawCircle(r, r, r, paint)
-            BitmapDrawable(context.resources, out)
+            out.toDrawable(context.resources)
         }.getOrNull()
     }
 
@@ -1545,15 +1642,18 @@ class AgentFloatingControlManager(private val context: Context) {
      */
     private class ExecutionArrowView(context: Context) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#14B8A6")
+            color = "#14B8A6".toColorInt()
             style = Paint.Style.FILL
         }
+        // مسار مُعاد استعماله: لا تخصيص داخل onDraw (تحذير lint).
+        private val arrowPath = Path()
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val w = width.toFloat()
             val h = height.toFloat()
-            val path = Path().apply {
+            val path = arrowPath.apply {
+                reset()
                 moveTo(w * 0.42f, 0f)
                 lineTo(w * 0.58f, 0f)
                 lineTo(w * 0.58f, h * 0.55f)
@@ -1564,6 +1664,65 @@ class AgentFloatingControlManager(private val context: Context) {
                 close()
             }
             canvas.drawPath(path, paint)
+        }
+    }
+
+    /**
+     * Slice 1 / play-mode: full-screen transparent canvas drawing a
+     * fading ring at each tap and a fading line along each swipe —
+     * Ali sees the agent's finger. NOT_TOUCHABLE: never blocks his
+     * own touch. Marks self-expire; no state leaks between sessions.
+     */
+    private class TapTraceView(context: Context) : View(context) {
+        private data class Mark(
+            val x1: Float, val y1: Float,
+            val x2: Float, val y2: Float,
+            val isLine: Boolean,
+            val startedMs: Long
+        )
+
+        private val marks = mutableListOf<Mark>()
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = "#14B8A6".toColorInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 6f
+        }
+        private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = "#14B8A6".toColorInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 8f
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        fun flash(x: Float, y: Float) {
+            marks.add(Mark(x, y, x, y, false, System.currentTimeMillis()))
+            invalidate()
+        }
+
+        fun trace(x1: Float, y1: Float, x2: Float, y2: Float) {
+            marks.add(Mark(x1, y1, x2, y2, true, System.currentTimeMillis()))
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val now = System.currentTimeMillis()
+            marks.removeAll { now - it.startedMs > 900L }
+            for (mark in marks) {
+                val age = (now - mark.startedMs).coerceIn(0L, 900L)
+                val alpha = (255 * (1f - age / 900f)).toInt().coerceIn(0, 255)
+                if (mark.isLine) {
+                    linePaint.alpha = alpha
+                    canvas.drawLine(mark.x1, mark.y1, mark.x2, mark.y2, linePaint)
+                    canvas.drawCircle(mark.x2, mark.y2, 18f, linePaint)
+                } else {
+                    ringPaint.alpha = alpha
+                    val radius = 24f + 44f * (age / 900f)
+                    canvas.drawCircle(mark.x1, mark.y1, radius, ringPaint)
+                    canvas.drawCircle(mark.x1, mark.y1, 8f, ringPaint)
+                }
+            }
+            if (marks.isNotEmpty()) postInvalidateDelayed(33L)
         }
     }
 }

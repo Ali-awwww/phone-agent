@@ -13,5 +13,11 @@ data class ActionLogEntity(
     val actionType: String = "GENERAL",
     val canUndo: Boolean = false,
     val undoPayload: String? = null,
-    val isUndone: Boolean = false
+    val isUndone: Boolean = false,
+    /**
+     * معرّف تشغيل المهمة (خطة واحدة) الذي نُفّذت الخطوة ضمنه —
+     * منذ 1.0.56 لقياس متوسط خطوات المهمة. null في السجلات
+     * الأقدم وفي الإجراءات خارج تنفيذ خطة.
+     */
+    val taskId: String? = null
 )

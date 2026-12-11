@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
+import android.os.Build
 import com.example.MainActivity
 import com.example.R
 
@@ -34,6 +35,9 @@ object LearnedProcedureShortcut {
      * فالرسالة تقول «اطلب التثبيت» لا «تم التثبيت»).
      */
     fun pinProcedureShortcut(context: Context, procedureId: Long, procedureName: String): Boolean {
+        // ShortcutManager من API 25 وتثبيت الاختصار من API 26؛
+        // minSdk 24 فبدون الحارس ينهار على الأجهزة القديمة.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         val manager = context.getSystemService(ShortcutManager::class.java) ?: return false
         if (!manager.isRequestPinShortcutSupported) return false
         val cleanName = procedureName.trim().ifBlank { return false }

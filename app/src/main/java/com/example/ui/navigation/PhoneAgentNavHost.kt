@@ -1,7 +1,6 @@
 package com.example.ui.navigation
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,27 +9,38 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.sharp.Apps
+import androidx.compose.material.icons.sharp.BugReport
+import androidx.compose.material.icons.sharp.History
+import androidx.compose.material.icons.sharp.Mic
+import androidx.compose.material.icons.sharp.Palette
+import androidx.compose.material.icons.sharp.Shield
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,22 +65,28 @@ import com.example.di.AppContainer
 import com.example.game.GeneralGameEngine
 import com.example.overlay.AgentExecutionController
 import com.example.overlay.AgentFloatingControlManager
-import com.example.ui.components.AppleBackground
+import com.ali.theme.AliBackgroundStyle
+import com.ali.theme.AliBottomBar
+import com.ali.theme.AliBottomBarItem
+import com.ali.theme.AliIconName
+import com.ali.theme.AliIconStyle
+import com.ali.theme.AliThemeController
+import com.ali.theme.LocalAliTheme
+import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.ActionLogScreen
+import com.example.ui.screens.BenchmarkScreen
+import com.example.ui.screens.DiagnosticsScreen
+import com.example.ui.screens.WakeEnrollmentScreen
 import com.example.ui.screens.AppsScreen
 import com.example.ui.screens.CommandsScreen
 import com.example.ui.screens.PermissionsScreen
 import com.example.ui.screens.TestLoopScreen
-import com.example.ui.theme.AppleBgNavy
-import com.example.ui.theme.AppleSeparator
-import com.example.ui.theme.AppleTeal
-import com.example.ui.theme.AppleCardSecondary
-import com.example.ui.theme.AppleCardSurface
-import com.example.ui.theme.AppleTextPrimary
-import com.example.ui.theme.AppleTextSecondary
+import com.example.ui.screens.ThemePreviewConfirmBar
+import com.example.ui.screens.ThemesScreen
 import com.example.ui.viewmodel.ActionLogViewModel
 import com.example.ui.viewmodel.AppsViewModel
 import com.example.ui.viewmodel.CommandsViewModel
+import com.example.ui.viewmodel.CommandsViewModelFactory
 import com.example.ui.viewmodel.PermissionsViewModel
 import com.example.ui.viewmodel.TestLoopViewModel
 
@@ -80,6 +96,50 @@ sealed class AgentDestination(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
+    /**
+     * أيقونة التبويب بأسلوب أيقونات عائلة الثيم الحالي
+     * (ممتلئ/خطّي/مستدير/حاد) — شخصية الثيم تصل الشريط نفسه،
+     * لا ألوانه فقط (درس فيديو علي 2026-12-10).
+     */
+    fun iconFor(style: AliIconStyle): ImageVector = when (this) {
+        Commands -> when (style) {
+            AliIconStyle.FILLED -> Icons.Filled.Mic
+            AliIconStyle.OUTLINED -> Icons.Outlined.Mic
+            AliIconStyle.ROUNDED -> Icons.Rounded.Mic
+            AliIconStyle.SHARP -> Icons.Sharp.Mic
+        }
+        Apps -> when (style) {
+            AliIconStyle.FILLED -> Icons.Filled.Apps
+            AliIconStyle.OUTLINED -> Icons.Outlined.Apps
+            AliIconStyle.ROUNDED -> Icons.Rounded.Apps
+            AliIconStyle.SHARP -> Icons.Sharp.Apps
+        }
+        TestLoop -> when (style) {
+            AliIconStyle.FILLED -> Icons.Filled.BugReport
+            AliIconStyle.OUTLINED -> Icons.Outlined.BugReport
+            AliIconStyle.ROUNDED -> Icons.Rounded.BugReport
+            AliIconStyle.SHARP -> Icons.Sharp.BugReport
+        }
+        Logs -> when (style) {
+            AliIconStyle.FILLED -> Icons.Filled.History
+            AliIconStyle.OUTLINED -> Icons.Outlined.History
+            AliIconStyle.ROUNDED -> Icons.Rounded.History
+            AliIconStyle.SHARP -> Icons.Sharp.History
+        }
+        Themes -> when (style) {
+            AliIconStyle.FILLED -> Icons.Filled.Palette
+            AliIconStyle.OUTLINED -> Icons.Outlined.Palette
+            AliIconStyle.ROUNDED -> Icons.Rounded.Palette
+            AliIconStyle.SHARP -> Icons.Sharp.Palette
+        }
+        Permissions -> when (style) {
+            AliIconStyle.FILLED -> Icons.Filled.Shield
+            AliIconStyle.OUTLINED -> Icons.Outlined.Shield
+            AliIconStyle.ROUNDED -> Icons.Rounded.Shield
+            AliIconStyle.SHARP -> Icons.Sharp.Shield
+        }
+    }
+
     data object Commands : AgentDestination(
         route = "commands",
         labelRes = R.string.nav_commands,
@@ -109,6 +169,14 @@ sealed class AgentDestination(
         unselectedIcon = Icons.Outlined.History
     )
 
+    /** تبويب «الثيمات»: منتقي مكتبة ثيمات علي (معاينة قبل التثبيت). */
+    data object Themes : AgentDestination(
+        route = "themes",
+        labelRes = R.string.nav_themes,
+        selectedIcon = Icons.Rounded.Palette,
+        unselectedIcon = Icons.Outlined.Palette
+    )
+
     data object Permissions : AgentDestination(
         route = "permissions",
         labelRes = R.string.nav_permissions,
@@ -120,14 +188,18 @@ sealed class AgentDestination(
 @Composable
 fun PhoneAgentApp(
     appContainer: AppContainer,
-    applicationContext: android.content.Context
+    applicationContext: android.content.Context,
+    themeController: AliThemeController
 ) {
     val navController = rememberNavController()
+    // تنظيف الواجهة (علي 2026-12-11): خمسة تبويبات فقط.
+    // «اختبر وبلّغ» أداة متقدمة لا تبويب يومي — مسارها باقٍ
+    // ويُفتح من بطاقة «أدوات متقدمة» في الأذونات واختصار الشاشة الرئيسية.
     val destinations = listOf(
         AgentDestination.Commands,
         AgentDestination.Apps,
-        AgentDestination.TestLoop,
         AgentDestination.Logs,
+        AgentDestination.Themes,
         AgentDestination.Permissions
     )
 
@@ -154,7 +226,7 @@ fun PhoneAgentApp(
     }
 
     val commandsViewModel: CommandsViewModel = viewModel(
-        factory = CommandsViewModel.Factory(
+        factory = CommandsViewModelFactory(
             geminiRepository = appContainer.geminiRepository,
             commandExecutor = appContainer.commandExecutor,
             actionLogRepository = appContainer.actionLogRepository,
@@ -233,8 +305,27 @@ fun PhoneAgentApp(
         }
     }
 
-    AppleBackground {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    // ودجت/اختصار أيقونة: وجهة دخول تفتح مكانها الصحيح فعلًا.
+    // StateFlow فيعمل الدخول والتطبيق مفتوح (onNewIntent) أيضًا.
+    LaunchedEffect(Unit) {
+        appContainer.pendingEntryDestination.collect { destination ->
+            if (destination != null) {
+                appContainer.pendingEntryDestination.value = null
+                navigateTo(destination.route)
+                when (destination) {
+                    com.example.system.EntryDestination.VOICE ->
+                        commandsViewModel.startVoiceCapture()
+                    com.example.system.EntryDestination.PLAY ->
+                        commandsViewModel.openPlayFeatureDialog()
+                    com.example.system.EntryDestination.COMMANDS ->
+                        appContainer.focusCommandInputRequests.value++
+                    com.example.system.EntryDestination.THEMES -> Unit
+                }
+            }
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 600.dp
 
             Scaffold(
@@ -242,36 +333,27 @@ fun PhoneAgentApp(
                 contentWindowInsets = WindowInsets.safeDrawing,
                 bottomBar = {
                     if (!useRail) {
-                        Surface(
-                            color = Color(0xFF0B0B13),
-                            border = BorderStroke(1.dp, AppleSeparator.copy(alpha = 0.30f))
-                        ) {
-                            NavigationBar(containerColor = Color.Transparent) {
-                                destinations.forEach { dest ->
-                                    val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
-                                    val label = stringResource(dest.labelRes)
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { navigateTo(dest.route) },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                contentDescription = label
-                                            )
-                                        },
-                                        label = { Text(label) },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = AppleTeal,
-                                            selectedTextColor = AppleTeal,
-                                            indicatorColor = AppleTeal.copy(alpha = 0.14f),
-                                            unselectedIconColor = AppleTextSecondary,
-                                            unselectedTextColor = AppleTextSecondary
-                                        ),
-                                        modifier = Modifier.testTag("nav_tab_${dest.route}")
-                                    )
-                                }
-                            }
-                        }
+                        // شريط مكتبة الثيمات بشخصية العائلة (عائم/شفاف/
+                        // كامل العرض + خط تمييز + أيقونات بأسلوب العائلة)
+                        // بدل NavigationBar القياسي الذي كان يلوّن فقط.
+                        // حشوة شريط تنقل النظام من AliBottomBar نفسه
+                        // (applyInsets) فلا حشوة مزدوجة مع Scaffold.
+                        val iconStyle = LocalAliTheme.current.identity.iconStyle
+                        val selectedIndex = destinations.indexOfFirst { dest ->
+                            currentDestination?.hierarchy?.any { it.route == dest.route } == true
+                        }.coerceAtLeast(0)
+                        AliBottomBar(
+                            items = destinations.map { dest ->
+                                AliBottomBarItem(
+                                    label = stringResource(dest.labelRes),
+                                    icon = AliIconName.HOME,
+                                    vector = dest.iconFor(iconStyle),
+                                    testTag = "nav_tab_${dest.route}",
+                                )
+                            },
+                            selectedIndex = selectedIndex,
+                            onSelect = { index -> navigateTo(destinations[index].route) },
+                        )
                     }
                 }
             ) { innerPadding ->
@@ -281,7 +363,11 @@ fun PhoneAgentApp(
                         .padding(innerPadding)
                 ) {
                     if (useRail) {
-                        NavigationRail(containerColor = Color(0xFF0B0B13)) {
+                        val railTheme = LocalAliTheme.current
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surface
+                                .copy(alpha = railTheme.surfaceAlpha)
+                        ) {
                             destinations.forEach { dest ->
                                 val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
                                 val label = stringResource(dest.labelRes)
@@ -290,22 +376,35 @@ fun PhoneAgentApp(
                                     onClick = { navigateTo(dest.route) },
                                     icon = {
                                         Icon(
-                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            imageVector = dest.iconFor(railTheme.identity.iconStyle),
                                             contentDescription = label
                                         )
                                     },
                                     label = { Text(label) },
                                     colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = AppleTeal,
-                                        selectedTextColor = AppleTeal,
-                                        indicatorColor = AppleTeal.copy(alpha = 0.14f),
-                                        unselectedIconColor = AppleTextSecondary,
-                                        unselectedTextColor = AppleTextSecondary
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
                                     modifier = Modifier.testTag("nav_rail_${dest.route}")
                                 )
                             }
                         }
+                        // خط فاصل بلون تمييز العائلة (نيون/ذهبي/زجاجي)
+                        VerticalDivider(
+                            color = when (railTheme.identity.background) {
+                                AliBackgroundStyle.CYBER_GRID ->
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+                                AliBackgroundStyle.ARABIC_GIRIH ->
+                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)
+                                AliBackgroundStyle.GLASS_BLOBS ->
+                                    (if (railTheme.dark) Color.White
+                                     else MaterialTheme.colorScheme.outline).copy(alpha = 0.4f)
+                                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                            }
+                        )
                     }
 
                     Column(modifier = Modifier.fillMaxSize()) {
@@ -340,15 +439,226 @@ fun PhoneAgentApp(
                                 TestLoopScreen(viewModel = testLoopViewModel)
                             }
                             composable(AgentDestination.Logs.route) {
-                                ActionLogScreen(viewModel = actionLogViewModel)
+                                ActionLogScreen(
+                                    viewModel = actionLogViewModel,
+                                    // إعادة أمر مهمة سابقة كمسودة:
+                                    // حقل الإدخال + تركيز، بلا تنفيذ
+                                    // قبل ضغطة إرسال علي.
+                                    onRerunAsDraft = { command ->
+                                        navigateTo(AgentDestination.Commands.route)
+                                        commandsViewModel.updateInputText(command)
+                                        appContainer.focusCommandInputRequests.value++
+                                    }
+                                )
+                            }
+                            composable(AgentDestination.Themes.route) {
+                                ThemesScreen(controller = themeController)
                             }
                             composable(AgentDestination.Permissions.route) {
-                                PermissionsScreen(viewModel = permissionsViewModel)
+                                PermissionsScreen(
+                                    viewModel = permissionsViewModel,
+                                    onOpenTestLoop = { navigateTo(AgentDestination.TestLoop.route) },
+                                    onOpenBenchmark = { navigateTo("benchmark") },
+                                    onOpenDiagnostics = { navigateTo("diagnostics") },
+                                    onOpenWakeEnrollment = { navigateTo("wake-enroll") },
+                                    onOpenAbout = { navigateTo("about") },
+                                    onOpenUsage = { navigateTo("usage") },
+                                    onOpenGuide = { navigateTo("guide") },
+                                    onOpenLearned = { navigateTo("learned") },
+                                    onOpenReliability = {
+                                        navigateTo("reliability")
+                                    },
+                                    onOpenPending = {
+                                        navigateTo("pending")
+                                    },
+                                    onOpenGlobalSearch = {
+                                        navigateTo("global-search")
+                                    },
+                                    onOpenWeeklySummary = {
+                                        navigateTo("weekly-summary")
+                                    },
+                                    onOpenProviders = {
+                                        navigateTo("providers")
+                                    },
+                                    onOpenHealth = {
+                                        navigateTo("health")
+                                    },
+                                    onOpenGuidedSetup = {
+                                        navigateTo("guided-setup")
+                                    },
+                                    onOpenAboutSection = { section ->
+                                        navigateTo(
+                                            "about?section=$section"
+                                        )
+                                    }
+                                )
                             }
+                            // أدوات احترافية متقدمة (ليست تبويبات يومية):
+                            // قياس مرجعي، تشخيص/أعطال، عينات كلمة التنبيه.
+                            composable("benchmark") {
+                                BenchmarkScreen(onRunTask = { task ->
+                                    navigateTo(AgentDestination.Commands.route)
+                                    commandsViewModel.analyzeAndPlanCommand(task.commandAr)
+                                })
+                            }
+                            composable("diagnostics") { DiagnosticsScreen() }
+                            composable("wake-enroll") { WakeEnrollmentScreen() }
+                            // «حول» بقسم اختياري (1.0.73): مركز
+                            // الإعدادات يقفز لقسمه (قفل/هدوء/نسخ/
+                            // احتفاظ/تقرير) وبلا قسم يفتح من أعلاه
+                            // كما كان — كل مسار «about» قائم يعمل.
+                            composable(
+                                "about?section={section}",
+                                arguments = listOf(
+                                    androidx.navigation.navArgument(
+                                        "section"
+                                    ) {
+                                        type = androidx.navigation
+                                            .NavType.StringType
+                                        nullable = true
+                                        defaultValue = null
+                                    }
+                                )
+                            ) { entry ->
+                                AboutScreen(
+                                    modelUsageDailyStore =
+                                        appContainer.modelUsageDailyStore,
+                                    initialSection = entry.arguments
+                                        ?.getString("section")
+                                )
+                            }
+                            composable("guide") {
+                                com.example.ui.screens.GuideScreen()
+                            }
+                            composable("usage") {
+                                com.example.ui.screens.UsageScreen(
+                                    modelUsageCounter = appContainer.modelUsageCounter,
+                                    actionLogRepository = appContainer.actionLogRepository,
+                                    modelUsageDailyStore = appContainer.modelUsageDailyStore,
+                                    providerStates = appContainer
+                                        .providerStore.uiStates()
+                                )
+                            }
+                            composable("reliability") {
+                                com.example.ui.screens.ReliabilityScreen(
+                                    onOpenAbout = {
+                                        navigateTo("about")
+                                    }
+                                )
+                            }
+                            composable("pending") {
+                                com.example.ui.screens.PendingCommandsScreen(
+                                    queuedCommandDao =
+                                        appContainer.queuedCommandDao,
+                                    // مسودة فقط كإعادة المهمة:
+                                    // حقل الإدخال + تركيز، بلا تنفيذ
+                                    // قبل ضغطة إرسال علي.
+                                    onRunAsDraft = { command ->
+                                        navigateTo(
+                                            AgentDestination.Commands.route
+                                        )
+                                        commandsViewModel
+                                            .updateInputText(command)
+                                        appContainer
+                                            .focusCommandInputRequests
+                                            .value++
+                                    }
+                                )
+                            }
+                            composable("global-search") {
+                                com.example.ui.screens.GlobalSearchScreen(
+                                    // مسودة فقط كإعادة المهمة:
+                                    // حقل الإدخال + تركيز، بلا تنفيذ
+                                    // قبل ضغطة إرسال علي.
+                                    onDraft = { command ->
+                                        navigateTo(
+                                            AgentDestination.Commands.route
+                                        )
+                                        commandsViewModel
+                                            .updateInputText(command)
+                                        appContainer
+                                            .focusCommandInputRequests
+                                            .value++
+                                    },
+                                    onOpenLearned = {
+                                        navigateTo("learned")
+                                    },
+                                    onOpenDestination = { route ->
+                                        navigateTo(route)
+                                    }
+                                )
+                            }
+                            composable("weekly-summary") {
+                                com.example.ui.screens
+                                    .WeeklySummaryScreen()
+                            }
+                            composable("providers") {
+                                com.example.ui.screens.ProvidersScreen(
+                                    store = appContainer.providerStore,
+                                    router = appContainer.providerRouter
+                                )
+                            }
+                            composable("health") {
+                                com.example.ui.screens.HealthScreen(
+                                    onOpenRoute = { route ->
+                                        navigateTo(route)
+                                    }
+                                )
+                            }
+                            // إعداد أول تشغيل موجَّه (1.0.74):
+                            // سبع خطوات بحالات مقاسة، تخطي
+                            // ولاحقًا محفوظان، وأول أمر مسودة
+                            // فقط بلا تنفيذ قبل إرسال علي.
+                            composable("guided-setup") {
+                                com.example.ui.screens
+                                    .GuidedSetupScreen(
+                                        themeController =
+                                            themeController,
+                                        onOpenProviders = {
+                                            navigateTo("providers")
+                                        },
+                                        onDraftCommand = { command ->
+                                            navigateTo(
+                                                AgentDestination
+                                                    .Commands.route
+                                            )
+                                            commandsViewModel
+                                                .updateInputText(command)
+                                            appContainer
+                                                .focusCommandInputRequests
+                                                .value++
+                                        },
+                                        onFinish = {
+                                            navigateTo(
+                                                AgentDestination
+                                                    .Commands.route
+                                            )
+                                        },
+                                        onLater = {
+                                            navigateTo(
+                                                AgentDestination
+                                                    .Permissions.route
+                                            )
+                                        }
+                                    )
+                            }
+                            composable("learned") {
+                                com.example.ui.screens.LearnedDataScreen(
+                                    userMemoryRepository =
+                                        appContainer.userMemoryRepository,
+                                    learnedProcedureDao =
+                                        appContainer.learnedProcedureDao,
+                                    gameMemoryStore =
+                                        appContainer.gameMemoryStore
+                                )
+                            }
+                        }
+                        // شريط تثبيت/إلغاء معاينة الثيم فوق أي شاشة
+                        if (themeController.isPreviewing) {
+                            ThemePreviewConfirmBar(controller = themeController)
                         }
                     }
                 }
             }
-        }
     }
 }

@@ -1,6 +1,9 @@
 package com.example.habits
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.junit4.createComposeRule
+import com.ali.theme.AliTheme
+import com.ali.theme.AliThemes
 import com.example.data.local.ActionLogEntity
 import com.example.data.local.ActionStatus
 import com.example.ui.theme.AppleOnTeal
@@ -8,6 +11,7 @@ import com.example.ui.theme.AppleTeal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,6 +26,27 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class HabitLearningEngineTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    /**
+     * رمزا التيل صارا قراءتين حيّتين من مخطط الثيم (@Composable) منذ دمج
+     * مكتبة الثيمات، فتُقرأ قيمتاهما داخل تركيب تحت الثيم الافتراضي
+     * «ليلي عميق» — نفس القيم الحية التي يراها المستخدم افتراضيًا.
+     */
+    private fun tealTokens(): Pair<Color, Color> {
+        var onTeal = Color.Unspecified
+        var teal = Color.Unspecified
+        composeRule.setContent {
+            AliTheme(AliThemes.deepNight) {
+                onTeal = AppleOnTeal
+                teal = AppleTeal
+            }
+        }
+        composeRule.runOnIdle { }
+        return onTeal to teal
+    }
 
     private fun log(title: String, actionType: String = "GENERAL") = ActionLogEntity(
         title = title,
@@ -110,13 +135,15 @@ class HabitLearningEngineTest {
         // (AppleOnTeal / AppleTeal، عبر مكوّناتها red/green/blue) لا من ثوابت
         // مكتوبة — فأي تغيير في التوكن (مثلاً إلى الأبيض) يُسقط هذا الاختبار.
         // ملاحظة: لا يُستخدم Color.value هنا لأنه مخزّن معبّأً مع حيّز اللون.
-        val ratio = contrastRatio(AppleOnTeal, AppleTeal)
+        val (onTeal, teal) = tealTokens()
+        val ratio = contrastRatio(onTeal, teal)
         assertTrue("AppleOnTeal on AppleTeal must be >= 4.5:1, was $ratio", ratio >= 4.5)
     }
 
     @Test
     fun `white on teal fails WCAG AA documenting why the fix exists`() {
-        val ratio = contrastRatio(Color.White, AppleTeal)
+        val (_, teal) = tealTokens()
+        val ratio = contrastRatio(Color.White, teal)
         assertTrue("white on teal must be < 4.5:1, was $ratio", ratio < 4.5)
     }
 }

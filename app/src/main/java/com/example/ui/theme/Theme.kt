@@ -1,64 +1,20 @@
 package com.example.ui.theme
 
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Shapes
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
+import com.ali.theme.AliTheme
+import com.ali.theme.rememberAliThemeController
 
-// Apple dark scheme — v1.0.29 restyle (Ali 2026-12-04).
-// Same HIG structure (grouped rounded cards, even spacing) with the
-// Apple dark palette: dark navy background, iOS system surfaces,
-// teal primary, subtle 0.5–1dp separator outlines. No neon, no glow.
-private val AppleDarkColorScheme = darkColorScheme(
-    primary = AppleTeal,
-    onPrimary = AppleOnTeal,
-    primaryContainer = Color(0xFF0F3D3A),
-    onPrimaryContainer = AppleTeal,
-    secondary = AppleTealSoft,
-    onSecondary = AppleTextPrimary,
-    secondaryContainer = Color(0xFF0F3D3A),
-    onSecondaryContainer = AppleTextPrimary,
-    tertiary = AppleTealSoft,
-    onTertiary = AppleTextPrimary,
-    tertiaryContainer = AppleCardSecondary,
-    onTertiaryContainer = AppleTextPrimary,
-    background = AppleBgNavy,
-    onBackground = AppleTextPrimary,
-    surface = AppleCardSurface,
-    onSurface = AppleTextPrimary,
-    surfaceVariant = AppleCardSecondary,
-    onSurfaceVariant = AppleTextSecondary,
-    surfaceTint = AppleTeal,
-    outline = AppleSeparator.copy(alpha = 0.62f),
-    outlineVariant = AppleSeparator,
-    error = StatusCancelled,
-    onError = Color.White,
-    errorContainer = StatusCancelledContainer,
-    onErrorContainer = StatusCancelled,
-    scrim = Color.Black
-)
-
-// Soft iPhone-like rounded corners, consistent (14dp cards — see
-// AppleTheme.AppleShapes; 18dp hero, 12dp controls, 8dp compact).
-val PhoneAgentShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(28.dp)
-)
-
+/**
+ * غلاف ثيم التطبيق — صار يفوّض لنظام ثيمات علي (theme-core):
+ * الثيم المثبّت/المعايَن من AliThemeController، وألوانه وخطوطه
+ * وأشكاله من مكتبة الثيمات. بقي الاسم والواجهة كما هما حتى
+ * تعمل المعاينات والاختبارات القديمة دون تغيير؛ MainActivity
+ * يبني المتحكم بنفسه ويمرّره لشاشة «الثيمات».
+ */
 @Composable
 fun PhoneAgentTheme(
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = AppleDarkColorScheme,
-        typography = AppTypography,
-        shapes = PhoneAgentShapes,
-        content = content
-    )
+    val controller = rememberAliThemeController()
+    AliTheme(theme = controller.effectiveTheme, content = content)
 }

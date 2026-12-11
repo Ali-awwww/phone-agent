@@ -409,6 +409,27 @@ class AppCheckRecoveryTest {
     }
 
     @Test
+    fun `classifyModelError names timeouts honestly instead of unknown`() {
+        // مهلة النموذج كانت تسقط في UNKNOWN برسالة عامة؛ الآن تُسمّى.
+        val socketTimeout = classifyModelError(java.net.SocketTimeoutException("Read timed out"))
+        assertEquals(DisconnectionCategory.NETWORK_ERROR, socketTimeout.category)
+        assertTrue(socketTimeout.explanationAr.contains("مهلة"))
+
+        val realTimeout = kotlinx.coroutines.runBlocking {
+            try {
+                kotlinx.coroutines.withTimeout(1L) { kotlinx.coroutines.delay(1_000L) }
+                null
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                e
+            }
+        }
+        val chainTimeout = classifyModelError(RuntimeException("chain failed", realTimeout))
+        assertEquals(DisconnectionCategory.NETWORK_ERROR, chainTimeout.category)
+        assertTrue(chainTimeout.explanationAr.contains("مهلة"))
+        assertTrue(chainTimeout.explanationAr.contains("أعد المحاولة"))
+    }
+
+    @Test
     fun `Lite chain tries gemini-3-5-flash-lite then gemini-3-8-flash then gemini-4-hydrogen with 1s and 2s delays`() = runBlocking {
         val events = mutableListOf<String>()
         val statusNotices = mutableListOf<String>()

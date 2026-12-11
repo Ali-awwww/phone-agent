@@ -12,6 +12,14 @@
     <!-- الإشعارات للتنبيهات والتذكيرات (أندرويد 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- قفل اختياري للتطبيق (1.0.62): تحقق بصمة/رمز جهاز عبر
+         BiometricPrompt في الإطار (API 29+ لاعتماد الجهاز) — إذن عادي يُمنح
+         تلقائياً، ولا يعمل القفل إلا إن فعّله علي بنفسه -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission
+        android:name="android.permission.USE_FINGERPRINT"
+        android:maxSdkVersion="28" />
+
     <!-- ضبط المنبهات والتذكيرات الدقيقة -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -46,11 +54,23 @@
     <!-- إعادة جدولة التذكيرات عند إقلاع الجهاز (F10) -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- موثوقية الخلفية (1.0.63): يتيح فتح حوار النظام المباشر لطلب
+         إعفاء التطبيق من تحسين البطارية من شاشة «موثوقية الخلفية»
+         فقط وبضغطة علي — بدونه قد يقتل النظام الوكيل في الخلفية
+         فتتوقف مهمة جارية أو تذكير مجدول. لا يُطلب تلقائيًا أبدًا.
+         تحذير lint BatteryLife يخص سياسة متجر Play؛ التوزيع عبر
+         GitHub لا Play، والوكيل يحتاج العمل في الخلفية فعلًا. -->
+    <uses-permission
+        android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        tools:ignore="BatteryLife" />
+
     <!-- كلمة التنبيه (v1.0.29، البند 33): خدمة أمامية تمسك الميكروفون
          للكشف على الجهاز عن «يا وكيل». FOREGROUND_SERVICE إذن عادي؛
          FOREGROUND_SERVICE_MICROPHONE خاص بنوع الخدمة (API 34+). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- الشريحة 3: خدمة أمامية أثناء تنفيذ خطة حتى لا يقتل النظام العملية منتصف المهمة -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <queries>
         <intent>
@@ -83,10 +103,19 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.MyApplication">
 
+        <!-- علامتا اكتشاف نظام ثيمات علي: بهما يظهر التطبيق في
+             «تطبيقاتي» داخل تطبيق الثيمات المتحكّم، ومستقبِل أمر
+             الثيم يأتي تلقائيًا من بيان مكتبة theme-core. -->
+        <meta-data
+            android:name="com.ali.theme.ENABLED"
+            android:value="true" />
+        <meta-data
+            android:name="com.ali.theme.APP_NAME"
+            android:value="وكيل الهاتف" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:label="@string/app_name"
             android:theme="@style/Theme.MyApplication"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -99,8 +128,9 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="phoneagent" />
             </intent-filter>
-            <!-- v1.0.29 (146): share-to-agent — أي تطبيق يستطيع مشاركة
-                 نص إلى الوكيل (ACTION_SEND + نص) فيُنفَّذ كأمر. -->
+            <!-- مشاركة إلى الوكيل: أي تطبيق يستطيع مشاركة نص
+                 (ACTION_SEND + نص) فيفتح المحادثة والنص مسودة في
+                 حقل الإدخال — لا تنفيذ إلا بضغطة إرسال علي. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -115,7 +145,24 @@
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- اختصارات الضغطة المطولة: أمر صوتي/وضع اللعب/الثيمات -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- ودجت الشاشة الرئيسية: أمر سريع + صوتي + حالة -->
+        <receiver
+            android:name=".widget.AgentWidgetProvider"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/agent_widget_info" />
+        </receiver>
 
         <receiver
             android:name=".executor.BootCompletedReceiver"
@@ -125,6 +172,19 @@
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
+
+        <!-- بلاطة إعدادات سريعة: أمر صوتي يفتح التطبيق على وضع
+             الاستماع (لا ميكروفون من الخلفية — نفس قرار الودجت) -->
+        <service
+            android:name=".service.VoiceTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_shortcut_voice"
+            android:label="@string/tile_voice_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <!-- خدمة إمكانية الوصول لوكيل الهاتف -->
         <service
@@ -147,6 +207,16 @@
             android:name=".wakeword.WakeWordService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- الشريحة 3: خدمة تنفيذ المهام الأمامية (نجاة من قتل العملية) -->
+        <service
+            android:name=".service.TaskExecutionService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="agent_task_execution" />
+        </service>
 
         <!-- مستقبل التذكيرات الدقيقة -->
         <receiver

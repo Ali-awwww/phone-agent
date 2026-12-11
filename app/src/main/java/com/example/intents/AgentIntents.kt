@@ -9,7 +9,9 @@
 //      (الفلتر معلن في AndroidManifest — VIEW + BROWSABLE + scheme
 //      phoneagent؛ لا حاجة لأي إذن إضافي.)
 //   2. مشاركة نص: ACTION_SEND + EXTRA_TEXT — «مشاركة إلى وكيل الهاتف»
-//      من أي تطبيق (متصفح، ملاحظات، …) تُرسل النص كأمر.
+//      من أي تطبيق (متصفح، ملاحظات، …) تفتح المحادثة والنص مسودة
+//      في حقل الإدخال جاهزًا لمراجعة علي وإرساله بضغطته — لا تنفيذ
+//      تلقائي أبدًا لنص جاء من تطبيق آخر.
 //   3. إجراء صريح: com.example.phoneagent.COMMAND + extra "text"
 //      (للمطوّرين — نفس أثر الرابط العميق دون URI).
 //
@@ -33,6 +35,12 @@ sealed interface InboundAgentRequest {
 
     /** افتح تطبيقاً بالاسم أو بالحزمة. */
     data class OpenApp(val query: String) : InboundAgentRequest
+
+    /**
+     * نص مُشارَك من تطبيق آخر: مسودة في حقل الإدخال فقط.
+     * لا يُنفَّذ إلا بضغطة إرسال من علي نفسه.
+     */
+    data class SharedDraft(val text: String) : InboundAgentRequest
 
     /** ليس طلب وكيل — يُتجاهل. */
     data object None : InboundAgentRequest
@@ -85,7 +93,7 @@ object AgentIntents {
         }
         if (action == "android.intent.action.SEND") {
             val text = sharedText?.trim().orEmpty()
-            if (text.isNotBlank()) return InboundAgentRequest.Command(text)
+            if (text.isNotBlank()) return InboundAgentRequest.SharedDraft(text)
         }
         return InboundAgentRequest.None
     }

@@ -15,6 +15,7 @@
 // AppContainer.pendingWakeRequest, consumed by CommandsScreen).
 package com.example.wakeword
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -22,10 +23,12 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import java.io.File
 
@@ -40,7 +43,7 @@ class WakeWordService : Service() {
 
         fun start(context: Context) {
             val intent = Intent(context, WakeWordService::class.java).setAction(ACTION_START)
-            context.startForegroundService(intent)
+            ContextCompat.startForegroundService(context, intent)
         }
 
         fun stop(context: Context) {
@@ -88,7 +91,8 @@ class WakeWordService : Service() {
 
     private fun startForegroundCompat() {
         val notification = buildForegroundNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        // FOREGROUND_SERVICE_TYPE_MICROPHONE أُضيف في API 30؛ قبلها الصيغة القديمة.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             startForeground(
                 NOTIFICATION_ID,
                 notification,
@@ -101,6 +105,14 @@ class WakeWordService : Service() {
     }
 
     private fun startDetector() {
+        // بوابة إذن الميكروفون هنا: الكاشف بلا Context ولا يفحص،
+        // وبدون الإذن يفشل AudioRecord بصمت/استثناء داخل الخيط.
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            stopSelf()
+            return
+        }
         val modelsDir = File(filesDir, "wakeword")
         val d = OpenWakeWordDetector(modelsDir)
         detector = d

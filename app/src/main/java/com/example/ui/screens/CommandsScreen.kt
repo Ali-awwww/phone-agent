@@ -7,7 +7,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,9 +57,12 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -67,8 +73,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -89,9 +96,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -152,6 +164,13 @@ import com.example.ui.viewmodel.ModelConnectionStatus
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.ali.theme.aliButtonShape
+import com.ali.theme.aliCardBorderStroke
+import com.ali.theme.aliPersonalityShape
+import com.ali.theme.aliAccentBorder
+import com.ali.theme.aliChipShape
+import com.example.ui.components.DialogPrimaryAction
+import com.example.ui.components.DialogSecondaryAction
 
 // v1.0.36 (A-08): الأوامر الجاهزة الأربعة فقط، بالترتيب المقرر —
 // الأوامر الستة المحذوفة تبقى متاحة بالكتابة/الصوت. القائمة هنا
@@ -163,7 +182,7 @@ internal val QUICK_PRESET_COMMANDS = listOf(
     "اعرض مهامي"
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun CommandsScreen(
     viewModel: CommandsViewModel,
@@ -180,7 +199,14 @@ fun CommandsScreen(
             appContainer.pendingInboundRequest = null
             val target = appContainer.pendingInboundResultTarget
             appContainer.pendingInboundResultTarget = null
-            viewModel.handleInboundRequest(request, target)
+            if (request is com.example.intents.InboundAgentRequest.SharedDraft) {
+                // نص مُشارَك من تطبيق آخر: مسودة في حقل الإدخال مع
+                // تركيز ولوحة مفاتيح — لا تنفيذ قبل ضغطة إرسال علي.
+                viewModel.updateInputText(request.text)
+                appContainer.focusCommandInputRequests.value++
+            } else {
+                viewModel.handleInboundRequest(request, target)
+            }
         }
         // v1.0.29 (33): فتح من إشعار كلمة التنبيه — يبدأ التقاط الصوت
         // مرة واحدة (علي قال «يا وكيل» ثم يتحدث بالأمر).
@@ -196,7 +222,23 @@ fun CommandsScreen(
         }
     }
     val context = LocalContext.current
+    // أمر سريع من الودجت: تركيز حقل الإدخال + لوحة مفاتيح فورًا.
+    val commandInputFocus = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(appContainer) {
+        appContainer?.focusCommandInputRequests?.collect { requests ->
+            if (requests > appContainer.focusCommandInputConsumed) {
+                appContainer.focusCommandInputConsumed = requests
+                runCatching { commandInputFocus.requestFocus() }
+                keyboardController?.show()
+            }
+        }
+    }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // أداء (لاغ علي 2026-12-11): نص الإدخال محلي — كل حرف كان ينسخ
+    // حالة الشاشة كاملة فيعيد تركيب المحادثة والخلفية. يُزامَن للـViewModel
+    // عند الإرسال/الشرح فقط، والتغيير الخارجي (اقتراح/مسح) يعيد ضبطه.
+    var inputText by remember(state.inputText) { mutableStateOf(state.inputText) }
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val hasOlderMessages by viewModel.hasOlderMessages.collectAsStateWithLifecycle()
     val activeTasks by viewModel.activeTasks.collectAsStateWithLifecycle()
@@ -211,20 +253,52 @@ fun CommandsScreen(
     // v1.0.29 (36): حوار حديث اليوم — من إشعار الصباح.
     val hadithDialog by viewModel.hadithDialog.collectAsStateWithLifecycle()
     var showClearChatConfirmDialog by remember { mutableStateOf(false) }
+    // 1.0.68: تصدير المحادثة — لقطة نص تُبنى مرة لحظة الضغط وتُعايَن
+    // حرفيًا قبل المشاركة؛ رسالة تصل بعدها لا تدخل المصدَّر.
+    var conversationExport by remember {
+        mutableStateOf<com.example.chat.ConversationExport.Result?>(null)
+    }
 
     // v1.0.36 (A-09): إغلاق بطاقة «العب مع الوكيل» نهائياً — يُقرأ العلم
     // المحفوظ مرة واحدة عند التركيب، ويُحفظ عند الإغلاق فلا تعود البطاقة.
     val chatUiPreferences = remember(context) { com.example.ui.ChatUiPreferences(context) }
     var playPromoDismissed by remember { mutableStateOf(chatUiPreferences.isPlayPromoDismissed()) }
 
+    // 1.0.61: أوامر مفضلة مثبّتة + بحث في المحادثة.
+    // المفضلة تُقرأ مرة عند التركيب وتُحفظ عند كل تغيير؛ النقر على
+    // رقاقة يملأ حقل الإدخال مسودة فقط — لا تنفيذ تلقائي أبدًا.
+    var favoriteCommands by remember {
+        mutableStateOf(chatUiPreferences.favoriteCommands())
+    }
+    var favoriteToDelete by remember { mutableStateOf<String?>(null) }
+    var isConversationSearchOpen by remember { mutableStateOf(false) }
+    var conversationSearchQuery by remember { mutableStateOf("") }
+
+    fun toggleFavoriteCommand(rawCommand: String) {
+        if (com.example.ui.FavoriteCommands.isFavorite(favoriteCommands, rawCommand)) {
+            favoriteCommands =
+                com.example.ui.FavoriteCommands.remove(favoriteCommands, rawCommand)
+            chatUiPreferences.saveFavoriteCommands(favoriteCommands)
+            Toast.makeText(context, "أُزيل من المفضلة", Toast.LENGTH_SHORT).show()
+        } else {
+            val result = com.example.ui.FavoriteCommands.add(favoriteCommands, rawCommand)
+            if (result is com.example.ui.FavoriteCommands.AddResult.Added) {
+                favoriteCommands = result.favorites
+                chatUiPreferences.saveFavoriteCommands(favoriteCommands)
+            }
+            Toast.makeText(
+                context,
+                com.example.ui.FavoriteCommands.addMessageAr(result),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
     // حاوية «الحالة» (v1.0.31، حكم ب): حاوية واحدة مطوية افتراضياً
     // (remember عادي — لا حاجة لحفظ الطي بين الجلسات)؛ لا حاوية أوضاع
     // في الدردشة بعد حذف الأوضاع (الأوضاع الفرعية تعيش في شريط
     // الدردشة المصغّر ومنتقي ما قبل اللعب فقط).
     var isStatusSectionExpanded by remember { mutableStateOf(false) }
-
-    // حاوية «اقتراحات جاهزة» (v1.0.31 §7.1.6): مطوية افتراضياً.
-    var isQuickPresetsExpanded by remember { mutableStateOf(false) }
 
     // منع تكدّس فقاعات الأخطاء المتكررة المتطابقة من السجلات القديمة
     val displayMessages = remember(messages) {
@@ -277,10 +351,24 @@ fun CommandsScreen(
 
     var hasInitialScrolledToBottom by remember { mutableStateOf(false) }
 
+    // 1.0.61: بحث المحادثة يصفّي العرض فقط بمطابقة عربية متسامحة —
+    // لا يمس تنفيذ الأوامر ولا الحالة الجارية، وإغلاقه يعيد الكل.
+    val isSearchingConversation =
+        isConversationSearchOpen && conversationSearchQuery.isNotBlank()
+    val visibleMessages = remember(displayMessages, isSearchingConversation, conversationSearchQuery) {
+        if (isSearchingConversation) {
+            com.example.text.filterByArabicQuery(
+                displayMessages, conversationSearchQuery
+            ) { it.text }
+        } else {
+            displayMessages
+        }
+    }
+
     fun calculateTotalChatItems(): Int {
         val headerCount = if (displayMessages.isEmpty()) 2 else 1
         return headerCount +
-            displayMessages.size +
+            visibleMessages.size +
             (if (plan != null) 1 else 0) +
             (if (showInChatExecutionBubble) 1 else 0)
     }
@@ -307,7 +395,17 @@ fun CommandsScreen(
         }
     }
 
+    // 1.0.61: عند فتح البحث أو تغييره ترجع القائمة لأعلى حتى تظهر
+    // أول نتيجة كاملة (كانت مقصوصة بموضع تمرير ما قبل التصفية).
+    LaunchedEffect(isConversationSearchOpen, conversationSearchQuery) {
+        if (isConversationSearchOpen) {
+            runCatching { listState.scrollToItem(0) }
+        }
+    }
+
     LaunchedEffect(displayMessages.size, plan != null, showInChatExecutionBubble) {
+        // أثناء البحث لا تمرير تلقائي: النتائج تبقى حيث هي.
+        if (isSearchingConversation) return@LaunchedEffect
         val totalItems = calculateTotalChatItems()
         if (totalItems > 0) {
             if (!hasInitialScrolledToBottom && displayMessages.isNotEmpty()) {
@@ -338,14 +436,16 @@ fun CommandsScreen(
                 .padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 1) شريط علوي مختصر: العنوان فقط — أزرار التحكم والحالة داخل حاوية «الحالة» أدناه (v1.0.19)
+            // 1) شريط علوي: العنوان + الأساسي الظاهر (اللعب/النطق/القائمة) —
+            // نُقلت من حاوية «الحالة» المطوية بعد لقطات 2026-12-11: كانت مخفية
+            // خلف طيّ، والشريط العلوي فارغًا بلا وظيفة.
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp),
-                shape = RoundedCornerShape(20.dp),
+                shape = aliPersonalityShape(20.dp),
                 color = AppleCardSurface,
-                border = BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.7f))
+                border = aliCardBorderStroke() ?: (BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.7f)))
             ) {
                 Row(
                     modifier = Modifier
@@ -360,21 +460,221 @@ fun CommandsScreen(
                         color = AppleTextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.weight(1f)
                     )
+                    // 1.0.70: أزرار الشريط العلوي مباشرة بلا كبسولة
+                    // داخلية — إطار واحد نظيف (تنظيف شاشة الأوامر).
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                            // تنظيف الواجهة (علي 2026-12-11): الأساسي فقط ظاهر
+                            // (اللعب + النطق)، والثانوي (ذاكرة/سلة/مسح) في قائمة واحدة.
+                            IconButton(
+                                onClick = { viewModel.playLastGameOrAsk() },
+                                modifier = Modifier.size(48.dp).testTag("header_take_over_play_button")
+                            ) {
+                                Icon(Icons.Rounded.SportsEsports, contentDescription = "تولّي اللعب", tint = AppleTeal)
+                            }
+                            IconButton(
+                                onClick = { viewModel.toggleVoiceConversationMode() },
+                                modifier = Modifier.size(48.dp).testTag("toggle_tts_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (state.voiceConversationMode) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                                    contentDescription = if (state.voiceConversationMode) "إيقاف النطق التلقائي" else "تفعيل النطق التلقائي",
+                                    tint = if (state.voiceConversationMode) AppleTeal else AppleTextSecondary
+                                )
+                            }
+                            // 1.0.61: بحث في المحادثة — قابل للطي حتى لا يزحم.
+                            IconButton(
+                                onClick = {
+                                    isConversationSearchOpen = !isConversationSearchOpen
+                                    if (!isConversationSearchOpen) {
+                                        conversationSearchQuery = ""
+                                    }
+                                },
+                                modifier = Modifier.size(48.dp).testTag("commands_search_button")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Search,
+                                    contentDescription = if (isConversationSearchOpen) {
+                                        "إغلاق بحث المحادثة"
+                                    } else {
+                                        "بحث في المحادثة"
+                                    },
+                                    tint = if (isConversationSearchOpen) {
+                                        AppleTeal
+                                    } else {
+                                        AppleTextSecondary
+                                    }
+                                )
+                            }
+                            Box {
+                                var menuOpen by remember { mutableStateOf(false) }
+                                IconButton(
+                                    onClick = { menuOpen = true },
+                                    modifier = Modifier.size(48.dp).testTag("commands_overflow_button")
+                                ) {
+                                    Icon(Icons.Rounded.MoreVert, contentDescription = "خيارات إضافية", tint = AppleTextSecondary)
+                                }
+                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (state.narrationEnabled) "إيقاف سرد الخطوات صوتياً" else "سرد الخطوات صوتياً") },
+                                        onClick = { menuOpen = false; viewModel.toggleNarration() },
+                                        modifier = Modifier.testTag("toggle_narration_button")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("الذاكرة والعادات") },
+                                        onClick = { menuOpen = false; viewModel.openMemoryHabitsDialog() },
+                                        modifier = Modifier.testTag("open_memory_habits_button")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("سلة المهملات") },
+                                        onClick = { menuOpen = false; viewModel.openTrashDialog() },
+                                        modifier = Modifier.testTag("open_trash_button")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("تصدير المحادثة") },
+                                        onClick = {
+                                            menuOpen = false
+                                            val format = java.text.SimpleDateFormat(
+                                                "HH:mm - dd/MM/yyyy", java.util.Locale.US
+                                            )
+                                            conversationExport =
+                                                com.example.chat.ConversationExport.build(
+                                                    messages = messages.map { message ->
+                                                        com.example.chat.ConversationExport.ExportMessage(
+                                                            isUser = message.sender ==
+                                                                com.example.data.local.ChatSender.USER.name,
+                                                            text = message.text,
+                                                            createdAtMs = message.createdAt
+                                                        )
+                                                    },
+                                                    hasOlderUnloaded = hasOlderMessages,
+                                                    exportedAtMs = System.currentTimeMillis(),
+                                                    formatTime = { ms ->
+                                                        format.format(java.util.Date(ms))
+                                                    }
+                                                )
+                                        },
+                                        modifier = Modifier.testTag("export_conversation_button")
+                                    )
+                                    if (messages.isNotEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text("مسح سجل الدردشة") },
+                                            onClick = { menuOpen = false; showClearChatConfirmDialog = true },
+                                            modifier = Modifier.testTag("clear_chat_button")
+                                        )
+                                    }
+                                }
+                            }
+                    }
                 }
             }
 
-            // فحص إمكانية الوصول عند الإطلاق وعرض رابط مباشر بنقرة واحدة عند توقف الخدمة
-            if (!isAccessibilityConnected && !state.isAccessibilityAlertDismissed) {
-                AccessibilityOneClickRecoveryCard(
-                    onEnableOneClick = {
-                        PermissionHelper.openAccessibilityServiceSettings(context)
-                    },
-                    onDismiss = {
-                        viewModel.dismissAccessibilityAlert()
+            // 1.0.61: شريط بحث المحادثة — يظهر عند فتحه فقط، بعدّاد
+            // نتائج صادق وزر مسح وزر إغلاق يعيد المحادثة كاملة.
+            if (isConversationSearchOpen) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = aliPersonalityShape(20.dp),
+                    color = AppleCardSurface,
+                    border = aliCardBorderStroke()
+                        ?: (BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.7f)))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = conversationSearchQuery,
+                                onValueChange = { conversationSearchQuery = it },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("conversation_search_input")
+                                    .semantics {
+                                        contentDescription = "بحث في المحادثة"
+                                    },
+                                placeholder = {
+                                    Text(
+                                        text = "ابحث في المحادثة...",
+                                        color = AppleTextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                singleLine = true,
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = AppleTextSecondary
+                                    )
+                                },
+                                trailingIcon = if (conversationSearchQuery.isNotEmpty()) {
+                                    {
+                                        IconButton(
+                                            onClick = { conversationSearchQuery = "" },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("conversation_search_clear")
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Close,
+                                                contentDescription = "مسح البحث",
+                                                tint = AppleTextSecondary
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = AppleTeal,
+                                    unfocusedBorderColor = AppleSeparator.copy(alpha = 0.5f),
+                                    focusedContainerColor = AppleCardSecondary,
+                                    unfocusedContainerColor = AppleCardSecondary,
+                                    focusedTextColor = AppleTextPrimary,
+                                    unfocusedTextColor = AppleTextPrimary
+                                ),
+                                shape = aliButtonShape()
+                            )
+                            TextButton(
+                                shape = aliButtonShape(),
+                                onClick = {
+                                    isConversationSearchOpen = false
+                                    conversationSearchQuery = ""
+                                },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("conversation_search_close"),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) {
+                                Text(
+                                    text = "إغلاق",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AppleTeal
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (conversationSearchQuery.isBlank()) {
+                                "اكتب كلمة للبحث في ${displayMessages.size} رسالة محمّلة"
+                            } else {
+                                "${visibleMessages.size} نتيجة من ${displayMessages.size} رسالة محمّلة"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AppleTextSecondary,
+                            modifier = Modifier
+                                .padding(horizontal = 6.dp)
+                                .testTag("conversation_search_count")
+                        )
                     }
-                )
+                }
             }
 
             // بطاقة التحديث الجديد عند وجود إصدار أحدث
@@ -394,14 +694,187 @@ fun CommandsScreen(
                 )
             }
 
-            // 2) حاوية «الحالة» (v1.0.19): شريط الأزرار + الشبكة + حالة النموذج — مطوية افتراضياً لتتسع المحادثة
-            CollapsibleSection(
-                title = "الحالة",
-                summary = if (isAccessibilityConnected) "متصل" else "تفعيل الأذونات",
-                expanded = isStatusSectionExpanded,
-                onToggleExpanded = { isStatusSectionExpanded = !isStatusSectionExpanded },
-                testTag = "status_section"
+            // 2) شريط حالة واحد مضغوط (1.0.70، تنظيف شاشة الأوامر):
+            // دُمجت بطاقة تحذير إمكانية الوصول وحاوية «الحالة» هنا —
+            // التحذير الحرج واضح بسطر واحد وزر إصلاح، وكل شيء جاهز
+            // يعني سطرًا واحدًا؛ التفاصيل (شبكة/نموذج/ليلي/شرح
+            // التحذير وإغلاقه) بالتوسيع. لا إخفاء لتحذير قائم.
+            val statusStripMode = com.example.ui.CommandsCleanPolicy
+                .statusStripMode(
+                    isAccessibilityConnected = isAccessibilityConnected,
+                    isAccessibilityAlertDismissed =
+                        state.isAccessibilityAlertDismissed
+                )
+            val statusCritical = statusStripMode ==
+                com.example.ui.CommandsCleanPolicy.StatusStripMode.CRITICAL
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("status_section"),
+                shape = aliPersonalityShape(16.dp),
+                color = if (statusCritical) {
+                    StatusPendingContainer
+                } else {
+                    AppleCardSurface
+                },
+                border = if (statusCritical) {
+                    BorderStroke(1.dp, StatusPending.copy(alpha = 0.8f))
+                } else {
+                    aliCardBorderStroke()
+                        ?: BorderStroke(
+                            0.8.dp, AppleSeparator.copy(alpha = 0.6f)
+                        )
+                }
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AccessibilityNew,
+                            contentDescription = null,
+                            tint = if (isAccessibilityConnected) {
+                                StatusSuccess
+                            } else {
+                                StatusPending
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = if (statusCritical) {
+                                // عنوان قصير يظهر كاملًا بجانب زر
+                                // الإصلاح؛ الشرح الكامل بالتوسيع.
+                                "إمكانية الوصول متوقفة"
+                            } else {
+                                "الحالة"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (statusCritical) {
+                                StatusPending
+                            } else {
+                                AppleTextPrimary
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (!statusCritical) {
+                            Text(
+                                text = if (isAccessibilityConnected) {
+                                    "متصل"
+                                } else {
+                                    "تفعيل الأذونات"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AppleTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (statusCritical) {
+                            Button(
+                                border = aliAccentBorder(),
+                                onClick = {
+                                    PermissionHelper
+                                        .openAccessibilityServiceSettings(
+                                            context
+                                        )
+                                },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("accessibility_one_click_link"),
+                                shape = aliButtonShape(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AppleTeal,
+                                    contentColor = AppleOnTeal
+                                ),
+                                contentPadding = PaddingValues(
+                                    horizontal = 14.dp
+                                )
+                            ) {
+                                Text(
+                                    text = "تفعيل",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                isStatusSectionExpanded =
+                                    !isStatusSectionExpanded
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("status_section_header")
+                        ) {
+                            Icon(
+                                imageVector = if (isStatusSectionExpanded) {
+                                    Icons.Rounded.ExpandLess
+                                } else {
+                                    Icons.Rounded.ExpandMore
+                                },
+                                contentDescription = if (
+                                    isStatusSectionExpanded
+                                ) {
+                                    "طي الحالة"
+                                } else {
+                                    "توسيع الحالة"
+                                },
+                                tint = AppleTeal,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                    AnimatedVisibility(visible = isStatusSectionExpanded) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (!isAccessibilityConnected) {
+                                Text(
+                                    text = "يُسقط النظام إذن الخدمة " +
+                                        "تلقائياً بعد تثبيت التحديث. " +
+                                        "فعّل خدمة «وكيل الهاتف - " +
+                                        "المساعد الذكي» لتشغيل الوكيل " +
+                                        "وقراءة الشاشة وتنفيذ الأوامر.",
+                                    style = MaterialTheme.typography
+                                        .labelSmall,
+                                    color = AppleTextPrimary,
+                                    softWrap = true
+                                )
+                                if (!state.isAccessibilityAlertDismissed) {
+                                    TextButton(
+                                        shape = aliButtonShape(),
+                                        onClick = {
+                                            viewModel
+                                                .dismissAccessibilityAlert()
+                                        },
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag(
+                                                "dismiss_accessibility_alert_button"
+                                            )
+                                    ) {
+                                        Text(
+                                            text = "إغلاق التنبيه",
+                                            color = AppleTextSecondary
+                                        )
+                                    }
+                                }
+                            }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -445,94 +918,35 @@ fun CommandsScreen(
                             )
                         }
                     }
-
-                    Surface(
-                        shape = CircleShape,
-                        color = AppleCardSecondary,
-                        border = BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.6f))
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = { viewModel.openMemoryHabitsDialog() },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("open_memory_habits_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Psychology,
-                                    contentDescription = "الذاكرة والعادات",
-                                    tint = AppleTeal
-                                )
-                            }
-                            IconButton(
-                                onClick = { viewModel.openTrashDialog() },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("open_trash_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = if (state.trashItems.isNotEmpty()) {
-                                        "سلة المهملات (${state.trashItems.size})"
-                                    } else {
-                                        "سلة المهملات"
-                                    },
-                                    tint = if (state.trashItems.isNotEmpty()) StatusPending else AppleTeal
-                                )
-                            }
-                            IconButton(
-                                onClick = { viewModel.playLastGameOrAsk() },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("header_take_over_play_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SportsEsports,
-                                    contentDescription = "تولّي اللعب",
-                                    tint = AppleTeal
-                                )
-                            }
-                            IconButton(
-                                onClick = { viewModel.toggleVoiceConversationMode() },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("toggle_tts_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (state.voiceConversationMode) {
-                                        Icons.AutoMirrored.Rounded.VolumeUp
-                                    } else {
-                                        Icons.AutoMirrored.Rounded.VolumeOff
-                                    },
-                                    contentDescription = if (state.voiceConversationMode) {
-                                        "إيقاف النطق التلقائي"
-                                    } else {
-                                        "تفعيل النطق التلقائي"
-                                    },
-                                    tint = if (state.voiceConversationMode) AppleTeal else AppleTextSecondary
-                                )
-                            }
-                            if (messages.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { showClearChatConfirmDialog = true },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("clear_chat_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteSweep,
-                                        contentDescription = "مسح سجل الدردشة",
-                                        tint = AppleTextSecondary
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
+
                 NetworkConnectivityIndicator(
                     networkTier = state.networkTier,
                     queuedCommandsCount = state.queuedCommandsCount
                 )
+
+                // Slice 3: interrupted-task resume banner.
+                state.interruptedTaskAr?.let { interruptedAr ->
+                    Surface(
+                        shape = aliPersonalityShape(16.dp),
+                        color = AppleCardSecondary,
+                        border = aliCardBorderStroke()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(interruptedAr, color = AppleTextPrimary)
+                            Row {
+                                DialogPrimaryAction(
+                                    onClick = { viewModel.resumeInterruptedTask() },
+                                    modifier = Modifier.testTag("resume_interrupted_button")
+                                ) { Text("أكمل المهمة") }
+                                DialogSecondaryAction(
+                                    onClick = { viewModel.dismissInterruptedTask() },
+                                    modifier = Modifier.testTag("dismiss_interrupted_button")
+                                ) { Text("تجاهل") }
+                            }
+                        }
+                    }
+                }
 
                 val activeError = state.activeError
                 if (activeError != null) {
@@ -574,6 +988,9 @@ fun CommandsScreen(
                     onToggle = { viewModel.setNightAgentEnabled(it) }
                 )
                 NightRunLogRow(log = nightRunLog, nightEnabled = nightAgentEnabled)
+                        }
+                    }
+                }
             }
 
 
@@ -588,7 +1005,33 @@ fun CommandsScreen(
                 contentPadding = PaddingValues(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (displayMessages.isEmpty()) {
+                if (isSearchingConversation && visibleMessages.isEmpty()) {
+                    item(key = "conversation_search_empty") {
+                        ApplePanelCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "لا نتائج مطابقة",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AppleTextPrimary
+                                )
+                                Text(
+                                    text = "لا رسالة محمّلة تطابق «$conversationSearchQuery». " +
+                                        "جرّب كلمة أخرى، أو حمّل رسائل أقدم، أو أغلق البحث " +
+                                        "لرؤية المحادثة كاملة.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = AppleTextSecondary,
+                                    softWrap = true
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (displayMessages.isEmpty() && !isSearchingConversation) {
                     item(key = "welcome_card") {
                         ApplePanelCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
@@ -612,19 +1055,7 @@ fun CommandsScreen(
                     }
                 }
 
-                if (!playPromoDismissed) {
-                    item(key = "play_promo_card") {
-                        PlayWithAgentPromoCard(
-                            onTakeOverPlayClick = { viewModel.playLastGameOrAsk() },
-                            onExplainFeatureClick = { viewModel.openPlayFeatureDialog() },
-                            compact = displayMessages.isNotEmpty(),
-                            onDismissClick = {
-                                chatUiPreferences.markPlayPromoDismissed()
-                                playPromoDismissed = true
-                            }
-                        )
-                    }
-                }
+
 
                 if (hasOlderMessages) {
                     item(key = "load_older_messages_button") {
@@ -634,8 +1065,8 @@ fun CommandsScreen(
                                 .fillMaxWidth()
                                 .height(48.dp)
                                 .testTag("load_older_messages_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, AppleSeparator)
+                            shape = aliButtonShape(),
+                            border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleSeparator))
                         ) {
                             Text(
                                 text = "تحميل رسائل أقدم",
@@ -647,16 +1078,35 @@ fun CommandsScreen(
                     }
                 }
 
-                items(displayMessages, key = { it.id }) { msg ->
+                itemsIndexed(
+                    visibleMessages,
+                    key = { _, msg -> msg.id }
+                ) { index, msg ->
                     ChatMessageBubble(
                         message = msg,
                         installedAppsByPackage = installedAppsByPackage,
                         liveActiveTasks = activeTasks,
-                        onLaunchApp = { pkg, label -> viewModel.launchAppFromChat(pkg, label) },
-                        onToggleTaskCompleted = { id, done -> viewModel.toggleTaskCompleted(id, done) },
-                        onCancelTask = { id -> viewModel.cancelTaskById(id) },
-                        onTakeOverPlayClick = { viewModel.playLastGameOrAsk() },
-                        onExplainFeatureClick = { viewModel.openPlayFeatureDialog() }
+                        onLaunchApp = remember(viewModel) { { pkg: String, label: String -> viewModel.launchAppFromChat(pkg, label) } },
+                        onToggleTaskCompleted = remember(viewModel) { { id: Long, done: Boolean -> viewModel.toggleTaskCompleted(id, done) } },
+                        onCancelTask = remember(viewModel) { { id: Long -> viewModel.cancelTaskById(id) } },
+                        onTakeOverPlayClick = remember(viewModel) { { viewModel.playLastGameOrAsk() } },
+                        onExplainFeatureClick = remember(viewModel) { { viewModel.openPlayFeatureDialog() } },
+                        isFavoriteCommand = com.example.ui.FavoriteCommands
+                            .isFavorite(favoriteCommands, msg.text),
+                        onToggleFavoriteCommand = { toggleFavoriteCommand(it) },
+                        // 1.0.70: اسم الوكيل عند تغيّر المتحدث فقط؛
+                        // الأنواع الخاصة عنوانها معلومة فيظهر دائمًا.
+                        showSenderHeader = com.example.ui.CommandsCleanPolicy
+                            .showSenderHeader(
+                                previousSender = visibleMessages
+                                    .getOrNull(index - 1)?.sender,
+                                sender = msg.sender,
+                                isSpecialLabel = msg.messageType in setOf(
+                                    ChatMessageType.STOPPED.name,
+                                    ChatMessageType.SCREEN_READ.name,
+                                    ChatMessageType.GAME_STATUS.name
+                                )
+                            )
                     )
                 }
 
@@ -722,46 +1172,98 @@ fun CommandsScreen(
                 )
             }
 
-            // 5) حاوية «اقتراحات جاهزة» (v1.0.31 §7.1.6): مطوية
-            // افتراضياً — نفس الأوامر الأربعة (v1.0.36 A-08) ونفس النقر، بلا زحام.
-            CollapsibleSection(
-                title = "اقتراحات جاهزة",
-                summary = "${quickSuggestions.size} أوامر جاهزة",
-                expanded = isQuickPresetsExpanded,
-                onToggleExpanded = { isQuickPresetsExpanded = !isQuickPresetsExpanded },
-                testTag = "quick_presets_container"
+            // 5) صف أوامر سريعة واحد (1.0.70، تنظيف شاشة الأوامر):
+            // المفضلة (نجمة) والاقتراحات الجاهزة مدمجة بلا ازدواج —
+            // كانت حاوية اقتراحات دائمة + رقائق مفضلة في مكانين.
+            // يختفي عند الكتابة أو فتح البحث. كل رقاقة مسودة في
+            // حقل الإدخال بلا تنفيذ (الاقتراحات كانت تُنفَّذ فورًا؛
+            // صارت مسودة كالمفضلة — إرسال علي هو التنفيذ). ضغط
+            // مطوّل على مفضلة يحذفها بتأكيد كما كان.
+            val quickCommands = com.example.ui.CommandsCleanPolicy
+                .mergedQuickCommands(favoriteCommands, quickSuggestions)
+            if (com.example.ui.CommandsCleanPolicy.quickRowVisible(
+                    inputText = inputText,
+                    isSearchOpen = isConversationSearchOpen
+                ) && quickCommands.isNotEmpty()
             ) {
                 LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quick_commands_row"),
+                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items(quickSuggestions, key = { it }) { suggestion ->
-                        FilterChip(
-                            selected = false,
-                            enabled = !isAnyTaskRunning,
-                            onClick = {
-                                viewModel.analyzeAndPlanCommand(suggestion)
-                            },
-                            modifier = Modifier.heightIn(min = 38.dp),
-                            shape = CircleShape,
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = AppleCardSecondary,
-                                labelColor = AppleTextPrimary,
-                                disabledContainerColor = AppleCardSecondary.copy(alpha = 0.5f),
-                                disabledLabelColor = AppleTextSecondary
-                            ),
-                            border = BorderStroke(0.75.dp, AppleSeparator.copy(alpha = 0.65f)),
-                            label = {
+                    items(quickCommands, key = { it.text }) { quick ->
+                        Surface(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .widthIn(max = 260.dp)
+                                .combinedClickable(
+                                    onClick = {
+                                        inputText = quick.text
+                                        viewModel.updateInputText(quick.text)
+                                        runCatching {
+                                            commandInputFocus.requestFocus()
+                                        }
+                                        keyboardController?.show()
+                                    },
+                                    onLongClick = {
+                                        if (quick.isFavorite) {
+                                            favoriteToDelete = quick.text
+                                        }
+                                    }
+                                )
+                                .semantics {
+                                    contentDescription = if (quick.isFavorite) {
+                                        "أمر مفضل: ${quick.text} — انقر " +
+                                            "لوضعه مسودة، وضغط مطوّل لحذفه"
+                                    } else {
+                                        "اقتراح جاهز: ${quick.text} — " +
+                                            "انقر لوضعه مسودة"
+                                    }
+                                }
+                                .testTag(
+                                    if (quick.isFavorite) {
+                                        "favorite_chip_${quick.text}"
+                                    } else {
+                                        "preset_chip_${quick.text}"
+                                    }
+                                ),
+                            shape = aliChipShape(),
+                            color = AppleCardSecondary,
+                            border = aliCardBorderStroke()
+                                ?: (BorderStroke(
+                                    0.75.dp,
+                                    AppleSeparator.copy(alpha = 0.65f)
+                                ))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(
+                                    horizontal = 12.dp, vertical = 12.dp
+                                ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (quick.isFavorite) {
+                                        Icons.Rounded.Star
+                                    } else {
+                                        Icons.Rounded.AutoAwesome
+                                    },
+                                    contentDescription = null,
+                                    tint = AppleTeal,
+                                    modifier = Modifier.size(18.dp)
+                                )
                                 Text(
-                                    text = suggestion,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    text = quick.text,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AppleTextPrimary,
                                     maxLines = 1,
-                                    softWrap = false
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        )
+                        }
                     }
                 }
             }
@@ -771,7 +1273,7 @@ fun CommandsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp),
-                shape = RoundedCornerShape(24.dp),
+                shape = aliPersonalityShape(24.dp),
                 color = AppleCardSurface,
                 border = BorderStroke(
                     0.9.dp,
@@ -786,7 +1288,7 @@ fun CommandsScreen(
                             } else {
                                 "جارٍ الاستماع... اضغط زر الإيقاف لإنهاء التسجيل"
                             },
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = StatusCancelled,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                         )
@@ -801,19 +1303,21 @@ fun CommandsScreen(
                     // يمتد على كامل عرض الصف مع الميكروفون والإرسال فقط.
                     // v1.0.31 (§7.1.5): زر «شرح ذكي» واحد يستخدم الإدخال
                     // الرئيسي (لا حقل خاص به).
-                    Row(
+                    // تنظيف الواجهة: «شرح ذكي» يظهر فقط عند وجود نص، لا صف فارغ دائم.
+                    if (inputText.isNotBlank()) Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 6.dp),
                         horizontalArrangement = Arrangement.Start
                     ) {
                         Button(
-                            onClick = { viewModel.explainSmart(state.inputText) },
-                            enabled = state.inputText.isNotBlank() && !isAnyTaskRunning,
+                            border = aliAccentBorder(),
+                            onClick = { viewModel.explainSmart(inputText) },
+                            enabled = inputText.isNotBlank() && !isAnyTaskRunning,
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("smart_explain_button"),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = aliButtonShape(),
                             contentPadding = PaddingValues(horizontal = 12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = AppleCardSecondary,
@@ -824,7 +1328,7 @@ fun CommandsScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.smart_explain_title),
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 softWrap = false
@@ -863,10 +1367,11 @@ fun CommandsScreen(
                         }
 
                         OutlinedTextField(
-                            value = state.inputText,
-                            onValueChange = { viewModel.updateInputText(it) },
+                            value = inputText,
+                            onValueChange = { inputText = it },
                             modifier = Modifier
                                 .weight(1f)
+                                .focusRequester(commandInputFocus)
                                 .testTag("chat_text_input"),
                             placeholder = {
                                 Text(
@@ -881,7 +1386,8 @@ fun CommandsScreen(
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(
                                 onSend = {
-                                    if (state.inputText.isNotBlank() && !isAnyTaskRunning) {
+                                    if (inputText.isNotBlank() && !isAnyTaskRunning) {
+                                        viewModel.updateInputText(inputText)
                                         viewModel.analyzeAndPlanCommand()
                                     }
                                 }
@@ -894,13 +1400,14 @@ fun CommandsScreen(
                                 focusedTextColor = AppleTextPrimary,
                                 unfocusedTextColor = AppleTextPrimary
                             ),
-                            shape = RoundedCornerShape(20.dp)
+                            shape = aliButtonShape()
                         )
 
                         // v1.0.31 (§7.3.1): أثناء تنفيذ أي مهمة يتحول زر
                         // الإرسال إلى زر إيقاف — هو الإيقاف الوحيد الظاهر.
                         if (isAnyTaskRunning) {
                             Surface(
+                                border = aliCardBorderStroke(),
                                 shape = CircleShape,
                                 color = StatusCancelledContainer
                             ) {
@@ -919,16 +1426,20 @@ fun CommandsScreen(
                             }
                         } else {
                             Surface(
+                                border = aliCardBorderStroke(),
                                 shape = CircleShape,
-                                color = if (state.inputText.isNotBlank()) {
+                                color = if (inputText.isNotBlank()) {
                                     AppleTeal
                                 } else {
                                     AppleCardSecondary
                                 }
                             ) {
                                 IconButton(
-                                    onClick = { viewModel.analyzeAndPlanCommand() },
-                                    enabled = state.inputText.isNotBlank(),
+                                    onClick = {
+                                        viewModel.updateInputText(inputText)
+                                        viewModel.analyzeAndPlanCommand()
+                                    },
+                                    enabled = inputText.isNotBlank(),
                                     modifier = Modifier
                                         .size(48.dp)
                                         .testTag("chat_send_button")
@@ -936,7 +1447,7 @@ fun CommandsScreen(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.Send,
                                         contentDescription = "إرسال",
-                                        tint = if (state.inputText.isNotBlank()) {
+                                        tint = if (inputText.isNotBlank()) {
                                             AppleOnTeal
                                         } else {
                                             AppleTextSecondary
@@ -949,6 +1460,67 @@ fun CommandsScreen(
                 }
             }
         }
+    }
+
+    // 1.0.61: تأكيد حذف أمر مفضل (ضغط مطوّل على رقاقته).
+    favoriteToDelete?.let { favorite ->
+        AlertDialog(
+            shape = aliPersonalityShape(28.dp),
+            onDismissRequest = { favoriteToDelete = null },
+            containerColor = AppleCardSurface,
+            titleContentColor = AppleTextPrimary,
+            textContentColor = AppleTextPrimary,
+            title = {
+                Text(
+                    text = "حذف من المفضلة؟",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "«${com.example.ui.FavoriteCommands.clean(favorite)}» " +
+                        "سيُحذف من رقائق الأوامر السريعة. الأمر نفسه في " +
+                        "المحادثة لا يتأثر.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    border = aliAccentBorder(),
+                    shape = aliButtonShape(),
+                    onClick = {
+                        favoriteCommands = com.example.ui.FavoriteCommands
+                            .remove(favoriteCommands, favorite)
+                        chatUiPreferences.saveFavoriteCommands(favoriteCommands)
+                        favoriteToDelete = null
+                        Toast.makeText(context, "حُذف من المفضلة", Toast.LENGTH_SHORT)
+                            .show()
+                    },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("confirm_delete_favorite"),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StatusCancelled,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("حذف", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    shape = aliButtonShape(),
+                    onClick = { favoriteToDelete = null },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("cancel_delete_favorite"),
+                    border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleSeparator))
+                ) {
+                    Text("إلغاء", color = AppleTextPrimary)
+                }
+            }
+        )
     }
 
     state.pendingApprovalStep?.let { step ->
@@ -979,6 +1551,7 @@ fun CommandsScreen(
     // «من Play Store» قبل أي خطوة تثبيت. الرفض أو الإغلاق = إلغاء، بلا تنفيذ.
     state.pendingInstallConsent?.let { consent ->
         AlertDialog(
+            shape = aliPersonalityShape(28.dp),
             onDismissRequest = { viewModel.declineInstallConsent() },
             containerColor = AppleCardSurface,
             titleContentColor = AppleTextPrimary,
@@ -998,6 +1571,8 @@ fun CommandsScreen(
             },
             confirmButton = {
                 Button(
+                    border = aliAccentBorder(),
+                    shape = aliButtonShape(),
                     onClick = { viewModel.confirmInstallConsent() },
                     modifier = Modifier
                         .height(48.dp)
@@ -1012,11 +1587,12 @@ fun CommandsScreen(
             },
             dismissButton = {
                 OutlinedButton(
+                    shape = aliButtonShape(),
                     onClick = { viewModel.declineInstallConsent() },
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("cancel_install_button"),
-                    border = BorderStroke(1.dp, AppleSeparator)
+                    border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleSeparator))
                 ) {
                     Text("إلغاء", color = AppleTextPrimary)
                 }
@@ -1024,8 +1600,36 @@ fun CommandsScreen(
         )
     }
 
+    conversationExport?.let { export ->
+        com.example.ui.components.ConversationExportDialog(
+            previewText = export.text,
+            isEmpty = export.isEmpty,
+            onShare = {
+                val send = android.content.Intent(
+                    android.content.Intent.ACTION_SEND
+                ).apply {
+                    type = "text/plain"
+                    putExtra(
+                        android.content.Intent.EXTRA_SUBJECT,
+                        "محادثة وكيل الهاتف"
+                    )
+                    putExtra(android.content.Intent.EXTRA_TEXT, export.text)
+                }
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent.createChooser(
+                            send, "مشاركة المحادثة"
+                        )
+                    )
+                }
+            },
+            onDismiss = { conversationExport = null }
+        )
+    }
+
     if (showClearChatConfirmDialog) {
         AlertDialog(
+            shape = aliPersonalityShape(28.dp),
             onDismissRequest = { showClearChatConfirmDialog = false },
             containerColor = AppleCardSurface,
             titleContentColor = StatusCancelled,
@@ -1045,6 +1649,8 @@ fun CommandsScreen(
             },
             confirmButton = {
                 Button(
+                    border = aliAccentBorder(),
+                    shape = aliButtonShape(),
                     onClick = {
                         showClearChatConfirmDialog = false
                         viewModel.clearChatHistory()
@@ -1062,11 +1668,12 @@ fun CommandsScreen(
             },
             dismissButton = {
                 OutlinedButton(
+                    shape = aliButtonShape(),
                     onClick = { showClearChatConfirmDialog = false },
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("cancel_clear_chat_button"),
-                    border = BorderStroke(1.dp, AppleSeparator)
+                    border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleSeparator))
                 ) {
                     Text("إلغاء", color = AppleTextPrimary)
                 }
@@ -1076,6 +1683,7 @@ fun CommandsScreen(
 
     state.pendingTaskCancelConfirmation?.let { taskToCancel ->
         AlertDialog(
+            shape = aliPersonalityShape(28.dp),
             onDismissRequest = { viewModel.dismissTaskCancellationConfirmation() },
             containerColor = AppleCardSurface,
             titleContentColor = StatusPending,
@@ -1095,6 +1703,8 @@ fun CommandsScreen(
             },
             confirmButton = {
                 Button(
+                    border = aliAccentBorder(),
+                    shape = aliButtonShape(),
                     onClick = { viewModel.confirmTaskCancellation() },
                     modifier = Modifier
                         .height(48.dp)
@@ -1109,11 +1719,12 @@ fun CommandsScreen(
             },
             dismissButton = {
                 OutlinedButton(
+                    shape = aliButtonShape(),
                     onClick = { viewModel.dismissTaskCancellationConfirmation() },
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("dismiss_cancel_task_button"),
-                    border = BorderStroke(1.dp, AppleSeparator)
+                    border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleSeparator))
                 ) {
                     Text("إبقاء العنصر", color = AppleTextPrimary)
                 }
@@ -1224,7 +1835,7 @@ private fun CompactErrorCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("compact_error_card"),
-        shape = RoundedCornerShape(14.dp),
+        shape = aliPersonalityShape(14.dp),
         color = StatusCancelledContainer,
         border = BorderStroke(1.5.dp, StatusCancelled)
     ) {
@@ -1252,7 +1863,7 @@ private fun CompactErrorCard(
                     )
                     Text(
                         text = error.titleAr,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         color = StatusCancelled,
                         maxLines = 1,
@@ -1276,16 +1887,16 @@ private fun CompactErrorCard(
 
             Text(
                 text = error.summaryAr,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = AppleTextPrimary,
                 softWrap = true
             )
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
+                shape = aliPersonalityShape(12.dp),
                 color = AppleBgNavy.copy(alpha = 0.6f),
-                border = BorderStroke(1.dp, AppleSeparator.copy(alpha = 0.55f))
+                border = aliCardBorderStroke() ?: (BorderStroke(1.dp, AppleSeparator.copy(alpha = 0.55f)))
             ) {
                 Row(
                     modifier = Modifier
@@ -1295,13 +1906,14 @@ private fun CompactErrorCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Button(
+                        border = aliAccentBorder(),
                         onClick = onRetry,
                         enabled = !isRetrying,
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
                             .testTag("error_retry_button"),
-                        shape = MaterialTheme.shapes.small,
+                        shape = aliButtonShape(),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AppleTeal,
                             contentColor = AppleOnTeal
@@ -1328,8 +1940,8 @@ private fun CompactErrorCard(
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("error_details_toggle_button"),
-                            shape = MaterialTheme.shapes.small,
-                            border = BorderStroke(1.dp, AppleSeparator),
+                            shape = aliButtonShape(),
+                            border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleSeparator)),
                             contentPadding = PaddingValues(horizontal = 12.dp)
                         ) {
                             Icon(
@@ -1358,9 +1970,9 @@ private fun CompactErrorCard(
                     if (error.technicalDetails.isNotBlank()) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.small,
+                            shape = aliPersonalityShape(8.dp),
                             color = AppleBgNavy,
-                            border = BorderStroke(1.dp, AppleSeparator)
+                            border = aliCardBorderStroke() ?: (BorderStroke(1.dp, AppleSeparator))
                         ) {
                             Text(
                                 text = error.technicalDetails,
@@ -1426,7 +2038,7 @@ fun NetworkConnectivityIndicator(
         modifier = modifier
             .fillMaxWidth()
             .testTag("network_connectivity_indicator"),
-        shape = RoundedCornerShape(12.dp),
+        shape = aliPersonalityShape(12.dp),
         color = style.bgColor,
         border = BorderStroke(0.8.dp, style.borderColor)
     ) {
@@ -1531,7 +2143,7 @@ fun ModelConnectionCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("model_connection_card"),
-        shape = RoundedCornerShape(14.dp),
+        shape = aliPersonalityShape(14.dp),
         color = containerColor,
         border = BorderStroke(1.dp, borderColor)
     ) {
@@ -1606,7 +2218,7 @@ fun ModelConnectionCard(
                             )
                             Text(
                                 text = statusNoticeAr.ifBlank { "جارٍ فحص اتصال النموذج بـ Gemini..." },
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = AppleTeal,
                                 maxLines = 2,
@@ -1657,7 +2269,7 @@ fun ModelConnectionCard(
                                 } else {
                                     "اتصال النموذج لم يُفحص بعد"
                                 },
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = AppleTextSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1669,9 +2281,9 @@ fun ModelConnectionCard(
                 Spacer(Modifier.width(6.dp))
 
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = aliPersonalityShape(10.dp),
                     color = AppleBgNavy.copy(alpha = 0.65f),
-                    border = BorderStroke(1.dp, AppleSeparator.copy(alpha = 0.6f))
+                    border = aliCardBorderStroke() ?: (BorderStroke(1.dp, AppleSeparator.copy(alpha = 0.6f)))
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
@@ -1716,15 +2328,15 @@ fun ModelConnectionCard(
                     if (status is ModelConnectionStatus.Disconnected) {
                         Text(
                             text = status.explanationAr,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = AppleTextPrimary,
                             softWrap = true
                         )
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.small,
+                            shape = aliPersonalityShape(8.dp),
                             color = AppleBgNavy,
-                            border = BorderStroke(1.dp, AppleSeparator)
+                            border = aliCardBorderStroke() ?: (BorderStroke(1.dp, AppleSeparator))
                         ) {
                             Text(
                                 text = status.exactError,
@@ -1737,7 +2349,7 @@ fun ModelConnectionCard(
                     } else if (status is ModelConnectionStatus.Connected) {
                         Text(
                             text = status.detailsAr,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = AppleTextPrimary,
                             softWrap = true
                         )
@@ -1746,9 +2358,9 @@ fun ModelConnectionCard(
                     if (lastModelTraceAr.isNotBlank()) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.small,
+                            shape = aliPersonalityShape(8.dp),
                             color = AppleBgNavy,
-                            border = BorderStroke(1.dp, AppleSeparator)
+                            border = aliCardBorderStroke() ?: (BorderStroke(1.dp, AppleSeparator))
                         ) {
                             Text(
                                 text = lastModelTraceAr,
@@ -1765,9 +2377,9 @@ fun ModelConnectionCard(
                     if (modelUsageSummaryAr.isNotBlank()) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.small,
+                            shape = aliPersonalityShape(8.dp),
                             color = AppleBgNavy,
-                            border = BorderStroke(1.dp, AppleSeparator)
+                            border = aliCardBorderStroke() ?: (BorderStroke(1.dp, AppleSeparator))
                         ) {
                             Text(
                                 text = modelUsageSummaryAr,
@@ -1787,9 +2399,9 @@ fun ModelConnectionCard(
                     if (modelUsageBreakdownAr.isNotBlank()) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.small,
+                            shape = aliPersonalityShape(8.dp),
                             color = AppleBgNavy,
-                            border = BorderStroke(1.dp, AppleSeparator)
+                            border = aliCardBorderStroke() ?: (BorderStroke(1.dp, AppleSeparator))
                         ) {
                             Text(
                                 text = modelUsageBreakdownAr,
@@ -1822,9 +2434,9 @@ private fun DebugAppCheckTokenBox(
     val clipboardManager = LocalClipboardManager.current
 
     Surface(
-        shape = MaterialTheme.shapes.small,
+        shape = aliPersonalityShape(8.dp),
         color = AppleBgNavy,
-        border = BorderStroke(1.dp, AppleSeparator)
+        border = aliCardBorderStroke() ?: (BorderStroke(1.dp, AppleSeparator))
     ) {
         Column(
             modifier = Modifier
@@ -1850,7 +2462,7 @@ private fun DebugAppCheckTokenBox(
                     )
                     Text(
                         text = "رمز تصحيح App Check (المعاينة):",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = AppleTeal,
                         maxLines = 1,
@@ -1858,6 +2470,7 @@ private fun DebugAppCheckTokenBox(
                     )
                 }
                 Button(
+                    border = aliAccentBorder(),
                     onClick = {
                         clipboardManager.setText(AnnotatedString(appCheckDebugToken))
                         Toast.makeText(context, "تم نسخ رمز التصحيح إلى الحافظة", Toast.LENGTH_SHORT).show()
@@ -1865,7 +2478,7 @@ private fun DebugAppCheckTokenBox(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("copy_debug_token_button"),
-                    shape = MaterialTheme.shapes.small,
+                    shape = aliButtonShape(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppleTeal,
                         contentColor = AppleOnTeal
@@ -1889,7 +2502,8 @@ private fun DebugAppCheckTokenBox(
             }
 
             Surface(
-                shape = MaterialTheme.shapes.small,
+                border = aliCardBorderStroke(),
+                shape = aliPersonalityShape(8.dp),
                 color = AppleCardSurface,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1919,80 +2533,6 @@ private fun DebugAppCheckTokenBox(
 }
 
 @Composable
-private fun CollapsibleSection(
-    title: String,
-    summary: String,
-    expanded: Boolean,
-    onToggleExpanded: () -> Unit,
-    testTag: String,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag(testTag),
-        shape = RoundedCornerShape(16.dp),
-        color = AppleCardSurface,
-        border = BorderStroke(0.8.dp, AppleSeparator.copy(alpha = 0.6f))
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggleExpanded)
-                    .testTag("${testTag}_header"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = AppleTextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (summary.isNotBlank()) {
-                        Text(
-                            text = summary,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AppleTextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) "طي" else "توسيع",
-                    tint = AppleTeal,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-            AnimatedVisibility(visible = expanded) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    content()
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun UndoLastTrashBanner(
     count: Int,
     onUndo: () -> Unit,
@@ -2003,7 +2543,7 @@ private fun UndoLastTrashBanner(
         modifier = modifier
             .fillMaxWidth()
             .testTag("undo_last_trash_banner"),
-        shape = RoundedCornerShape(14.dp),
+        shape = aliPersonalityShape(14.dp),
         color = StatusPendingContainer,
         border = BorderStroke(1.dp, StatusPending.copy(alpha = 0.7f))
     ) {
@@ -2019,7 +2559,7 @@ private fun UndoLastTrashBanner(
         ) {
             Text(
                 text = "نُقل $count عنصر إلى سلة 7 أيام",
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = AppleTextPrimary,
                 modifier = Modifier.fillMaxWidth(),
@@ -2032,11 +2572,12 @@ private fun UndoLastTrashBanner(
                 verticalAlignment = Alignment.CenterVertically
             ) {
             Button(
+                border = aliAccentBorder(),
                 onClick = onUndo,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("undo_last_trash_button"),
-                shape = RoundedCornerShape(12.dp),
+                shape = aliButtonShape(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppleTeal,
                     contentColor = AppleOnTeal
@@ -2056,109 +2597,12 @@ private fun UndoLastTrashBanner(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("banner_open_trash_button"),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(0.8.dp, AppleSeparator),
+                shape = aliButtonShape(),
+                border = aliAccentBorder() ?: (BorderStroke(0.8.dp, AppleSeparator)),
                 contentPadding = PaddingValues(horizontal = 10.dp)
             ) {
                 Text("السلة", color = AppleTeal, maxLines = 1)
             }
-            }
-        }
-    }
-}
-
-@Composable
-fun AccessibilityOneClickRecoveryCard(
-    onEnableOneClick: () -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("accessibility_recovery_card"),
-        shape = RoundedCornerShape(16.dp),
-        color = StatusPendingContainer,
-        border = BorderStroke(1.dp, StatusPending.copy(alpha = 0.8f))
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AccessibilityNew,
-                        contentDescription = "خدمة إمكانية الوصول متوقفة",
-                        tint = StatusPending,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Text(
-                        text = "خدمة إمكانية الوصول متوقفة",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = StatusPending,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("dismiss_accessibility_alert_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "إغلاق التنبيه",
-                        tint = AppleTextSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            Text(
-                text = "يُسقط النظام إذن الخدمة تلقائياً بعد تثبيت التحديث. فعّل خدمة «وكيل الهاتف - المساعد الذكي» لتشغيل الوكيل وقراءة الشاشة وتنفيذ الأوامر.",
-                style = MaterialTheme.typography.bodySmall,
-                color = AppleTextPrimary,
-                softWrap = true
-            )
-
-            Button(
-                onClick = onEnableOneClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("accessibility_one_click_link"),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AppleTeal,
-                    contentColor = AppleOnTeal
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.AccessibilityNew,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "تفعيل خدمة الوكيل",
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }
@@ -2176,7 +2620,7 @@ fun InAppUpdateCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("in_app_update_card"),
-        shape = RoundedCornerShape(16.dp),
+        shape = aliPersonalityShape(16.dp),
         color = StatusSuccessContainer,
         border = BorderStroke(1.2.dp, StatusSuccess.copy(alpha = 0.85f))
     ) {
@@ -2204,7 +2648,7 @@ fun InAppUpdateCard(
                     )
                     Text(
                         text = "يوجد تحديث جديد ${info.latestVersion}",
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         color = StatusSuccess,
                         maxLines = 1,
@@ -2215,7 +2659,7 @@ fun InAppUpdateCard(
                 IconButton(
                     onClick = onDismissClick,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(48.dp)
                         .testTag("dismiss_update_card_button")
                 ) {
                     Icon(
@@ -2229,7 +2673,7 @@ fun InAppUpdateCard(
 
             Text(
                 text = info.changelogLine,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = AppleTextPrimary,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
@@ -2240,12 +2684,13 @@ fun InAppUpdateCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
+                    border = aliAccentBorder(),
                     onClick = onUpdateClick,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
                         .testTag("update_action_button"),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = aliButtonShape(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppleTeal,
                         contentColor = AppleOnTeal
@@ -2270,8 +2715,8 @@ fun InAppUpdateCard(
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("mute_update_today_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, AppleSeparator)
+                    shape = aliButtonShape(),
+                    border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleSeparator))
                 ) {
                     Text(
                         text = "لا تذكرني اليوم",
@@ -2301,9 +2746,9 @@ private fun NightAgentToggleRow(
         modifier = modifier
             .fillMaxWidth()
             .testTag("night_agent_toggle_row"),
-        shape = RoundedCornerShape(12.dp),
+        shape = aliPersonalityShape(12.dp),
         color = AppleCardSecondary,
-        border = BorderStroke(0.8.dp, AppleSeparator.copy(alpha = 0.6f))
+        border = aliCardBorderStroke() ?: (BorderStroke(0.8.dp, AppleSeparator.copy(alpha = 0.6f)))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -2328,7 +2773,7 @@ private fun NightAgentToggleRow(
                         "متوقف — لا عمل ليلي حتى تفعّله. التذكيرات بعد الإقلاع " +
                             "تعمل دائماً دون هذا المفتاح."
                     },
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = AppleTextSecondary
                 )
             }
@@ -2359,9 +2804,9 @@ private fun NightRunLogRow(
         modifier = modifier
             .fillMaxWidth()
             .testTag("night_run_log_row"),
-        shape = RoundedCornerShape(12.dp),
+        shape = aliPersonalityShape(12.dp),
         color = AppleCardSecondary,
-        border = BorderStroke(0.8.dp, AppleSeparator.copy(alpha = 0.6f))
+        border = aliCardBorderStroke() ?: (BorderStroke(0.8.dp, AppleSeparator.copy(alpha = 0.6f)))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -2397,7 +2842,7 @@ private fun NightRunLogRow(
                                 "فائت ${log.missedCount} · تم تخطيه ${log.skippedCount}"
                         }
                     },
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = AppleTextSecondary
                 )
                 if (ranTonight && log.hasSummary) {
@@ -2406,7 +2851,7 @@ private fun NightRunLogRow(
                     Text(
                         text = "ملخص اليوم مُجهز $preparedTime — ${log.summaryTaskCount} مهام · " +
                             "${log.summaryReminderCount} تذكيرات · ${log.summaryMessageCount} رسائل",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = AppleTextSecondary
                     )
                 }
@@ -2419,7 +2864,7 @@ private fun NightRunLogRow(
                                 "${log.updateLatestVersion ?: ""} — ستظهر بطاقته في المحادثة."
                             else -> "التحديث: لا يوجد تحديث جديد."
                         },
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = AppleTextSecondary
                     )
                 }
@@ -2427,21 +2872,21 @@ private fun NightRunLogRow(
                     Text(
                         text = "تنبيه: ${log.duplicateCodeCount} مهمة أُسقطت لرمز طلب مكرر — " +
                             "مهام مختلفة تشترك في رمز المنبه نفسه، بالوقت نفسه أو بأوقات مختلفة.",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = StatusPending
                     )
                 }
                 if (ranTonight && !log.exactAlarmAvailable) {
                     Text(
                         text = "تنبيه: إذن المنبه الدقيق غير ممنوح — تُجدول التذكيرات بلا دقة.",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = StatusPending
                     )
                 }
                 if (log.hasError) {
                     Text(
                         text = "خطأ في آخر تشغيل: ${log.errorMessage}",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = StatusPending
                     )
                 }

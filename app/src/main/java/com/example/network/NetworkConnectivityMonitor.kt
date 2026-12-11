@@ -82,6 +82,9 @@ class NetworkConnectivityMonitor(
     }
 
     companion object {
+        // TelephonyManager.NETWORK_TYPE_GSM أُضيف في API 25 (minSdk 24)؛
+        // قيمته الثابتة في المنصة 16، فتُستعمل مباشرة ليعمل على API 24 أيضًا.
+        private const val NETWORK_TYPE_GSM = 16
         const val WEAK_DOWNSTREAM_THRESHOLD_KBPS = 400
         const val WEAK_UPSTREAM_THRESHOLD_KBPS = 150
 
@@ -130,7 +133,7 @@ class NetworkConnectivityMonitor(
                 subtype == TelephonyManager.NETWORK_TYPE_CDMA ||
                 subtype == TelephonyManager.NETWORK_TYPE_1xRTT ||
                 subtype == TelephonyManager.NETWORK_TYPE_IDEN ||
-                subtype == TelephonyManager.NETWORK_TYPE_GSM
+                subtype == NETWORK_TYPE_GSM
         }
     }
 }

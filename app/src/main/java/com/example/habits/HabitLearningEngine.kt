@@ -108,9 +108,10 @@ class HabitLearningEngine(
             var lastPkgTs = 0L
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
-                val isForeground = event.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
-                    @Suppress("DEPRECATION")
-                    (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND)
+                // ACTIVITY_RESUMED (API 29) هو القيمة نفسها 1 كـ MOVE_TO_FOREGROUND؛
+                // الاسم القديم يعمل على كل الإصدارات فلا حاجة لثابت أحدث من minSdk.
+                @Suppress("DEPRECATION")
+                val isForeground = event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
                 if (!isForeground) continue
                 val pkg = event.packageName ?: continue
                 if (pkg == appContext.packageName || isIgnoredSystemPackage(pkg)) continue

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- أيقونة أحادية اللون للثيمات (Android 13+): رأس وكيل بسيط،
+     العينان فراغان بقاعدة evenOdd حتى يلوّنها النظام بلون الثيم. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M54,18 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0
+            M52,24 h4 v8 h-4 z
+            M30,38 a10,10 0 0,1 10,-10 h28 a10,10 0 0,1 10,10 v30 a10,10 0 0,1 -10,10 h-28 a10,10 0 0,1 -10,-10 z
+            M42,52 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0
+            M66,52 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0
+            M44,68 h20 a3,3 0 0,1 0,6 h-20 a3,3 0 0,1 0,-6 z"
+        android:fillType="evenOdd" />
+</vector>

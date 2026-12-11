@@ -15,6 +15,8 @@
 // A model that fails verification is deleted and never used.
 package com.example.wakeword
 
+import androidx.core.content.edit
+
 import android.content.Context
 import com.example.voice.SpokenIdeaTranscriber
 import com.example.voice.TranscriptionResult
@@ -72,12 +74,17 @@ class VoskTranscriber(
         } catch (e: Exception) {
             return null
         }
+        // Slice 4: decode AAC/mp4/WAV to 16kHz mono PCM16 first — feeding
+        // container bytes to Vosk (the old behaviour) always yielded empty.
+        val pcm = com.example.voice.AudioPcmDecoder.decodeToPcm16kMono(audioBytes, mimeType)
+            ?: return null
         return try {
-            // The app records AAC (m4a); Vosk takes raw PCM. The caller
-            // passes decoded PCM here — if the bytes are not PCM, the
-            // recognizer returns an empty result and we return null
-            // rather than a hallucinated transcript.
-            recognizer.acceptWaveForm(audioBytes, audioBytes.size)
+            var offset = 0
+            while (offset < pcm.size) {
+                val n = minOf(32_000, pcm.size - offset)
+                recognizer.acceptWaveForm(pcm.copyOfRange(offset, offset + n), n)
+                offset += n
+            }
             val json = recognizer.finalResult
             val text = extractText(json)
             text?.takeIf { it.isNotBlank() }?.let { TranscriptionResult(it) }
@@ -213,7 +220,9 @@ object VoskModelDownloader {
             }
             // Record the verified hash for the next launch.
             context.getSharedPreferences("wakeel_wakeword_settings", Context.MODE_PRIVATE)
-                .edit().putString("vosk_model_sha256", sha256).commit()
+                .edit(commit = true) {
+                    putString("vosk_model_sha256", sha256)
+                }
             zipFile.delete()
             return sha256
         } catch (e: Exception) {

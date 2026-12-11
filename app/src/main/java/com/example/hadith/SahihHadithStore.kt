@@ -20,10 +20,12 @@ import java.util.zip.GZIPInputStream
  *
  * اختلافان مقصودان عن مساعد المسلم، لا تنسخهما منه حرفياً:
  * 1. أداة تغليف مساعد المسلم تخزّن الملف في الـ APK مفكوك الضغط
- *    باسم ‎.json؛ هنا يُقرأ الملف باسمه الحقيقي ‎.json.gz من
- *    assets/hadith/. القارئ يكشف الضغط من البايتين السحريين
- *    (0x1f 0x8b) فيقبل الحالتين: مضغوطاً (كما في الشجرة) أو مفكوكاً
- *    (إن غيّر التغليف اسمه) — بلا افتراض عن أداة التغليف.
+ *    باسم ‎.json؛ هنا الملف gzip حقيقي باسم ‎.json.gz.bin في
+ *    assets/hadith/ مع noCompress("bin") في build.gradle.kts،
+ *    فيُخزَّن في الـ APK كما هو بلا ضغط ثانٍ فوق ضغط gzip (امتداد
+ *    ‎.gz وحده تعامله أدوات التغليف معاملة خاصة قد تفكّه/تغيّر
+ *    اسمه). القارئ يكشف الضغط من البايتين السحريين (0x1f 0x8b)
+ *    فيقبل الحالتين: مضغوطاً (كما في الشجرة) أو مفكوكاً.
  * 2. مساعد المسلم يستعمل kotlinx.serialization؛ وكيل الهاتف لا
  *    يعتمدها، فيُقرأ JSON بـ org.json (موجود في إطار أندرويد،
  *    ويستعمله AppReport.kt أصلاً) — بلا اعتماد جديد.
@@ -48,8 +50,8 @@ object SahihHadithStore {
     )
 
     private fun assetFileName(book: HadithBook): String = when (book) {
-        HadithBook.BUKHARI -> "sahih_bukhari.json.gz"
-        HadithBook.MUSLIM -> "sahih_muslim.json.gz"
+        HadithBook.BUKHARI -> "sahih_bukhari.json.gz.bin"
+        HadithBook.MUSLIM -> "sahih_muslim.json.gz.bin"
     }
 
     /**

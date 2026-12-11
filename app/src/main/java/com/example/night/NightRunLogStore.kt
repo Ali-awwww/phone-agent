@@ -1,5 +1,7 @@
 package com.example.night
 
+import androidx.core.content.edit
+
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -114,24 +116,24 @@ class NightRunLogStore(context: Context) {
 
     /** يحفظ تشغيلاً واحداً (الأخير فقط) — الكتابة متزامنة commit(). */
     fun saveRun(log: NightRunLog) {
-        prefs.edit()
-            .putLong(KEY_LAST_RUN_AT, log.lastRunAtMillis)
-            .putInt(KEY_RESCHEDULED_COUNT, log.rescheduledCount)
-            .putInt(KEY_MISSED_COUNT, log.missedCount)
-            .putInt(KEY_SKIPPED_COUNT, log.skippedCount)
-            .putBoolean(KEY_EXACT_ALARM_AVAILABLE, log.exactAlarmAvailable)
-            .putString(KEY_ERROR_MESSAGE, log.errorMessage)
-            .putString(KEY_RUN_KIND, log.runKind)
-            .putLong(KEY_SUMMARY_PREPARED_AT, log.summaryPreparedAtMillis)
-            .putInt(KEY_SUMMARY_TASK_COUNT, log.summaryTaskCount)
-            .putInt(KEY_SUMMARY_REMINDER_COUNT, log.summaryReminderCount)
-            .putInt(KEY_SUMMARY_MESSAGE_COUNT, log.summaryMessageCount)
-            .putBoolean(KEY_UPDATE_CHECKED, log.updateChecked)
-            .putBoolean(KEY_UPDATE_AVAILABLE, log.updateAvailable)
-            .putString(KEY_UPDATE_LATEST_VERSION, log.updateLatestVersion)
-            .putBoolean(KEY_UPDATE_CHECK_FAILED, log.updateCheckFailed)
-            .putInt(KEY_DUPLICATE_CODE_COUNT, log.duplicateCodeCount)
-            .commit()
+        prefs.edit {
+            putLong(KEY_LAST_RUN_AT, log.lastRunAtMillis)
+            putInt(KEY_RESCHEDULED_COUNT, log.rescheduledCount)
+            putInt(KEY_MISSED_COUNT, log.missedCount)
+            putInt(KEY_SKIPPED_COUNT, log.skippedCount)
+            putBoolean(KEY_EXACT_ALARM_AVAILABLE, log.exactAlarmAvailable)
+            putString(KEY_ERROR_MESSAGE, log.errorMessage)
+            putString(KEY_RUN_KIND, log.runKind)
+            putLong(KEY_SUMMARY_PREPARED_AT, log.summaryPreparedAtMillis)
+            putInt(KEY_SUMMARY_TASK_COUNT, log.summaryTaskCount)
+            putInt(KEY_SUMMARY_REMINDER_COUNT, log.summaryReminderCount)
+            putInt(KEY_SUMMARY_MESSAGE_COUNT, log.summaryMessageCount)
+            putBoolean(KEY_UPDATE_CHECKED, log.updateChecked)
+            putBoolean(KEY_UPDATE_AVAILABLE, log.updateAvailable)
+            putString(KEY_UPDATE_LATEST_VERSION, log.updateLatestVersion)
+            putBoolean(KEY_UPDATE_CHECK_FAILED, log.updateCheckFailed)
+            putInt(KEY_DUPLICATE_CODE_COUNT, log.duplicateCodeCount)
+        }
         _lastRun.value = log
     }
 

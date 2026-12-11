@@ -125,6 +125,7 @@ class VoiceAssistantManager(
     private var activeOnAudioFallback: ((ByteArray, String) -> Unit)? = null
     private var activeOnError: ((String) -> Unit)? = null
     private var activeOnPartial: ((String) -> Unit)? = null
+    private var activeOnFinalConfidence: ((Float) -> Unit)? = null
     private var lastPartialTranscript: String = ""
 
     private val voiceTimeoutHandler = Handler(Looper.getMainLooper())
@@ -198,8 +199,11 @@ class VoiceAssistantManager(
         onPartialResult: (String) -> Unit,
         onFinalTranscript: (String) -> Unit,
         onAudioRecordedFallback: (ByteArray, String) -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        // Slice 4: recognizer confidence (0..1, -1 unknown) for confirm-before-execute.
+        onFinalConfidence: ((Float) -> Unit)? = null
     ) {
+        activeOnFinalConfidence = onFinalConfidence
         activeOnPartial = onPartialResult
         activeOnAudioFallback = onAudioRecordedFallback
         activeOnError = onError
@@ -359,6 +363,10 @@ class VoiceAssistantManager(
             val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull().orEmpty()
             if (text.isNotBlank()) {
+                val confidence = results
+                    ?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+                    ?.firstOrNull() ?: -1f
+                activeOnFinalConfidence?.invoke(confidence)
                 onFinalTranscript(text)
             } else {
                 onError("لم يتم التقاط نص صوتي.")

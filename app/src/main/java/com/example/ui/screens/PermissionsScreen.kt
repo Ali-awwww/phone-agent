@@ -5,6 +5,24 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.AssignmentTurnedIn
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.HourglassEmpty
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Summarize
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +54,8 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -45,6 +66,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -72,6 +94,18 @@ import com.example.permissions.AgentPermissionType
 import com.example.permissions.PermissionHelper
 import com.example.assistant.AssistantRoleHelper
 import com.example.ui.components.ApplePanelCard
+import com.example.ui.components.DangerAction
+import com.example.ui.components.GroupButtons
+import com.example.ui.components.GroupDivider
+import com.example.ui.components.GroupedContainer
+import com.example.ui.components.PrimaryAction
+import com.example.ui.components.SecondaryAction
+import com.example.ui.components.SettingRow
+import com.example.ui.components.SettingSwitchRow
+import com.example.ui.components.StatRow
+import com.example.ui.components.StatusKind
+import com.example.ui.components.WhyExpander
+import com.example.ui.components.uiNumber
 import com.example.ui.components.HadithOfDayCard
 import com.example.ui.components.HadithOfDayDialog
 import com.example.ui.theme.ApplePrimaryButton
@@ -92,11 +126,34 @@ import com.example.ui.theme.StatusPendingContainer
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusSuccessContainer
 import com.example.ui.viewmodel.PermissionsViewModel
+import com.ali.theme.aliPersonalityShape
+import com.ali.theme.aliAccentBorder
+import com.ali.theme.aliButtonShape
+import com.ali.theme.aliCardBorderStroke
+import com.example.ui.theme.AppleAccentRule
 
 @Composable
 fun PermissionsScreen(
     viewModel: PermissionsViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenTestLoop: () -> Unit = {},
+    onOpenBenchmark: () -> Unit = {},
+    onOpenDiagnostics: () -> Unit = {},
+    onOpenWakeEnrollment: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
+    onOpenUsage: () -> Unit = {},
+    onOpenGuide: () -> Unit = {},
+    onOpenLearned: () -> Unit = {},
+    onOpenReliability: () -> Unit = {},
+    onOpenPending: () -> Unit = {},
+    onOpenGlobalSearch: () -> Unit = {},
+    onOpenWeeklySummary: () -> Unit = {},
+    onOpenProviders: () -> Unit = {},
+    onOpenHealth: () -> Unit = {},
+    onOpenGuidedSetup: () -> Unit = {},
+    // مركز الإعدادات والأدوات (1.0.73): أقسام «حول» تُفتح
+    // بقفزة لقسمها (lock/quiet/backup/retention/problem).
+    onOpenAboutSection: (String) -> Unit = {}
 ) {
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val memories by viewModel.memories.collectAsStateWithLifecycle()
@@ -122,6 +179,11 @@ fun PermissionsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var pendingRuntimeType by remember { mutableStateOf<AgentPermissionType?>(null) }
+
+    // بحث الأقسام (1.0.56): الشاشة ١٥ قسمًا — حقل يصفّيها بكلماتها.
+    var settingsQuery by remember { mutableStateOf("") }
+    fun showSection(keywords: String): Boolean =
+        matchesSettingsQuery(settingsQuery, keywords)
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -150,6 +212,146 @@ fun PermissionsScreen(
         viewModel.refresh()
     }
 
+    // إعداد أول تشغيل موجَّه (1.0.74): بطاقة الترحيب القديمة
+    // بخطوتين صارت مسار سبع خطوات بحالات مقاسة وتخطي
+    // واستئناف محفوظين — توسعة لا تكرار، وبطاقة «البدء على
+    // مراحل» لا تظهر إلا بعد إكماله حتى لا يتكرر الشرح.
+    val guidedStore = remember(context) {
+        com.example.onboarding.GuidedSetupStore(context)
+    }
+    var guidedSaved by remember {
+        mutableStateOf(guidedStore.saved())
+    }
+    // تحديث عند العودة من شاشة الإعداد أو إعدادات النظام.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                guidedSaved = guidedStore.saved()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+    val guidedMeasured = remember(permissions) {
+        val reliability = runCatching {
+            com.example.diagnostics.BackgroundReliabilityProbe
+                .probe(context)
+        }.getOrNull()
+        val hasBackupKey = runCatching {
+            val store =
+                com.example.providers.ProviderStore(context)
+            store.configs().any { store.hasKey(it.id) }
+        }.getOrDefault(false)
+        com.example.onboarding.GuidedSetupMeasured(
+            accessibilityEnabled = reliability
+                ?.accessibilityEnabled ?: permissions.any {
+                it.type == AgentPermissionType.ACCESSIBILITY &&
+                    it.isGranted
+            },
+            notificationsEnabled = reliability
+                ?.notificationsEnabled ?: permissions.any {
+                it.type == AgentPermissionType.NOTIFICATIONS &&
+                    it.isGranted
+            },
+            batteryExempt = reliability?.batteryExempt ?: false,
+            backupProviderKeyPresent = hasBackupKey
+        )
+    }
+    val guidedStates = com.example.onboarding.GuidedSetupPolicy
+        .states(guidedMeasured, guidedSaved)
+    val guidedVisible = !guidedSaved.completed ||
+        !com.example.onboarding.GuidedSetupPolicy
+            .allResolved(guidedStates)
+
+    // حالات مختصرة لبنود مركز الإعدادات والأدوات (1.0.73):
+    // وقائع رخيصة فقط — تفضيلات وعدّادات محمّلة أصلًا وقائمة
+    // ملفات نسخ صغيرة — بلا شبكة ولا فحص ثقيل ولا مفاتيح
+    // ولو محجوبة. تعذّر مصدر يترك بندَه بوصفه فقط.
+    val centerStatuses = remember(
+        permissions, memories.size, habits.size,
+        guidedSaved, guidedMeasured
+    ) {
+        val statuses = mutableMapOf<
+            com.example.ui.SettingsCenterAction, String>()
+        com.example.ui.SettingsCenterStatus.permissionsReady(
+            permissions.count { it.isGranted }, permissions.size
+        )?.let {
+            statuses[com.example.ui.SettingsCenterAction.HEALTH] = it
+        }
+        runCatching {
+            val store = com.example.providers.ProviderStore(context)
+            val nowMs = System.currentTimeMillis()
+            val configs = store.configs().filter { it.enabled }
+            val ready = configs.count { config ->
+                com.example.providers.FreeProviders.statusOf(
+                    config, store.hasKey(config.id),
+                    store.state(config.id), nowMs
+                ) == com.example.providers.ProviderStatus.READY
+            }
+            val withKey = configs.count { store.hasKey(it.id) }
+            statuses[com.example.ui.SettingsCenterAction.PROVIDERS] =
+                com.example.ui.SettingsCenterStatus.providers(
+                    ready, withKey
+                )
+        }
+        statuses[com.example.ui.SettingsCenterAction.LEARNED] =
+            com.example.ui.SettingsCenterStatus.learned(
+                memories.size, habits.size
+            )
+        runCatching {
+            statuses[com.example.ui.SettingsCenterAction.ABOUT_LOCK] =
+                com.example.ui.SettingsCenterStatus.appLock(
+                    com.example.security.AppLockStore(context)
+                        .isEnabled()
+                )
+        }
+        runCatching {
+            val settings = com.example.quiet.QuietHoursStore(context)
+                .settings()
+            statuses[com.example.ui.SettingsCenterAction.ABOUT_QUIET] =
+                com.example.ui.SettingsCenterStatus.quiet(
+                    enabled = settings.enabled,
+                    activeNow = com.example.quiet.QuietHoursPolicy
+                        .isActive(
+                            settings,
+                            com.example.quiet.QuietHoursPolicy
+                                .nowMinuteOfDay()
+                        ),
+                    startText = com.example.quiet.QuietHoursPolicy
+                        .formatMinute(settings.startMinute),
+                    endText = com.example.quiet.QuietHoursPolicy
+                        .formatMinute(settings.endMinute)
+                )
+        }
+        runCatching {
+            val status = com.example.backup.AutoBackupStore(context)
+                .status()
+            statuses[com.example.ui.SettingsCenterAction.ABOUT_BACKUP] =
+                com.example.ui.SettingsCenterStatus.autoBackup(
+                    enabled = status.enabled,
+                    count = status.count,
+                    latestAgeAr = status.latestAtMs?.let {
+                        com.example.ui.SettingsCenterStatus.ageAr(
+                            System.currentTimeMillis() - it
+                        )
+                    },
+                    hasRecentFailure = status.lastFailureAtMs != null
+                )
+        }
+        statuses[com.example.ui.SettingsCenterAction.GUIDED_SETUP] =
+            com.example.onboarding.GuidedSetupPolicy.statusLineAr(
+                com.example.onboarding.GuidedSetupPolicy.states(
+                    guidedMeasured, guidedSaved
+                ),
+                guidedSaved
+            )
+        statuses[com.example.ui.SettingsCenterAction.ABOUT] =
+            "الإصدار ${com.example.BuildConfig.VERSION_NAME}"
+        statuses
+    }
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -170,10 +372,11 @@ fun PermissionsScreen(
                     Column(modifier = Modifier.weight(1f, fill = false)) {
                         Text(
                             text = stringResource(R.string.permissions_title),
-                            style = MaterialTheme.typography.headlineSmall,
+                            style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
                             color = AppleTextPrimary
                         )
+                        AppleAccentRule()
                         Text(
                             text = stringResource(R.string.permissions_subtitle),
                             style = MaterialTheme.typography.bodyMedium,
@@ -183,7 +386,7 @@ fun PermissionsScreen(
 
                     IconButton(
                         onClick = { viewModel.refresh() },
-                        modifier = Modifier.testTag("refresh_permissions_button")
+                        modifier = Modifier.size(48.dp).testTag("refresh_permissions_button")
                     ) {
                         Icon(
                             Icons.Rounded.Refresh,
@@ -194,87 +397,250 @@ fun PermissionsScreen(
                 }
             }
 
+            // بحث الأقسام: يصفّي بطاقات الشاشة الطويلة بكلماتها.
             item {
-                ApplePanelCard(
-                    containerColor = AppleCardSurface,
-                    borderColor = AppleTeal.copy(alpha = 0.45f)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Apps,
-                                contentDescription = null,
-                                tint = AppleTeal,
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f, fill = false)) {
-                                Text(
-                                    text = stringResource(R.string.our_apps_title),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = AppleTextPrimary
-                                )
-                                Text(
-                                    text = stringResource(R.string.our_apps_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = AppleTextSecondary
+                OutlinedTextField(
+                    value = settingsQuery,
+                    onValueChange = { settingsQuery = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_search_field"),
+                    placeholder = { Text("ابحث في الإعدادات…") },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = AppleTeal
+                        )
+                    },
+                    trailingIcon = if (settingsQuery.isNotEmpty()) {
+                        {
+                            IconButton(
+                                onClick = { settingsQuery = "" },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "مسح البحث",
+                                    tint = AppleTeal
                                 )
                             }
                         }
+                    } else {
+                        null
+                    },
+                    singleLine = true,
+                    shape = aliButtonShape()
+                )
+            }
+            if (settingsQuery.isNotBlank() &&
+                permissions.none {
+                    matchesSettingsQuery(
+                        settingsQuery,
+                        "أذونات إذن " + it.titleAr + " " + it.explanationAr
+                    )
+                } &&
+                !showSection("تهيئة بداية ترحيب خطوات أساسية إعداد أول تشغيل موجه") &&
+                !showSection("كلمة تنبيه يا وكيل صوت ميكروفون عينات") &&
+                !showSection("سهم تنفيذ مرئي") &&
+                !showSection("مساعد افتراضي دور") &&
+                !showSection("حديث اليوم") &&
+                !showSection("خصوصية وضع إخفاء") &&
+                !showSection("ذاكرة حقائق عادات تعلم روتين") &&
+                !showSection("منح موافقة دائما إبطال") &&
+                !showSection("جسر MCP أداة خارجية") &&
+                !showSection("تفعيل خدمة إمكانية وصول شرح") &&
+                com.example.ui.SettingsCenterCatalog
+                    .filter(settingsQuery).isEmpty() &&
+                !showSection("تطبيقاتنا معرض") &&
+                !showSection("تحديث إصدار نسخة")
+            ) {
+                item {
+                    com.example.ui.components.EmptyState(
+                        icon = Icons.Rounded.Search,
+                        message = "لا قسم يطابق «$settingsQuery» — جرّب كلمة أخرى أو امسح البحث."
+                    )
+                }
+            }
 
-                        Button(
-                            onClick = {
-                                PermissionHelper.openExternalBrowser(
-                                    context,
-                                    PermissionHelper.OUR_APPS_SHOWCASE_URL
-                                )
+
+
+
+
+            // إعداد أول تشغيل موجَّه (1.0.74): بطاقة الترحيب
+            // القديمة بخطوتين صارت مدخل مسار سبع خطوات بحالات
+            // مقاسة وتقدم واضح وتخطي واستئناف محفوظين — توسعة
+            // لا تكرار. «سأكمل لاحقًا» ينكمش بها لصف استئناف،
+            // وبعد الإكمال تختفي وتُعاد فتحها من مركز
+            // الإعدادات والأدوات (مجموعة المساعدة).
+            if (showSection(
+                    "تهيئة بداية ترحيب خطوات أساسية إمكانية وصول " +
+                        "إشعارات إعداد أول تشغيل موجه"
+                )
+            ) {
+            item {
+                if (guidedVisible) {
+                    val policy =
+                        com.example.onboarding.GuidedSetupPolicy
+                    val resolved = policy.resolvedCount(guidedStates)
+                    val resume = policy.resumeStep(
+                        guidedStates, guidedSaved
+                    )
+                    GroupedContainer(
+                        modifier = Modifier.testTag("onboarding_card")
+                    ) {
+                        SettingRow(
+                            title = if (guidedSaved.started) {
+                                "إعداد أول تشغيل موجَّه"
+                            } else {
+                                "أهلًا بك في وكيل الهاتف"
                             },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("our_apps_button"),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = com.example.ui.theme.AppleTeal,
-                                contentColor = AppleOnTeal
+                            icon = Icons.Rounded.AutoAwesome,
+                            subtitle = if (guidedSaved.later) {
+                                "توقفت عند خطوة «" + resume.titleAr +
+                                    "» — أكمل متى شئت"
+                            } else {
+                                "سبع خطوات قصيرة بحالات مقاسة — " +
+                                    policy.statusLineAr(
+                                        guidedStates, guidedSaved
+                                    )
+                            }
+                        )
+                        WhyExpander(
+                            text = "الخطوات: ترحيب بحدود صادقة، " +
+                                "إمكانية الوصول، الإشعارات، استثناء " +
+                                "البطارية، ثيم بمعاينة، مزوّد احتياطي " +
+                                "مجاني اختياري، وأول أمر آمن كمسودة. " +
+                                "تخطَّ أي خطوة — الوكيل يعمل بلا " +
+                                "إكمال الإعداد وبلا حجب لاستعمال التطبيق."
+                        )
+                        androidx.compose.material3
+                            .LinearProgressIndicator(
+                                progress = {
+                                    resolved.toFloat() /
+                                        policy.steps.size
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                color = AppleTeal
                             )
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                        GroupButtons {
+                            PrimaryAction(
+                                text = if (guidedSaved.started) {
+                                    "أكمل الإعداد — " +
+                                        policy.progressLineAr(resume)
+                                } else {
+                                    "ابدأ الإعداد الموجَّه"
+                                },
+                                onClick = {
+                                    guidedStore.markStarted(resume)
+                                    guidedSaved = guidedStore.saved()
+                                    onOpenGuidedSetup()
+                                },
+                                testTag = "onboarding_next_button"
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.our_apps_button),
-                                fontWeight = FontWeight.Bold
+                            if (!guidedSaved.later) {
+                                SecondaryAction(
+                                    text = "سأكمل لاحقًا",
+                                    onClick = {
+                                        guidedStore.markLater(resume)
+                                        guidedSaved =
+                                            guidedStore.saved()
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    testTag = "onboarding_dismiss_button"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            }
+
+            // Slice 3: staged permission onboarding — essentials
+            // first, the rest only when a feature needs them.
+            // تُخفى أثناء ظهور بطاقة الإعداد الموجَّه: الشرح نفسه مكررًا.
+            if (!guidedVisible) item {
+                GroupedContainer(
+                    modifier = Modifier.testTag("staged_permissions_card")
+                ) {
+                    SettingRow(
+                        title = "البدء على مراحل",
+                        icon = Icons.Rounded.Shield,
+                        subtitle = "امنح الأساسيين للبدء، والباقي عند الحاجة فقط"
+                    )
+                    WhyExpander(
+                        text = "الأساسيان للبدء: خدمة إمكانية الوصول " +
+                            "(ليقرأ الشاشة وينفّذ) والإشعارات (ليخبرك). " +
+                            "عند الحاجة فقط: النافذة العائمة لسهم التنفيذ " +
+                            "واللعب، الميكروفون للصوت، إحصائيات الاستخدام " +
+                            "لتنظيم التطبيقات، وإدارة الملفات لفحص " +
+                            "المجلدات. لا تمنح الباقي دفعة واحدة — امنح " +
+                            "كل إذن حين تطلب الميزة."
+                    )
+                }
+            }
+
+            // عناصر الأذونات نفسها مباشرة بعد التهيئة: كانت بعد ثماني
+            // بطاقات ميزات فلا يظهر أول إذن في أول شاشة (لقطات 2026-12-11).
+            item {
+                val visiblePermissions = permissions.filter {
+                    matchesSettingsQuery(
+                        settingsQuery,
+                        "أذونات إذن " + it.titleAr + " " + it.explanationAr
+                    )
+                }
+                if (visiblePermissions.isNotEmpty()) {
+                    GroupedContainer(
+                        title = "الأذونات",
+                        count = permissions.count { it.isGranted }
+                            .toString() + " من " + permissions.size +
+                            " مفعّل"
+                    ) {
+                        visiblePermissions.forEachIndexed { index, item ->
+                            if (index > 0) GroupDivider()
+                            PermissionItemRow(
+                                item = item,
+                                onEnableClick = {
+                                    when {
+                                        item.type ==
+                                            AgentPermissionType.MICROPHONE &&
+                                            !item.isGranted -> {
+                                            pendingRuntimeType =
+                                                AgentPermissionType.MICROPHONE
+                                            runtimePermissionLauncher.launch(
+                                                Manifest.permission.RECORD_AUDIO
+                                            )
+                                        }
+                                        item.type ==
+                                            AgentPermissionType.NOTIFICATIONS &&
+                                            Build.VERSION.SDK_INT >=
+                                            Build.VERSION_CODES.TIRAMISU &&
+                                            !item.isGranted -> {
+                                            pendingRuntimeType =
+                                                AgentPermissionType.NOTIFICATIONS
+                                            runtimePermissionLauncher.launch(
+                                                Manifest.permission
+                                                    .POST_NOTIFICATIONS
+                                            )
+                                        }
+                                        else -> {
+                                            PermissionHelper
+                                                .openPermissionSettings(
+                                                    context, item.type
+                                                )
+                                        }
+                                    }
+                                }
                             )
                         }
                     }
                 }
             }
 
-            item {
-                val manualStatus by viewModel.manualUpdateStatus.collectAsStateWithLifecycle()
-                UpdatesSectionCard(
-                    currentVersion = viewModel.currentAppVersion,
-                    status = manualStatus,
-                    onCheckForUpdates = { viewModel.checkForUpdatesManually() },
-                    onDownloadUpdate = { apkUrl ->
-                        PermissionHelper.openExternalBrowser(context, apkUrl)
-                    }
-                )
-            }
-
             // v1.0.29 (33): كلمة التنبيه «يا وكيل» — بطاقة جديدة.
+            if (showSection("كلمة تنبيه يا وكيل صوت ميكروفون عينات استيقاظ")) {
             item {
                 WakeWordCard(
                     enabled = wakeWordEnabled,
@@ -283,16 +649,20 @@ fun PermissionsScreen(
                     onToggle = { viewModel.setWakeWordEnabled(it) }
                 )
             }
+            }
 
             // v1.0.29 (arrow): السهم المرئي للتنفيذ — بطاقة جديدة.
+            if (showSection("سهم تنفيذ مرئي ضغطات حركة")) {
             item {
                 ExecutionArrowCard(
                     enabled = arrowEnabled,
                     onToggle = { viewModel.setArrowEnabled(it) }
                 )
             }
+            }
 
             // v1.0.29 (32): المساعد الافتراضي — بطاقة جديدة.
+            if (showSection("مساعد افتراضي دور نظام")) {
             item {
                 AssistantRoleCard(
                     available = assistantRoleAvailable,
@@ -311,9 +681,11 @@ fun PermissionsScreen(
                     }
                 )
             }
+            }
 
             // v1.0.29 (36): حديث اليوم — بطاقة جديدة (مفتاح + ساعة
             // الصباح + حالة آخر إشعار + عرض حديث اليوم).
+            if (showSection("حديث اليوم صباح إشعار")) {
             item {
                 HadithOfDayCard(
                     enabled = hadithEnabled,
@@ -325,101 +697,35 @@ fun PermissionsScreen(
                     onShowToday = { showHadithDialog = true }
                 )
             }
-
-            item {
-                ApplePanelCard(
-                    containerColor = AppleCardSurface,
-                    borderColor = if (isPrivacyMode) StatusSuccess.copy(alpha = 0.7f) else AppleTeal.copy(alpha = 0.45f),
-                    modifier = Modifier.testTag("privacy_mode_card")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Shield,
-                                    contentDescription = null,
-                                    tint = if (isPrivacyMode) StatusSuccess else AppleTeal,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f, fill = false)) {
-                                    Text(
-                                        text = stringResource(R.string.privacy_mode_title),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = AppleTextPrimary
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.privacy_mode_subtitle),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = AppleTextSecondary
-                                    )
-                                }
-                            }
-
-                            Switch(
-                                checked = isPrivacyMode,
-                                onCheckedChange = { viewModel.setPrivacyMode(it) },
-                                modifier = Modifier.testTag("privacy_mode_switch")
-                            )
-                        }
-
-                        Surface(
-                            shape = androidx.compose.foundation.shape.CircleShape,
-                            color = if (isPrivacyMode) StatusSuccessContainer else StatusPendingContainer,
-                            border = BorderStroke(
-                                0.8.dp,
-                                if (isPrivacyMode) StatusSuccess.copy(alpha = 0.7f) else StatusPending.copy(alpha = 0.7f)
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                if (isPrivacyMode) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = null,
-                                        tint = StatusSuccess,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                                Text(
-                                    text = if (isPrivacyMode) {
-                                        stringResource(R.string.privacy_mode_enabled_badge)
-                                    } else {
-                                        stringResource(R.string.privacy_mode_disabled_badge)
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (isPrivacyMode) StatusSuccess else StatusPending,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = stringResource(R.string.privacy_mode_desc),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AppleTextSecondary
-                        )
-                    }
-                }
             }
 
+            if (showSection("خصوصية وضع إخفاء تفاصيل سجلات")) {
+            item {
+                GroupedContainer(
+                    modifier = Modifier.testTag("privacy_mode_card")
+                ) {
+                    SettingSwitchRow(
+                        title = stringResource(R.string.privacy_mode_title),
+                        icon = Icons.Rounded.Shield,
+                        subtitle = stringResource(
+                            R.string.privacy_mode_subtitle
+                        ) + " — " + if (isPrivacyMode) {
+                            stringResource(R.string.privacy_mode_enabled_badge)
+                        } else {
+                            stringResource(R.string.privacy_mode_disabled_badge)
+                        },
+                        checked = isPrivacyMode,
+                        onCheckedChange = { viewModel.setPrivacyMode(it) },
+                        testTag = "privacy_mode_switch"
+                    )
+                    WhyExpander(
+                        text = stringResource(R.string.privacy_mode_desc)
+                    )
+                }
+            }
+            }
+
+            if (showSection("ذاكرة حقائق عادات تعلم تنبؤي روتين صباحي نسيان")) {
             item {
                 MemoryAndHabitsManagementSection(
                     memories = memories,
@@ -434,8 +740,10 @@ fun PermissionsScreen(
                     onClearAllHabits = { viewModel.clearAllHabits() }
                 )
             }
+            }
 
             // v1.0.29 (161): إدارة المنح — قائمة منح التدرّج مع إبطال لكل منحة.
+            if (showSection("منح موافقة دائما تدرج إبطال أمان")) {
             item {
                 GrantsManagementCard(
                     grants = grants,
@@ -443,152 +751,259 @@ fun PermissionsScreen(
                     onRevokeGrant = { viewModel.revokeGrant(it) }
                 )
             }
+            }
 
             // v1.0.30 (145 — جسر MCP عند الطلب فقط): لا خادم دائم؛
             // يُشغَّل من هنا فقط ويتوقف من هنا، ويستمع على هذا الجهاز
             // فقط. الرمز يُولَّد لكل جلسة — لا تشاركه إلا مع أداة تثق بها.
+            if (showSection("جسر MCP أداة خارجية منفذ رمز")) {
             item {
-                ApplePanelCard {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "جسر MCP (عند الطلب فقط)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = AppleTextPrimary,
-                            softWrap = true,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Text(
-                            text = "يسمح لأداة خارجية على هذا الجهاز بقراءة الشاشة وفتح تطبيق عبر الجسر. لا خادم دائم: يعمل فقط بينما تتركه مشغّلاً هنا، ويتوقف نهائياً عند الإيقاف. الإجراءات التي تحتاج موافقتك (كإرسال رسالة) لا تُعرض عبر الجسر أبداً.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AppleTextSecondary,
-                            softWrap = true,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (mcpBridgeState.running) {
-                            Text(
-                                text = "يعمل الآن — المنفذ: ${mcpBridgeState.port}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = AppleTextPrimary,
-                                softWrap = true,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            Text(
-                                text = "الرمز: ${mcpBridgeState.token}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = AppleTextPrimary,
-                                softWrap = true,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            Button(
-                                onClick = { viewModel.stopMcpBridge() },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("stop_mcp_bridge_button"),
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = AppleTeal,
-                                    contentColor = AppleOnTeal
-                                )
-                            ) {
-                                Text("إيقاف الجسر", fontWeight = FontWeight.Bold, softWrap = true)
-                            }
+                GroupedContainer {
+                    SettingRow(
+                        title = "جسر MCP (عند الطلب فقط)",
+                        icon = Icons.Rounded.Extension,
+                        subtitle = "أداة خارجية على هذا الجهاز تقرأ " +
+                            "الشاشة وتفتح تطبيقًا عبر الجسر",
+                        statusText = if (mcpBridgeState.running) {
+                            "يعمل الآن"
                         } else {
-                            Button(
+                            "متوقف"
+                        },
+                        statusKind = if (mcpBridgeState.running) {
+                            StatusKind.OK
+                        } else {
+                            StatusKind.NEUTRAL
+                        }
+                    )
+                    WhyExpander(
+                        text = "لا خادم دائم: يعمل فقط بينما تتركه " +
+                            "مشغّلًا هنا، ويتوقف نهائيًا عند الإيقاف. " +
+                            "الإجراءات التي تحتاج موافقتك (كإرسال " +
+                            "رسالة) لا تُعرض عبر الجسر أبدًا. الرمز " +
+                            "يُولَّد لكل جلسة — لا تشاركه إلا مع أداة " +
+                            "تثق بها."
+                    )
+                    if (mcpBridgeState.running) {
+                        StatRow(
+                            "المنفذ", mcpBridgeState.port.toString()
+                        )
+                        StatRow("الرمز", mcpBridgeState.token)
+                    }
+                    GroupButtons {
+                        if (mcpBridgeState.running) {
+                            DangerAction(
+                                text = "إيقاف الجسر",
+                                onClick = { viewModel.stopMcpBridge() },
+                                modifier = Modifier.fillMaxWidth(),
+                                testTag = "stop_mcp_bridge_button"
+                            )
+                        } else {
+                            PrimaryAction(
+                                text = "تشغيل الجسر",
                                 onClick = { viewModel.startMcpBridge() },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("start_mcp_bridge_button"),
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = AppleTeal,
-                                    contentColor = AppleOnTeal
-                                )
-                            ) {
-                                Text("تشغيل الجسر", fontWeight = FontWeight.Bold, softWrap = true)
-                            }
+                                testTag = "start_mcp_bridge_button"
+                            )
                         }
                     }
                 }
             }
+            }
 
+            if (showSection("خصوصية محلي جهاز موافقة إجراء حساس")) {
             item {
-                ApplePanelCard(
-                    containerColor = StatusCyanInfoContainer,
-                    borderColor = AppleTeal.copy(alpha = 0.4f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = null,
-                            tint = AppleTeal,
-                            modifier = Modifier.size(30.dp)
-                        )
-                        Text(
-                            text = "خصوصيتك أولاً: تحفظ سجلاتك وإعدادات المجلدات محلياً على جهازك، ولا يتم تنفيذ أي إجراء حساس دون موافقتك.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AppleTextPrimary,
-                            softWrap = true,
-                            modifier = Modifier.weight(1f, fill = false)
+                GroupedContainer {
+                    SettingRow(
+                        title = "خصوصيتك أولًا",
+                        icon = Icons.Rounded.Shield,
+                        subtitle = "سجلاتك وإعداداتك محلية على جهازك، " +
+                            "ولا إجراء حساس دون موافقتك"
+                    )
+                }
+            }
+            }
+
+            if (showSection("تفعيل خدمة إمكانية وصول خطوة بخطوة شرح")) {
+            item {
+                GroupedContainer {
+                    SettingRow(
+                        title = "تفعيل إمكانية الوصول خطوة بخطوة",
+                        icon = Icons.Rounded.AccessibilityNew,
+                        subtitle = "أربع خطوات من زر «تفعيل الآن» حتى " +
+                            "تتغير الحالة إلى «مفعّل»"
+                    )
+                    WhyExpander(
+                        label = "الخطوات",
+                        text = "1. اضغط على «تفعيل الآن» بجانب خدمة " +
+                            "إمكانية الوصول.\n" +
+                            "2. اختر «التطبيقات المثبتة» أو ابحث عن " +
+                            "«وكيل الهاتف - المساعد الذكي».\n" +
+                            "3. فعّل المفتاح ثم اضغط «سماح» للتأكيد.\n" +
+                            "4. عد للتطبيق وستتغير الحالة تلقائيًا " +
+                            "إلى «مفعّل»."
+                    )
+                }
+            }
+            }
+
+            // مركز الإعدادات والأدوات (1.0.73): كانت بطاقة
+            // «أدوات متقدمة» قائمة مسطّحة من ١٤ زرًا متشابهًا
+            // وأقسام «حول» لا تُبلغ إلا بالتمرير داخلها. صارت
+            // كل وجهة في مجموعة عربية بسيطة بصف أيقونة وعنوان
+            // ووصف وحالة مختصرة حقيقية إن رخيصة، داخل هذه
+            // الشاشة نفسها لأن بحث الإعدادات أعلاها أصلًا —
+            // نقل وتجميع فقط، لا قدرة حُذفت وكل مسار كما هو.
+            val centerGroups =
+                com.example.ui.SettingsCenterCatalog.filter(settingsQuery)
+            if (centerGroups.isNotEmpty()) {
+            item {
+                Column {
+                    Text(
+                        text = "مركز الإعدادات والأدوات",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = AppleTextPrimary
+                    )
+                    Text(
+                        text = "كل أدوات الوكيل وإعداداته مجمّعة بحاويات مرتبة",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AppleTextSecondary
+                    )
+                    centerGroups.forEach { group ->
+                        GroupedContainer(title = group.titleAr) {
+                            group.items.forEachIndexed { index, centerItem ->
+                                if (index > 0) GroupDivider()
+                                SettingsCenterRow(
+                                    item = centerItem,
+                                    statusAr = centerStatuses[
+                                        centerItem.action
+                                    ],
+                        onClick = {
+                            when (centerItem.action) {
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .HEALTH -> onOpenHealth()
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .RELIABILITY ->
+                                    onOpenReliability()
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .PENDING -> onOpenPending()
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .DIAGNOSTICS ->
+                                    onOpenDiagnostics()
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .PROVIDERS ->
+                                    onOpenProviders()
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .USAGE -> onOpenUsage()
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .WEEKLY_SUMMARY ->
+                                    onOpenWeeklySummary()
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .BENCHMARK ->
+                                    onOpenBenchmark()
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .TEST_LOOP ->
+                                    onOpenTestLoop()
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .LEARNED -> onOpenLearned()
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .GLOBAL_SEARCH ->
+                                    onOpenGlobalSearch()
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .WAKE_ENROLL ->
+                                    onOpenWakeEnrollment()
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .ABOUT_LOCK ->
+                                    onOpenAboutSection("lock")
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .ABOUT_QUIET ->
+                                    onOpenAboutSection("quiet")
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .ABOUT_BACKUP ->
+                                    onOpenAboutSection("backup")
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .ABOUT_RETENTION ->
+                                    onOpenAboutSection(
+                                        "retention"
+                                    )
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .GUIDED_SETUP ->
+                                    onOpenGuidedSetup()
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .GUIDE -> onOpenGuide()
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .ABOUT_PROBLEM ->
+                                    onOpenAboutSection(
+                                        "problem"
+                                    )
+                                com.example.ui
+                                    .SettingsCenterAction
+                                    .ABOUT -> onOpenAbout()
+                            }
+                        }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            }
+
+            if (showSection("تطبيقاتنا معرض تحديثات تطبيقات علي")) {
+            item {
+                GroupedContainer {
+                    SettingRow(
+                        title = stringResource(R.string.our_apps_title),
+                        icon = Icons.Rounded.Apps,
+                        subtitle = stringResource(R.string.our_apps_subtitle)
+                    )
+                    GroupButtons {
+                        SecondaryAction(
+                            text = stringResource(R.string.our_apps_button),
+                            onClick = {
+                                PermissionHelper.openExternalBrowser(
+                                    context,
+                                    PermissionHelper.OUR_APPS_SHOWCASE_URL
+                                )
+                            },
+                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "our_apps_button"
                         )
                     }
                 }
             }
-
-            items(permissions, key = { it.type.name }) { item ->
-                PermissionItemCard(
-                    item = item,
-                    onEnableClick = {
-                        when {
-                            item.type == AgentPermissionType.MICROPHONE && !item.isGranted -> {
-                                pendingRuntimeType = AgentPermissionType.MICROPHONE
-                                runtimePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                            item.type == AgentPermissionType.NOTIFICATIONS &&
-                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                !item.isGranted -> {
-                                pendingRuntimeType = AgentPermissionType.NOTIFICATIONS
-                                runtimePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                            else -> {
-                                PermissionHelper.openPermissionSettings(context, item.type)
-                            }
-                        }
+            }
+            if (showSection("تحديث إصدار نسخة جديدة تنزيل")) {
+            item {
+                val manualStatus by viewModel.manualUpdateStatus.collectAsStateWithLifecycle()
+                UpdatesSectionCard(
+                    currentVersion = viewModel.currentAppVersion,
+                    status = manualStatus,
+                    onCheckForUpdates = { viewModel.checkForUpdatesManually() },
+                    onDownloadUpdate = { apkUrl ->
+                        PermissionHelper.openExternalBrowser(context, apkUrl)
                     }
                 )
             }
-
-            item {
-                ApplePanelCard {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "كيف تفعّل خدمة إمكانية الوصول خطوة بخطوة؟",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = AppleTextPrimary
-                        )
-                        Text(
-                            text = "1. اضغط على «تفعيل الآن» بجانب خدمة إمكانية الوصول.\n" +
-                                "2. اختر «التطبيقات المثبتة» أو ابحث عن «وكيل الهاتف - المساعد الذكي».\n" +
-                                "3. فعّل المفتاح ثم اضغط «سماح» للتأكيد.\n" +
-                                "4. عد للتطبيق وستتغير الحالة تلقائياً إلى «مفعّل».",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AppleTextSecondary
-                        )
-                    }
-                }
             }
         }
     // v1.0.29 (36): حوار حديث اليوم — من بطاقة حديث اليوم.
@@ -605,7 +1020,7 @@ fun PermissionsScreen(
 }
 
 @Composable
-private fun PermissionItemCard(
+private fun PermissionItemRow(
     item: AgentPermissionItem,
     onEnableClick: () -> Unit
 ) {
@@ -619,114 +1034,41 @@ private fun PermissionItemCard(
         AgentPermissionType.EXACT_ALARMS -> Icons.Rounded.Alarm
         AgentPermissionType.STORAGE_ALL_FILES -> Icons.Rounded.FolderOpen
     }
-
-    ApplePanelCard(
-        borderColor = if (item.isGranted) StatusSuccess.copy(alpha = 0.6f) else AppleSeparator
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = AppleTeal,
-                        modifier = Modifier.size(28.dp)
-                    )
-                    Text(
-                        text = item.titleAr,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = AppleTextPrimary,
-                        softWrap = true,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                }
-
-                Surface(
-                    shape = androidx.compose.foundation.shape.CircleShape,
-                    color = if (item.isGranted) StatusSuccessContainer else StatusPendingContainer,
-                    border = BorderStroke(
-                        0.8.dp,
-                        if (item.isGranted) StatusSuccess.copy(alpha = 0.7f) else StatusPending.copy(alpha = 0.7f)
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (item.isGranted) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = StatusSuccess,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                        Text(
-                            text = if (item.isGranted) {
-                                stringResource(R.string.permission_enabled)
-                            } else {
-                                stringResource(R.string.permission_disabled)
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (item.isGranted) StatusSuccess else StatusPending,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                    }
-                }
-            }
-
-            Text(
-                text = item.explanationAr,
-                style = MaterialTheme.typography.bodyMedium,
-                color = AppleTextSecondary
+    // صف موحد داخل حاوية الأذونات: رقاقة أيقونة وعنوان ووصف
+    // سطرين وشارة حالة بمكان ثابت، والشرح الكامل خلف «لماذا؟».
+    val technicalName = item.titleAr
+        .substringAfter(" (", "")
+        .removeSuffix(")")
+    SettingRow(
+        title = item.titleAr.substringBefore(" ("),
+        icon = icon,
+        subtitle = if (technicalName.isNotBlank()) {
+            technicalName + " — " + item.explanationAr
+        } else {
+            item.explanationAr
+        },
+        statusText = if (item.isGranted) {
+            stringResource(R.string.permission_enabled)
+        } else {
+            stringResource(R.string.permission_disabled)
+        },
+        statusKind = if (item.isGranted) StatusKind.OK else StatusKind.WARN
+    )
+    GroupButtons {
+        if (!item.isGranted) {
+            PrimaryAction(
+                text = stringResource(R.string.permission_enable_button),
+                onClick = onEnableClick,
+                icon = Icons.Rounded.Settings,
+                testTag = "enable_perm_${item.type.name}"
             )
-
-            if (!item.isGranted) {
-                Button(
-                    onClick = onEnableClick,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("enable_perm_${item.type.name}"),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = com.example.ui.theme.AppleTeal,
-                        contentColor = AppleOnTeal
-                    )
-                ) {
-                    Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.permission_enable_button), fontWeight = FontWeight.Bold)
-                }
-            } else {
-                OutlinedButton(
-                    onClick = onEnableClick,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("settings_perm_${item.type.name}"),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, AppleSeparator)
-                ) {
-                    Text(stringResource(R.string.permission_settings_button), color = AppleTeal)
-                }
-            }
+        } else {
+            SecondaryAction(
+                text = stringResource(R.string.permission_settings_button),
+                onClick = onEnableClick,
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+                testTag = "settings_perm_${item.type.name}"
+            )
         }
     }
 }
@@ -739,209 +1081,74 @@ private fun UpdatesSectionCard(
     onDownloadUpdate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ApplePanelCard(
-        containerColor = AppleCardSurface,
-        borderColor = AppleTeal.copy(alpha = 0.5f),
+    GroupedContainer(
         modifier = modifier.testTag("updates_section_card")
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // v1.0.29 text-wrap fix (Ali's screenshot): the header Row
-            // holds icon + title ONLY. The check button sits BELOW the
-            // title, full-width — it never squeezes the title again, so
-            // «التحديثات» can never break mid-word, and the description
-            // below has the whole card width and wraps freely.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SystemUpdate,
-                    contentDescription = null,
-                    tint = AppleTeal,
-                    modifier = Modifier.size(28.dp)
+        SettingRow(
+            title = "التحديثات",
+            icon = Icons.Rounded.SystemUpdate,
+            subtitle = "الإصدار الحالي: " + uiNumber("v" + currentVersion),
+            statusText = when (status) {
+                is ManualUpdateStatus.Checking -> "جارٍ الفحص"
+                is ManualUpdateStatus.UpToDate -> "محدّث"
+                is ManualUpdateStatus.UpdateAvailable -> "تحديث متاح"
+                is ManualUpdateStatus.Error -> "تعذّر الفحص"
+                is ManualUpdateStatus.Idle -> null
+            },
+            statusKind = when (status) {
+                is ManualUpdateStatus.UpToDate -> StatusKind.OK
+                is ManualUpdateStatus.UpdateAvailable -> StatusKind.INFO
+                is ManualUpdateStatus.Error -> StatusKind.ERROR
+                else -> StatusKind.NEUTRAL
+            }
+        )
+        when (status) {
+            is ManualUpdateStatus.Idle -> WhyExpander(
+                text = "يتم التحقق تلقائياً من التحديثات يومياً عبر " +
+                    "معرض التطبيقات. يمكنك أيضاً الفحص يدوياً في أي وقت."
+            )
+            is ManualUpdateStatus.Checking -> SettingRow(
+                title = "جارٍ الاتصال بمعرض التطبيقات والتحقق من التحديثات",
+                icon = Icons.Rounded.Refresh
+            )
+            is ManualUpdateStatus.UpToDate -> SettingRow(
+                title = "أنت تستخدم أحدث إصدار متاح",
+                icon = Icons.Rounded.CheckCircle,
+                subtitle = uiNumber("v" + status.currentVersion)
+            )
+            is ManualUpdateStatus.UpdateAvailable -> {
+                SettingRow(
+                    title = "يوجد تحديث جديد: " +
+                        uiNumber(status.info.latestVersion),
+                    icon = Icons.Rounded.AutoAwesome,
+                    subtitle = status.info.changelogLine
                 )
-                Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text(
-                        text = "التحديثات",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = AppleTextPrimary,
-                        softWrap = true
-                    )
-                    Text(
-                        text = "الإصدار الحالي: v$currentVersion",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppleTextSecondary,
-                        softWrap = true
+                GroupButtons {
+                    PrimaryAction(
+                        text = "تحديث الآن (تنزيل APK)",
+                        onClick = { onDownloadUpdate(status.info.apkUrl) },
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        testTag = "manual_download_update_button"
                     )
                 }
             }
-
-            ApplePrimaryButton(
-                text = if (status is ManualUpdateStatus.Checking) "جارٍ الفحص..." else "التحقق من وجود تحديث",
+            is ManualUpdateStatus.Error -> SettingRow(
+                title = status.messageAr,
+                icon = Icons.Rounded.ErrorOutline
+            )
+        }
+        GroupButtons {
+            SecondaryAction(
+                text = if (status is ManualUpdateStatus.Checking) {
+                    "جارٍ الفحص..."
+                } else {
+                    "التحقق من وجود تحديث"
+                },
                 onClick = onCheckForUpdates,
                 enabled = status !is ManualUpdateStatus.Checking,
-                modifier = Modifier.testTag("check_update_manual_button")
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "check_update_manual_button"
             )
-
-            when (status) {
-                is ManualUpdateStatus.Idle -> {
-                    Text(
-                        text = "يتم التحقق تلقائياً من التحديثات يومياً عبر معرض التطبيقات. يمكنك أيضاً الفحص يدوياً في أي وقت.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppleTextSecondary,
-                        softWrap = true
-                    )
-                }
-                is ManualUpdateStatus.Checking -> {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-                        color = AppleCardSecondary,
-                        border = BorderStroke(0.8.dp, AppleSeparator)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = AppleTeal
-                            )
-                            Text(
-                                text = "جارٍ الاتصال بمعرض التطبيقات والتحقق من التحديثات...",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AppleTeal,
-                                softWrap = true,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                        }
-                    }
-                }
-                is ManualUpdateStatus.UpToDate -> {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-                        color = StatusSuccessContainer,
-                        border = BorderStroke(0.8.dp, StatusSuccess.copy(alpha = 0.7f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = StatusSuccess,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "أنت تستخدم أحدث إصدار متاح (v${status.currentVersion}).",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = StatusSuccess,
-                                softWrap = true,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                        }
-                    }
-                }
-                is ManualUpdateStatus.UpdateAvailable -> {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                        color = StatusSuccessContainer,
-                        border = BorderStroke(1.dp, StatusSuccess)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = StatusSuccess,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "يوجد تحديث جديد: ${status.info.latestVersion}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = StatusSuccess,
-                                    softWrap = true,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                            }
-                            Text(
-                                text = status.info.changelogLine,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AppleTextPrimary
-                            )
-                            Button(
-                                onClick = { onDownloadUpdate(status.info.apkUrl) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("manual_download_update_button"),
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = com.example.ui.theme.AppleTeal,
-                                    contentColor = AppleOnTeal
-                                )
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text("تحديث الآن (تنزيل APK)", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-                is ManualUpdateStatus.Error -> {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-                        color = com.example.ui.theme.StatusCancelledContainer,
-                        border = BorderStroke(0.8.dp, com.example.ui.theme.StatusCancelled.copy(alpha = 0.7f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ErrorOutline,
-                                contentDescription = null,
-                                tint = com.example.ui.theme.StatusCancelled,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = status.messageAr,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = com.example.ui.theme.StatusCancelled,
-                                softWrap = true,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -962,90 +1169,36 @@ private fun AssistantRoleCard(
     onRequestRole: () -> Unit,
     onOpenDefaultAppsSettings: () -> Unit
 ) {
-    ApplePanelCard(
-        containerColor = AppleCardSurface,
-        borderColor = if (held) StatusSuccess.copy(alpha = 0.6f) else AppleTeal.copy(alpha = 0.45f),
-        modifier = Modifier.testTag("assistant_role_card")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Apps,
-                    contentDescription = null,
-                    tint = if (held) StatusSuccess else AppleTeal,
-                    modifier = Modifier.size(28.dp)
-                )
-                Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text(
-                        text = stringResource(R.string.assistant_role_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = AppleTextPrimary,
-                        softWrap = true
-                    )
-                    Text(
-                        text = stringResource(R.string.assistant_role_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppleTextSecondary,
-                        softWrap = true
-                    )
-                }
-                Surface(
-                    shape = androidx.compose.foundation.shape.CircleShape,
-                    color = if (held) StatusSuccessContainer else StatusPendingContainer,
-                    border = BorderStroke(
-                        0.8.dp,
-                        if (held) StatusSuccess.copy(alpha = 0.7f) else StatusPending.copy(alpha = 0.7f)
-                    )
-                ) {
-                    Text(
-                        text = if (held) stringResource(R.string.assistant_role_held_badge)
-                        else stringResource(R.string.assistant_role_not_held_badge),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (held) StatusSuccess else StatusPending,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            Text(
-                text = stringResource(R.string.assistant_role_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = AppleTextSecondary,
-                softWrap = true
-            )
-
-            Text(
-                text = stringResource(R.string.assistant_role_limit_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = AppleTextSecondary,
-                softWrap = true
-            )
-
-            if (held) {
-                AppleSecondaryButton(
-                    text = stringResource(R.string.assistant_role_open_settings_button),
-                    onClick = onOpenDefaultAppsSettings
-                )
-            } else if (available) {
-                ApplePrimaryButton(
+    GroupedContainer(modifier = Modifier.testTag("assistant_role_card")) {
+        SettingRow(
+            title = stringResource(R.string.assistant_role_title),
+            icon = Icons.Rounded.Apps,
+            subtitle = stringResource(R.string.assistant_role_subtitle),
+            statusText = if (held) {
+                stringResource(R.string.assistant_role_held_badge)
+            } else {
+                stringResource(R.string.assistant_role_not_held_badge)
+            },
+            statusKind = if (held) StatusKind.OK else StatusKind.WARN
+        )
+        WhyExpander(
+            text = stringResource(R.string.assistant_role_desc) + " " +
+                stringResource(R.string.assistant_role_limit_note)
+        )
+        GroupButtons {
+            if (!held && available) {
+                PrimaryAction(
                     text = stringResource(R.string.assistant_role_set_button),
                     onClick = onRequestRole,
-                    modifier = Modifier.testTag("request_assistant_role_button")
+                    testTag = "request_assistant_role_button"
                 )
             } else {
-                AppleSecondaryButton(
-                    text = stringResource(R.string.assistant_role_open_settings_button),
-                    onClick = onOpenDefaultAppsSettings
+                SecondaryAction(
+                    text = stringResource(
+                        R.string.assistant_role_open_settings_button
+                    ),
+                    onClick = onOpenDefaultAppsSettings,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -1063,68 +1216,51 @@ private fun GrantsManagementCard(
     grantDisplayName: (String) -> String,
     onRevokeGrant: (String) -> Unit
 ) {
-    ApplePanelCard(
-        containerColor = AppleCardSurface,
-        borderColor = AppleTeal.copy(alpha = 0.45f),
+    GroupedContainer(
+        title = stringResource(R.string.grants_title),
+        count = if (grants.isEmpty()) null else grants.size.toString(),
         modifier = Modifier.testTag("grants_management_card")
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.grants_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = AppleTextPrimary,
-                softWrap = true
+        WhyExpander(text = stringResource(R.string.grants_subtitle))
+        if (grants.isEmpty()) {
+            SettingRow(
+                title = stringResource(R.string.grants_empty),
+                icon = Icons.Rounded.Shield
             )
-            Text(
-                text = stringResource(R.string.grants_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = AppleTextSecondary,
-                softWrap = true
-            )
-            if (grants.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.grants_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AppleTextSecondary,
-                    softWrap = true
-                )
-            } else {
-                grants.forEach { grant ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Text(
-                                text = grantDisplayName(grant.fingerprint),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AppleTextPrimary,
-                                softWrap = true
-                            )
-                            Text(
-                                text = if (grant.scope == com.example.policy.ApprovalScope.ALWAYS)
-                                    stringResource(R.string.grants_always_badge)
-                                else
-                                    stringResource(R.string.grants_session_badge),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AppleTextSecondary,
-                                softWrap = true
-                            )
-                        }
-                        AppleTextAction(
-                            text = stringResource(R.string.grants_revoke_button),
-                            onClick = { onRevokeGrant(grant.fingerprint) },
-                            tint = StatusCancelled
+        } else {
+            grants.forEachIndexed { index, grant ->
+                if (index > 0) GroupDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = grantDisplayName(grant.fingerprint),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AppleTextPrimary
+                        )
+                        Text(
+                            text = if (
+                                grant.scope ==
+                                com.example.policy.ApprovalScope.ALWAYS
+                            ) {
+                                stringResource(R.string.grants_always_badge)
+                            } else {
+                                stringResource(R.string.grants_session_badge)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AppleTextSecondary
                         )
                     }
+                    DangerAction(
+                        text = stringResource(R.string.grants_revoke_button),
+                        onClick = { onRevokeGrant(grant.fingerprint) }
+                    )
                 }
             }
         }
@@ -1144,110 +1280,30 @@ private fun WakeWordCard(
     statsAr: String,
     onToggle: (Boolean) -> Unit
 ) {
-    ApplePanelCard(
-        containerColor = AppleCardSurface,
-        borderColor = if (enabled && modelPresent) StatusSuccess.copy(alpha = 0.6f)
-        else AppleTeal.copy(alpha = 0.45f),
-        modifier = Modifier.testTag("wake_word_card")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Mic,
-                    contentDescription = null,
-                    tint = if (enabled && modelPresent) StatusSuccess else AppleTeal,
-                    modifier = Modifier.size(28.dp)
-                )
-                Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text(
-                        text = stringResource(R.string.wakeword_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = AppleTextPrimary,
-                        softWrap = true
-                    )
-                    Text(
-                        text = stringResource(R.string.wakeword_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppleTextSecondary,
-                        softWrap = true
-                    )
-                }
-                Surface(
-                    shape = androidx.compose.foundation.shape.CircleShape,
-                    color = if (enabled && modelPresent) StatusSuccessContainer else StatusPendingContainer,
-                    border = BorderStroke(
-                        0.8.dp,
-                        if (enabled && modelPresent) StatusSuccess.copy(alpha = 0.7f) else StatusPending.copy(alpha = 0.7f)
-                    )
-                ) {
-                    Text(
-                        text = when {
-                            !enabled -> stringResource(R.string.wakeword_off_badge)
-                            !modelPresent -> stringResource(R.string.wakeword_no_model_badge)
-                            else -> stringResource(R.string.wakeword_on_badge)
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (enabled && modelPresent) StatusSuccess else StatusPending,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            Text(
-                text = stringResource(R.string.wakeword_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = AppleTextSecondary,
-                softWrap = true
-            )
-
-            if (enabled && !modelPresent) {
-                Text(
-                    text = stringResource(R.string.wakeword_no_model_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = StatusPending,
-                    softWrap = true
-                )
-            }
-
-            if (statsAr.isNotBlank()) {
-                Text(
-                    text = statsAr,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AppleTextSecondary,
-                    softWrap = true
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.wakeword_toggle_label),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AppleTextPrimary,
-                    softWrap = true,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Switch(
-                    checked = enabled,
-                    onCheckedChange = onToggle,
-                    modifier = Modifier.testTag("wake_word_switch")
-                )
-            }
-        }
+    GroupedContainer(modifier = Modifier.testTag("wake_word_card")) {
+        SettingSwitchRow(
+            title = stringResource(R.string.wakeword_title),
+            icon = Icons.Rounded.Mic,
+            subtitle = stringResource(R.string.wakeword_subtitle) +
+                " — " + when {
+                    !enabled -> stringResource(R.string.wakeword_off_badge)
+                    !modelPresent ->
+                        stringResource(R.string.wakeword_no_model_badge)
+                    else -> stringResource(R.string.wakeword_on_badge)
+                },
+            checked = enabled,
+            onCheckedChange = onToggle,
+            testTag = "wake_word_switch"
+        )
+        WhyExpander(
+            text = stringResource(R.string.wakeword_desc) +
+                if (enabled && !modelPresent) {
+                    " " + stringResource(R.string.wakeword_no_model_note)
+                } else {
+                    ""
+                } +
+                if (statsAr.isNotBlank()) " " + statsAr else ""
+        )
     }
 }
 
@@ -1256,74 +1312,88 @@ private fun ExecutionArrowCard(
     enabled: Boolean,
     onToggle: (Boolean) -> Unit
 ) {
-    // v1.0.29 (arrow): السهم المرئي للتنفيذ — مفتاح الإظهار/الإخفاء.
-    // يظهر السهم أثناء التنفيذ فقط، ويشير إلى العنصر الذي سيعمل
-    // عليه الوكيل قبل كل فعل؛ لا يلمس شيئاً ولا يغطّي الهدف.
-    ApplePanelCard(
-        containerColor = AppleCardSurface,
-        borderColor = if (enabled) StatusSuccess.copy(alpha = 0.6f)
-        else AppleTeal.copy(alpha = 0.45f),
-        modifier = Modifier.testTag("execution_arrow_card")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Navigation,
-                    contentDescription = null,
-                    tint = if (enabled) StatusSuccess else AppleTeal,
-                    modifier = Modifier.size(28.dp)
-                )
-                Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text(
-                        text = stringResource(R.string.arrow_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = AppleTextPrimary,
-                        softWrap = true
-                    )
-                    Text(
-                        text = stringResource(R.string.arrow_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppleTextSecondary,
-                        softWrap = true
-                    )
-                }
-            }
-
-            Text(
-                text = stringResource(R.string.arrow_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = AppleTextSecondary,
-                softWrap = true
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.arrow_toggle_label),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AppleTextPrimary,
-                    softWrap = true,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Switch(
-                    checked = enabled,
-                    onCheckedChange = onToggle,
-                    modifier = Modifier.testTag("execution_arrow_switch")
-                )
-            }
-        }
+    GroupedContainer(modifier = Modifier.testTag("execution_arrow_card")) {
+        SettingSwitchRow(
+            title = stringResource(R.string.arrow_title),
+            icon = Icons.Rounded.Navigation,
+            subtitle = stringResource(R.string.arrow_subtitle),
+            checked = enabled,
+            onCheckedChange = onToggle,
+            testTag = "execution_arrow_switch"
+        )
+        WhyExpander(text = stringResource(R.string.arrow_desc))
     }
+}
+
+/** أيقونة كل بند في مركز الإعدادات والأدوات (1.0.73). */
+private fun settingsCenterIcon(
+    action: com.example.ui.SettingsCenterAction
+): androidx.compose.ui.graphics.vector.ImageVector = when (action) {
+    com.example.ui.SettingsCenterAction.HEALTH ->
+        Icons.Rounded.Favorite
+    com.example.ui.SettingsCenterAction.RELIABILITY ->
+        Icons.Rounded.BatteryChargingFull
+    com.example.ui.SettingsCenterAction.PENDING ->
+        Icons.Rounded.HourglassEmpty
+    com.example.ui.SettingsCenterAction.DIAGNOSTICS ->
+        Icons.Rounded.BugReport
+    com.example.ui.SettingsCenterAction.PROVIDERS ->
+        Icons.Rounded.Extension
+    com.example.ui.SettingsCenterAction.USAGE ->
+        Icons.Rounded.BarChart
+    com.example.ui.SettingsCenterAction.WEEKLY_SUMMARY ->
+        Icons.Rounded.Summarize
+    com.example.ui.SettingsCenterAction.BENCHMARK ->
+        Icons.Rounded.Speed
+    com.example.ui.SettingsCenterAction.TEST_LOOP ->
+        Icons.Rounded.AssignmentTurnedIn
+    com.example.ui.SettingsCenterAction.LEARNED ->
+        Icons.Rounded.Psychology
+    com.example.ui.SettingsCenterAction.GLOBAL_SEARCH ->
+        Icons.Rounded.Search
+    com.example.ui.SettingsCenterAction.WAKE_ENROLL ->
+        Icons.Rounded.Mic
+    com.example.ui.SettingsCenterAction.ABOUT_LOCK ->
+        Icons.Rounded.Lock
+    com.example.ui.SettingsCenterAction.ABOUT_QUIET ->
+        Icons.Rounded.NightsStay
+    com.example.ui.SettingsCenterAction.ABOUT_BACKUP ->
+        Icons.Rounded.Backup
+    com.example.ui.SettingsCenterAction.ABOUT_RETENTION ->
+        Icons.Rounded.DeleteSweep
+    com.example.ui.SettingsCenterAction.GUIDED_SETUP ->
+        Icons.Rounded.AutoAwesome
+    com.example.ui.SettingsCenterAction.GUIDE ->
+        Icons.Rounded.School
+    com.example.ui.SettingsCenterAction.ABOUT_PROBLEM ->
+        Icons.Rounded.ErrorOutline
+    com.example.ui.SettingsCenterAction.ABOUT ->
+        Icons.Rounded.Settings
+}
+
+/**
+ * صف بند في المركز: أيقونة + عنوان + وصف، وحالة مختصرة
+ * حقيقية بسطرها إن وُجدت. الهدف كله قابل للنقر ≥48dp
+ * ووصفه الصوتي العنوان والوصف والحالة.
+ */
+@Composable
+private fun SettingsCenterRow(
+    item: com.example.ui.SettingsCenterItem,
+    statusAr: String?,
+    onClick: () -> Unit
+) {
+    // صف موحد داخل حاوية مجموعته: رقاقة أيقونة وعنوان ووصف
+    // سطر واحد وحالة مختصرة بسطر الوصف وشيفرون بمكان ثابت.
+    SettingRow(
+        title = item.titleAr,
+        icon = settingsCenterIcon(item.action),
+        subtitle = if (!statusAr.isNullOrBlank()) {
+            item.descriptionAr + " — " + statusAr
+        } else {
+            item.descriptionAr
+        },
+        showChevron = true,
+        testTag = item.testTag,
+        onClick = onClick
+    )
 }

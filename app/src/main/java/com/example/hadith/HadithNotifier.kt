@@ -46,6 +46,8 @@ object HadithNotifier {
      * ينشر حديث اليوم. يعيد true إن نُشر، false إن تعذّر (بلا إذن).
      * لا يرمي استثناءً أبداً — الفشل يُبلَّغ بالقيمة المرجَعة فقط.
      */
+    // canNotify يفحص POST_NOTIFICATIONS قبل النشر أدناه.
+    @android.annotation.SuppressLint("MissingPermission")
     fun publish(context: Context, hadith: HadithOfDay): Boolean {
         ensureChannel(context)
         if (!canNotify(context)) return false

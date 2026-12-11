@@ -24,4 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "وكيل الهاتف"
 
-include(":app")
+include(":app", ":theme-core")

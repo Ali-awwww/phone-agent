@@ -1,5 +1,7 @@
 package com.example.executor
 
+import androidx.core.net.toUri
+
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -75,7 +77,7 @@ class PlayStoreDriver(
     /** يفتح صفحة تفاصيل تطبيق في المتجر. يعيد false إن تعذّر فتح الرابط. */
     fun openDetailsPage(packageName: String): Boolean {
         if (!isValidPackageName(packageName)) return false
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(PlayStoreLabels.detailsUri(packageName))).apply {
+        val intent = Intent(Intent.ACTION_VIEW, PlayStoreLabels.detailsUri(packageName).toUri()).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return runCatching { context.startActivity(intent) }.isSuccess
@@ -84,7 +86,7 @@ class PlayStoreDriver(
     /** يفتح بحث المتجر باسم التطبيق. يعيد false إن تعذّر فتح الرابط. */
     fun openSearch(query: String): Boolean {
         if (query.isBlank()) return false
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(PlayStoreLabels.searchUri(query))).apply {
+        val intent = Intent(Intent.ACTION_VIEW, PlayStoreLabels.searchUri(query).toUri()).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return runCatching { context.startActivity(intent) }.isSuccess

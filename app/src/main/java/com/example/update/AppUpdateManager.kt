@@ -1,5 +1,7 @@
 package com.example.update
 
+import androidx.core.content.edit
+
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
@@ -54,7 +56,9 @@ class AppUpdateManager(private val context: Context) {
 
     fun muteForToday() {
         val today = getTodayDateString()
-        prefs.edit().putString(KEY_MUTED_DATE, today).apply()
+        prefs.edit {
+            putString(KEY_MUTED_DATE, today)
+        }
         _isCardDismissedThisSession.value = true
         _updateCardInfo.value = null
     }
@@ -74,7 +78,9 @@ class AppUpdateManager(private val context: Context) {
     }
 
     private fun recordCheckToday() {
-        prefs.edit().putString(KEY_LAST_CHECK_DATE, getTodayDateString()).apply()
+        prefs.edit {
+            putString(KEY_LAST_CHECK_DATE, getTodayDateString())
+        }
     }
 
     /**
@@ -118,21 +124,21 @@ class AppUpdateManager(private val context: Context) {
             }
             recordCheckToday()
             if (result.isUpdateAvailable) {
-                prefs.edit()
-                    .putString(KEY_CACHED_UPDATE_VERSION, result.latestVersion)
-                    .putString(KEY_CACHED_UPDATE_CHANGELOG, result.changelogLine)
-                    .putString(KEY_CACHED_UPDATE_APK_URL, result.apkUrl)
-                    .apply()
+                prefs.edit {
+                    putString(KEY_CACHED_UPDATE_VERSION, result.latestVersion)
+                    putString(KEY_CACHED_UPDATE_CHANGELOG, result.changelogLine)
+                    putString(KEY_CACHED_UPDATE_APK_URL, result.apkUrl)
+                }
 
                 if (!isMutedForToday()) {
                     _updateCardInfo.value = result
                 }
             } else {
-                prefs.edit()
-                    .remove(KEY_CACHED_UPDATE_VERSION)
-                    .remove(KEY_CACHED_UPDATE_CHANGELOG)
-                    .remove(KEY_CACHED_UPDATE_APK_URL)
-                    .apply()
+                prefs.edit {
+                    remove(KEY_CACHED_UPDATE_VERSION)
+                    remove(KEY_CACHED_UPDATE_CHANGELOG)
+                    remove(KEY_CACHED_UPDATE_APK_URL)
+                }
                 _updateCardInfo.value = null
             }
             true
@@ -162,11 +168,11 @@ class AppUpdateManager(private val context: Context) {
                     // cached path :98-113 reads an empty store while
                     // hasCheckedToday() is true). The card itself is still
                     // shown only when not muted, as in the silent path.
-                    prefs.edit()
-                        .putString(KEY_CACHED_UPDATE_VERSION, result.latestVersion)
-                        .putString(KEY_CACHED_UPDATE_CHANGELOG, result.changelogLine)
-                        .putString(KEY_CACHED_UPDATE_APK_URL, result.apkUrl)
-                        .apply()
+                    prefs.edit {
+                        putString(KEY_CACHED_UPDATE_VERSION, result.latestVersion)
+                        putString(KEY_CACHED_UPDATE_CHANGELOG, result.changelogLine)
+                        putString(KEY_CACHED_UPDATE_APK_URL, result.apkUrl)
+                    }
                     if (!isMutedForToday()) {
                         _updateCardInfo.value = result
                     }
@@ -178,11 +184,11 @@ class AppUpdateManager(private val context: Context) {
                     // cached path (:98-113) even after a manual "up to date"
                     // (same false-card class as item 1, needs a showcase
                     // tag rollback to trigger — rare, but the same bug).
-                    prefs.edit()
-                        .remove(KEY_CACHED_UPDATE_VERSION)
-                        .remove(KEY_CACHED_UPDATE_CHANGELOG)
-                        .remove(KEY_CACHED_UPDATE_APK_URL)
-                        .apply()
+                    prefs.edit {
+                        remove(KEY_CACHED_UPDATE_VERSION)
+                        remove(KEY_CACHED_UPDATE_CHANGELOG)
+                        remove(KEY_CACHED_UPDATE_APK_URL)
+                    }
                     _updateCardInfo.value = null
                 }
             }

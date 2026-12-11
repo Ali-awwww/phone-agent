@@ -268,6 +268,10 @@ interface HabitLogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertHabit(habit: HabitLogEntity): Long
 
+    // 1.0.60: حذف عادة واحدة من شاشة «ما تعلّمه الوكيل».
+    @Query("DELETE FROM habit_logs WHERE id = :id")
+    suspend fun deleteHabit(id: Long)
+
     @Query("DELETE FROM habit_logs")
     suspend fun clearAllHabits()
 }
@@ -321,6 +325,14 @@ data class QueuedCommandEntity(
 interface QueuedCommandDao {
     @Query("SELECT * FROM queued_commands WHERE status = 'PENDING' ORDER BY createdAt ASC, id ASC")
     fun observePendingCommands(): Flow<List<QueuedCommandEntity>>
+
+    /** شاشة «الأوامر المعلقة»: المنتظر والجاري تنفيذه معًا. */
+    @Query(
+        "SELECT * FROM queued_commands " +
+            "WHERE status IN ('PENDING', 'RUNNING') " +
+            "ORDER BY createdAt ASC, id ASC"
+    )
+    fun observeActiveCommands(): Flow<List<QueuedCommandEntity>>
 
     @Query("SELECT COUNT(*) FROM queued_commands WHERE status = 'PENDING'")
     fun observePendingCount(): Flow<Int>

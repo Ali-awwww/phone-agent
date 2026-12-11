@@ -1,5 +1,7 @@
 package com.example.security
 
+import androidx.core.content.edit
+
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.modes.AgentMode
@@ -55,7 +57,9 @@ class MemoryAndHabitPreferences(context: Context) {
         prefs.getBoolean(KEY_MORNING_ROUTINE_APPROVED, false)
 
     fun setMorningRoutineApproved(approved: Boolean) {
-        prefs.edit().putBoolean(KEY_MORNING_ROUTINE_APPROVED, approved).commit()
+        prefs.edit {
+            putBoolean(KEY_MORNING_ROUTINE_APPROVED, approved)
+        }
         _morningRoutineApproved.value = approved
     }
 
@@ -63,7 +67,9 @@ class MemoryAndHabitPreferences(context: Context) {
         prefs.getBoolean(KEY_PREDICTIVE_LEARNING_ENABLED, false)
 
     fun setPredictiveLearningEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_PREDICTIVE_LEARNING_ENABLED, enabled).commit()
+        prefs.edit {
+            putBoolean(KEY_PREDICTIVE_LEARNING_ENABLED, enabled)
+        }
         _predictiveLearningEnabled.value = enabled
     }
 
@@ -71,7 +77,9 @@ class MemoryAndHabitPreferences(context: Context) {
         prefs.getInt(KEY_TURNS_SINCE_LAST_SUMMARY, 0)
 
     fun setTurnsSinceLastSummary(count: Int) {
-        prefs.edit().putInt(KEY_TURNS_SINCE_LAST_SUMMARY, count.coerceAtLeast(0)).commit()
+        prefs.edit {
+            putInt(KEY_TURNS_SINCE_LAST_SUMMARY, count.coerceAtLeast(0))
+        }
     }
 
     fun incrementTurnsSinceLastSummary(): Int {
@@ -84,14 +92,18 @@ class MemoryAndHabitPreferences(context: Context) {
         prefs.getLong(KEY_LAST_SYNCED_ACTION_LOG_TS, 0L)
 
     fun setLastSyncedActionLogTimestamp(timestamp: Long) {
-        prefs.edit().putLong(KEY_LAST_SYNCED_ACTION_LOG_TS, timestamp).commit()
+        prefs.edit {
+            putLong(KEY_LAST_SYNCED_ACTION_LOG_TS, timestamp)
+        }
     }
 
     fun getLastSyncedUsageTimestamp(): Long =
         prefs.getLong(KEY_LAST_SYNCED_USAGE_TS, 0L)
 
     fun setLastSyncedUsageTimestamp(timestamp: Long) {
-        prefs.edit().putLong(KEY_LAST_SYNCED_USAGE_TS, timestamp).commit()
+        prefs.edit {
+            putLong(KEY_LAST_SYNCED_USAGE_TS, timestamp)
+        }
     }
 
     fun getDismissedSuggestionKeys(): Set<String> =
@@ -100,18 +112,24 @@ class MemoryAndHabitPreferences(context: Context) {
     fun addDismissedSuggestionKey(key: String) {
         val current = getDismissedSuggestionKeys().toMutableSet()
         current.add(key)
-        prefs.edit().putStringSet(KEY_DISMISSED_SUGGESTIONS, current).commit()
+        prefs.edit {
+            putStringSet(KEY_DISMISSED_SUGGESTIONS, current)
+        }
     }
 
     fun clearDismissedSuggestionKeys() {
-        prefs.edit().remove(KEY_DISMISSED_SUGGESTIONS).commit()
+        prefs.edit {
+            remove(KEY_DISMISSED_SUGGESTIONS)
+        }
     }
 
     fun getActiveAgentMode(): AgentMode =
         AgentMode.fromName(prefs.getString(KEY_ACTIVE_AGENT_MODE, AgentMode.NORMAL.name))
 
     fun setActiveAgentMode(mode: AgentMode) {
-        prefs.edit().putString(KEY_ACTIVE_AGENT_MODE, mode.name).commit()
+        prefs.edit {
+            putString(KEY_ACTIVE_AGENT_MODE, mode.name)
+        }
         _activeAgentMode.value = mode
     }
 

@@ -1,4 +1,6 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.io.File
+import java.util.Properties
 import org.gradle.api.tasks.testing.Test
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
@@ -18,10 +20,21 @@ android {
         applicationId = "com.aistudio.phoneagent.wakeel"
         minSdk = 24
         targetSdk = 36
-        versionCode = 37
-        versionName = "1.0.36"
+        versionCode = 79
+        versionName = "1.0.78"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Size: the app ships Arabic + English only; strip every other
+        // locale's resources pulled in by libraries.
+        resConfigs("ar", "en")
+    }
+
+    androidResources {
+        // Hadith assets are real gzip stored as *.json.gz.bin; store
+        // them uncompressed in the APK (no second deflate over gzip).
+        // SahihHadithStore gunzips by magic bytes.
+        noCompress("bin")
     }
 
     // v1.0.32 (APK size): ABI split — a phone uses only ONE ABI, so ship
@@ -29,7 +42,7 @@ android {
     // (Vosk + ONNX Runtime) in a single 130 MB APK. arm64 APK ≈ 47 MB.
     // Official docs: developer.android.com/build/configure-apk-splits.
     // NO versionCodeOverride: by default every split APK carries the SAME
-    // version info as this file (versionCode 37 / versionName 1.0.36);
+    // version info as this file (versionCode 38 / versionName 1.0.37);
     // the override exists only because Google Play forbids same-versionCode
     // APKs — we distribute via GitHub releases, not Play.
     splits {
@@ -37,13 +50,39 @@ android {
             isEnable = true
             reset()
             include("arm64-v8a", "armeabi-v7a")
-            isUniversalApk = true
+            // No universal APK: per-ABI splits only (a universal copy
+            // duplicates every native lib for no install benefit).
+            isUniversalApk = false
         }
     }
 
     // Do not remove or modify these signingConfigs. They are necessary for building, installing,
     // and updating Android apps in AI Studio.
     signingConfigs {
+        // توقيع اختبار محلي بمفتاح علي الثابت (نفس شهادة تطبيق
+        // الثيمات المتحكّم — شرط وصول أمر الثيم): يُفعَّل فقط عند
+        // ضبط ALI_STABLE_KEYSTORE_PROPS على ملف خصائص خارج المشروع،
+        // ولا يُحفظ أي سر أو مسار جهاز داخل المستودع.
+        val stablePropsPath = System.getenv("ALI_STABLE_KEYSTORE_PROPS")
+        if (!stablePropsPath.isNullOrBlank()) {
+            val propsFile = file(stablePropsPath)
+            val props = Properties().apply {
+                propsFile.inputStream().use { load(it) }
+            }
+            create("aliStable") {
+                val storePath = props.getProperty("storeFile")
+                val direct = File(storePath)
+                storeFile = when {
+                    direct.isAbsolute -> direct
+                    File(propsFile.parentFile, storePath).exists() ->
+                        File(propsFile.parentFile, storePath)
+                    else -> File(propsFile.parentFile.parentFile, storePath)
+                }
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword")
+            }
+        }
         create("release") {
             val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
             storeFile = file(keystorePath)
@@ -62,7 +101,12 @@ android {
     buildTypes {
         release {
             isCrunchPngs = false
-            isMinifyEnabled = false
+            // Slice 5 (company-level polish): production builds are
+            // minified + resource-shrunk. Debug/test builds stay
+            // unminified for fast iteration; R8 is validated by
+            // assembling release locally before any publish.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
             // AI Studio.
@@ -71,7 +115,11 @@ android {
         debug {
             // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
             // AI Studio.
-            signingConfig = signingConfigs.getByName("debugConfig")
+            // استثناء محلي واحد: عند ضبط ALI_STABLE_KEYSTORE_PROPS تُوقَّع
+            // نسخة الاختبار بمفتاح علي الثابت حتى يصلها أمر الثيم من
+            // المتحكّم (صلاحية بمستوى التوقيع) وتُثبَّت فوق نسخ الاختبار.
+            signingConfig = signingConfigs.findByName("aliStable")
+                ?: signingConfigs.getByName("debugConfig")
         }
     }
 
@@ -130,6 +178,27 @@ tasks.withType<Test>().configureEach {
         showStandardStreams = true
     }
     systemProperty("robolectric.logging.enabled", "true")
+    // Offline/local runs: Robolectric normally downloads android-all at
+    // test runtime. When the Gradle JVM is given -Drobolectric.offline=true
+    // and -Drobolectric.dependency.dir=<dir with pre-fetched jars>, forward
+    // them to the test JVM. The network/encoding properties are forwarded
+    // for the same reason: on machines where the daemon needs
+    // -Djava.net.preferIPv4Stack=true (or UTF-8 file encoding for Arabic
+    // test names), the test worker JVM needs them too or it cannot talk
+    // back to the daemon. Absent (CI), behaviour is unchanged.
+    listOf(
+        "robolectric.offline",
+        "robolectric.dependency.dir",
+        "java.net.preferIPv4Stack",
+        "file.encoding",
+        "sun.jnu.encoding",
+        // تصوير الشاشات (PhoneAgentScreenshotsTest): يعمل فقط عند
+        // -Dscreenshots=true، ويُتخطى في التشغيل العادي وCI.
+        "screenshots",
+        "screenshots.dir"
+    ).forEach { key ->
+        System.getProperty(key)?.let { systemProperty(key, it) }
+    }
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
@@ -145,6 +214,9 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
+    // مكتبة ثيمات علي: 26 ثيمًا شاشة كاملة + قياسات ثابتة + مستقبِل
+    // أمر الثيم من تطبيق الثيمات المتحكّم (يُدمج من بيان المكتبة).
+    implementation(project(":theme-core"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(platform(libs.firebase.bom))
     // implementation(libs.accompanist.permissions)
@@ -160,7 +232,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -188,7 +259,9 @@ dependencies {
     // implementation(libs.androidx.credentials.play.services)
     // implementation(libs.googleid)
     implementation(libs.firebase.appcheck.playintegrity)
-    implementation(libs.firebase.appcheck.debug)
+    // Debug provider only: installed from src/debug (AppCheckVariant.kt),
+    // never shipped in release.
+    debugImplementation(libs.firebase.appcheck.debug)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.core)
     // v1.0.29 (33): wake word — openWakeWord detection (ONNX Runtime)

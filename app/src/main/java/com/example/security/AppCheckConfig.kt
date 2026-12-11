@@ -1,5 +1,7 @@
 package com.example.security
 
+import androidx.core.content.edit
+
 import android.content.Context
 import android.content.Intent
 import android.util.Log
@@ -7,8 +9,6 @@ import com.example.BuildConfig
 import com.google.android.gms.tasks.Task
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
-import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
-import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
@@ -148,14 +148,18 @@ fun getEffectiveDebugSecret(context: Context): String {
         val fromFb = fbPrefs.getString(DEBUG_SECRET_KEY, null)
         if (!fromFb.isNullOrBlank()) {
             cachedDebugSecretRef.set(fromFb)
-            backupPrefs.edit().putString(DEBUG_SECRET_KEY, fromFb).commit()
+            backupPrefs.edit(commit = true) {
+                putString(DEBUG_SECRET_KEY, fromFb)
+            }
             return fromFb
         }
     }
 
     val newSecret = UUID.randomUUID().toString()
     cachedDebugSecretRef.set(newSecret)
-    backupPrefs.edit().putString(DEBUG_SECRET_KEY, newSecret).commit()
+    backupPrefs.edit(commit = true) {
+        putString(DEBUG_SECRET_KEY, newSecret)
+    }
     persistDebugSecretToFirebaseStore(appContext, newSecret)
     return newSecret
 }
@@ -167,9 +171,9 @@ internal fun persistDebugSecretToFirebaseStore(context: Context, secret: String)
     }.getOrNull()
     if (!persistenceKey.isNullOrBlank()) {
         appContext.getSharedPreferences("$DEBUG_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
-            .edit()
-            .putString(DEBUG_SECRET_KEY, secret)
-            .commit()
+            .edit(commit = true) {
+                putString(DEBUG_SECRET_KEY, secret)
+            }
     }
 }
 
@@ -200,9 +204,9 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             val effectiveSecret = if (!intentToken.isNullOrEmpty()) {
                 cachedDebugSecretRef.set(intentToken)
                 appContext.getSharedPreferences(BACKUP_DEBUG_PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putString(DEBUG_SECRET_KEY, intentToken)
-                    .commit()
+                    .edit(commit = true) {
+                        putString(DEBUG_SECRET_KEY, intentToken)
+                    }
                 intentToken
             } else {
                 getEffectiveDebugSecret(appContext)
@@ -210,18 +214,11 @@ fun configureAppCheck(context: Context, intent: Intent?) {
 
             persistDebugSecretToFirebaseStore(appContext, effectiveSecret)
             safeLogD(TAG, "App Check debug secret configured successfully.")
-
-            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                DebugAppCheckProviderFactory.getInstance()
-            )
-            safeLogD(TAG, "DebugAppCheckProviderFactory installed.")
-        } else {
-            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                PlayIntegrityAppCheckProviderFactory.getInstance()
-            )
-            FirebaseAppCheck.getInstance().setTokenAutoRefreshEnabled(true)
-            safeLogD(TAG, "PlayIntegrityAppCheckProviderFactory installed.")
         }
+        // The provider factory itself lives in the debug/release source
+        // sets (AppCheckVariant.kt) so firebase-appcheck-debug is a
+        // debugImplementation only and never ships in release.
+        installVariantAppCheckProvider()
 
         lastInitErrorRef.set(null)
         isProviderConfigured.set(true)
@@ -279,9 +276,10 @@ fun clearStoredAppCheckTokens(context: Context): Int {
     for (name in storeNames) {
         val ok = runCatching {
             appContext.getSharedPreferences(name, Context.MODE_PRIVATE)
-                .edit()
-                .clear()
-                .commit()
+                .edit(commit = true) {
+                    clear()
+                }
+            true
         }.onFailure { err ->
             safeLogE(TAG, "Failed to clear SharedPreferences store '$name'.", err)
         }.getOrDefault(false)
@@ -319,6 +317,7 @@ fun classifyModelError(throwable: Throwable?): ModelErrorClassification {
     var isOverload = false
     var isNetwork = false
     var isModel = false
+    var isTimeout = false
 
     while (current != null && visited.add(current)) {
         val msg = current.message.orEmpty()
@@ -337,6 +336,13 @@ fun classifyModelError(throwable: Throwable?): ModelErrorClassification {
 
         if (isModelOverloadMessage(msg)) {
             isOverload = true
+        }
+
+        if (name.contains("TimeoutCancellationException") ||
+            current is java.net.SocketTimeoutException ||
+            msg.contains("timed out", ignoreCase = true)
+        ) {
+            isTimeout = true
         }
 
         if (current is java.net.UnknownHostException ||
@@ -374,6 +380,11 @@ fun classifyModelError(throwable: Throwable?): ModelErrorClassification {
             category = DisconnectionCategory.MODEL_BUSY,
             exactErrorMessage = exact,
             explanationAr = "خوادم الذكاء الاصطناعي في Google تشهد ضغطاً مرتفعاً مؤقتاً (503). هذا ضغط من الخادم نفسه وليس من جهازك؛ أعد المحاولة بعد لحظات."
+        )
+        isTimeout -> ModelErrorClassification(
+            category = DisconnectionCategory.NETWORK_ERROR,
+            exactErrorMessage = exact,
+            explanationAr = "انتهت مهلة انتظار رد النموذج — الشبكة بطيئة أو الخوادم مشغولة. لم يُنفَّذ شيء بهذا الرد؛ أعد المحاولة بعد لحظات أو تحقق من الاتصال."
         )
         isNetwork -> ModelErrorClassification(
             category = DisconnectionCategory.NETWORK_ERROR,

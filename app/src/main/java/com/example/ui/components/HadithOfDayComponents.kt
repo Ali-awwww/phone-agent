@@ -36,6 +36,9 @@ import com.example.ui.theme.AppleQuietNote
 import com.example.ui.theme.AppleRed
 import com.example.ui.theme.AppleTextPrimary
 import com.example.ui.theme.AppleTextSecondary
+import com.ali.theme.aliButtonShape
+import com.ali.theme.aliPersonalityShape
+import com.example.ui.components.uiNumber
 
 /**
  * وكيل الهاتف v1.0.29 (36): بطاقة حديث اليوم + حوار عرضه.
@@ -59,100 +62,74 @@ fun HadithOfDayCard(
     onShowToday: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    AppleCard(modifier = modifier.testTag("hadith_of_day_card")) {
-        Column(
+    GroupedContainer(modifier = modifier.testTag("hadith_of_day_card")) {
+        SettingSwitchRow(
+            title = stringResource(R.string.hadith_card_title),
+            icon = Icons.Rounded.NotificationsActive,
+            subtitle = stringResource(R.string.hadith_card_subtitle) +
+                " — " + statusAr,
+            checked = enabled,
+            onCheckedChange = onToggle,
+            testTag = "hadith_switch"
+        )
+        GroupDivider()
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            AppleCardHeader(
-                title = stringResource(R.string.hadith_card_title),
-                icon = Icons.Rounded.NotificationsActive,
-                trailing = {
-                    Switch(
-                        checked = enabled,
-                        onCheckedChange = onToggle,
-                        modifier = Modifier.testTag("hadith_switch")
-                    )
-                }
-            )
-
             Text(
-                text = stringResource(R.string.hadith_card_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = AppleTextSecondary,
-                softWrap = true
+                text = stringResource(R.string.hadith_morning_hour_label),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = AppleTextPrimary,
+                modifier = Modifier.weight(1f)
             )
-
-            // سطر الحالة الصادق: وصل / تعذّر + السبب / سيصل الساعة.
-            Text(
-                text = statusAr,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (statusAr.startsWith("تعذّر")) AppleRed else AppleTextSecondary,
-                softWrap = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            IconButton(
+                onClick = { onHourChange((morningHour - 1).mod(24)) },
+                enabled = enabled,
+                modifier = Modifier.testTag("hadith_hour_minus")
             ) {
-                Text(
-                    text = stringResource(R.string.hadith_morning_hour_label),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AppleTextPrimary,
-                    softWrap = true,
-                    modifier = Modifier.weight(1f, fill = false)
+                Icon(
+                    imageVector = Icons.Rounded.Remove,
+                    contentDescription = "ساعة أقل"
                 )
-                IconButton(
-                    onClick = { onHourChange((morningHour - 1).mod(24)) },
-                    enabled = enabled,
-                    modifier = Modifier.testTag("hadith_hour_minus")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Remove,
-                        contentDescription = "ساعة أقل"
-                    )
-                }
-                Text(
-                    text = "%02d:00".format(morningHour),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = AppleTextPrimary
-                )
-                IconButton(
-                    onClick = { onHourChange((morningHour + 1).mod(24)) },
-                    enabled = enabled,
-                    modifier = Modifier.testTag("hadith_hour_plus")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "ساعة أكثر"
-                    )
-                }
             }
-
-            ApplePrimaryButton(
+            Text(
+                text = uiNumber("%02d:00".format(morningHour)),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = AppleTextPrimary
+            )
+            IconButton(
+                onClick = { onHourChange((morningHour + 1).mod(24)) },
+                enabled = enabled,
+                modifier = Modifier.testTag("hadith_hour_plus")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "ساعة أكثر"
+                )
+            }
+        }
+        GroupButtons {
+            SecondaryAction(
                 text = stringResource(R.string.hadith_show_today),
                 onClick = onShowToday,
                 enabled = todayHadith != null,
-                modifier = Modifier.testTag("hadith_show_today_button")
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "hadith_show_today_button"
             )
-
-            if (todayHadith == null) {
-                Text(
-                    text = stringResource(R.string.hadith_no_hadith_yet),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AppleTextSecondary,
-                    softWrap = true
-                )
-            }
-
-            AppleQuietNote(text = stringResource(R.string.hadith_xos_note))
         }
+        if (todayHadith == null) {
+            SettingRow(
+                title = stringResource(R.string.hadith_no_hadith_yet),
+                icon = Icons.Rounded.NotificationsActive
+            )
+        }
+        WhyExpander(text = stringResource(R.string.hadith_xos_note))
     }
 }
 
@@ -167,9 +144,10 @@ fun HadithOfDayDialog(
     onDismiss: () -> Unit
 ) {
     AlertDialog(
+        shape = aliPersonalityShape(28.dp),
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            DialogPrimaryAction(onClick = onDismiss) {
                 Text(text = stringResource(R.string.hadith_close))
             }
         },
@@ -205,7 +183,7 @@ fun HadithOfDayDialog(
                 HorizontalDivider()
                 Text(
                     text = INDEX_NUMBER_NOTE_AR,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = AppleTextSecondary,
                     softWrap = true
                 )

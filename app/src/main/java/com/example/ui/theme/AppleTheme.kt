@@ -42,6 +42,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,18 +56,49 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ali.theme.aliAccentBorder
+import com.ali.theme.aliButtonShape
+import com.ali.theme.aliCardBorderStroke
+import com.ali.theme.aliPersonalityShape
+import androidx.compose.ui.graphics.Shape
+import com.ali.theme.AliBackgroundStyle
+import com.ali.theme.AliTopBarStyle
+import com.ali.theme.LocalAliTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 
 // ---------- Tokens (iOS dark system colors, MA AppleUiKit verbatim) ----------
 
-val AppleBgNavy = Color(0xFF070B16)            // dark navy — Ali's screenshot wording
-val AppleCardSurface = Color(0xFF1C1C1E)       // iOS secondarySystemGroupedBackground
-val AppleCardSecondary = Color(0xFF2C2C2E)     // iOS tertiarySystemGroupedBackground
-val AppleSeparator = Color(0xFF38383A)         // iOS separator
-val AppleTextPrimary = Color(0xFFFFFFFF)       // iOS label
-val AppleTextSecondary = Color(0xFF98989F)     // iOS secondaryLabel
-val AppleTeal = Color(0xFF14B8A6)              // MA home teal accent — primary actions
-val AppleOnTeal = Color(0xFF04211D)          // v1.0.35 (U-02): near-black text/icons ON teal — 6.8:1, passes WCAG AA 4.5:1 (white on teal was 2.49:1)
-val AppleTealSoft = Color(0xFF2DD4BF)         // softer teal for small accent text
+// نظام ثيمات علي (2026-12-10): الرموز التالية لم تعد ألوانًا ثابتة —
+// صارت قراءات حية من مخطط Material الذي يضعه AliTheme، فتتبع كل
+// الشاشات والمكونات الثيم المختار (26 ثيمًا) دون لمس مواقع الاستدعاء.
+// الأسماء بقيت كما هي عمدًا (أكثر من 900 استعمال). ألوان الحالة
+// الدلالية أسفلها (أزرق/أخضر/برتقالي/أحمر) ثابتة بقصد: معناها
+// «نجاح/تحذير/خطر» لا يتغير بتغيّر الثيم.
+val AppleBgNavy: Color
+    @Composable get() = MaterialTheme.colorScheme.background
+// شفافية السطح من هوية العائلة (زجاجي/Fluent شفاف، الباقي معتم)
+// حتى لا تبقى البطاقات معتمة فوق خلفية زجاجية.
+val AppleCardSurface: Color
+    @Composable get() = MaterialTheme.colorScheme.surface
+        .copy(alpha = LocalAliTheme.current.surfaceAlpha)
+val AppleCardSecondary: Color
+    @Composable get() = MaterialTheme.colorScheme.surfaceVariant
+        .copy(alpha = LocalAliTheme.current.surfaceAlpha)
+val AppleSeparator: Color
+    @Composable get() = MaterialTheme.colorScheme.outline
+val AppleTextPrimary: Color
+    @Composable get() = MaterialTheme.colorScheme.onSurface
+val AppleTextSecondary: Color
+    @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+val AppleTeal: Color
+    @Composable get() = MaterialTheme.colorScheme.primary
+val AppleOnTeal: Color
+    @Composable get() = MaterialTheme.colorScheme.onPrimary
+val AppleTealSoft: Color
+    @Composable get() = MaterialTheme.colorScheme.secondary
 val AppleBlue = Color(0xFF0A84FF)              // iOS systemBlue
 val AppleGreen = Color(0xFF30D158)             // iOS systemGreen
 val AppleOrange = Color(0xFFFF9F0A)            // iOS systemOrange
@@ -80,11 +112,14 @@ object AppleSpacing {
     val lg: Dp = 20.dp
 }
 
+// شخصية الثيم (2026-12-10): الأشكال لم تعد ثابتة — تُقرأ من هوية
+// العائلة الحالية (حاد+نيون سايبربانك، كبسولة One UI، ناعم آيفون)
+// بدل RoundedCornerShape الصلب الذي جعل الثيمات «ألوانًا فقط».
 object AppleShapes {
-    val card: RoundedCornerShape = RoundedCornerShape(14.dp)
-    val heroCard: RoundedCornerShape = RoundedCornerShape(18.dp)
-    val control: RoundedCornerShape = RoundedCornerShape(12.dp)
-    val pill: RoundedCornerShape = RoundedCornerShape(999.dp)
+    val card: Shape @Composable get() = aliPersonalityShape(14.dp)
+    val heroCard: Shape @Composable get() = aliPersonalityShape(18.dp)
+    val control: Shape @Composable get() = aliButtonShape()
+    val pill: Shape @Composable get() = aliButtonShape()
 }
 
 // ---------- Card ----------
@@ -106,10 +141,10 @@ fun AppleCard(
         modifier = modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = if (hero) AppleShapes.heroCard else AppleShapes.card,
+        shape = if (hero) aliPersonalityShape(24.dp) else aliPersonalityShape(16.dp),
         color = containerColor,
-        border = BorderStroke(1.dp, AppleSeparator.copy(alpha = 0.62f)),
-        shadowElevation = 0.dp,
+        border = aliCardBorderStroke() ?: BorderStroke(1.dp, AppleSeparator.copy(alpha = 0.62f)),
+        shadowElevation = LocalAliTheme.current.cardElevationDp.dp,
         content = { Column(modifier = Modifier.fillMaxWidth()) { content() } }
     )
 }
@@ -182,9 +217,10 @@ fun ApplePrimaryButton(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp),
+            .defaultMinSize(minHeight = 52.dp),
         enabled = enabled,
-        shape = AppleShapes.control,
+        shape = aliButtonShape(),
+        border = aliAccentBorder(),
         colors = ButtonDefaults.buttonColors(
             containerColor = AppleTeal,
             contentColor = AppleOnTeal,
@@ -218,9 +254,10 @@ fun AppleSecondaryButton(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp),
+            .defaultMinSize(minHeight = 52.dp),
         enabled = enabled,
-        shape = AppleShapes.control,
+        shape = aliButtonShape(),
+        border = aliAccentBorder(),
         colors = ButtonDefaults.buttonColors(
             containerColor = AppleCardSecondary,
             contentColor = AppleTeal,
@@ -314,6 +351,7 @@ fun AppleTextAction(
 ) {
     TextButton(
         onClick = onClick,
+        shape = aliButtonShape(),
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
     ) {
@@ -327,4 +365,30 @@ fun AppleTextAction(
             overflow = TextOverflow.Ellipsis
         )
     }
+}
+
+
+/**
+ * خط تمييز الشريط العلوي بشخصية العائلة (سايبربانك/عربي/AMOLED):
+ * شريط قصير بلون التمييز تحت عنوان الشاشة، كما في AliTopBar.
+ * العائلات ذات العنوان النظيف/اللوح الزجاجي لا ترسم شيئًا هنا.
+ */
+@Composable
+fun AppleAccentRule(modifier: Modifier = Modifier) {
+    val theme = LocalAliTheme.current
+    if (theme.identity.topBar != AliTopBarStyle.ACCENT_RULE) return
+    Spacer(modifier = Modifier.height(6.dp))
+    Box(
+        modifier = modifier
+            .size(width = 48.dp, height = 3.dp)
+            .clip(aliButtonShape())
+            .background(
+                if (theme.identity.background == AliBackgroundStyle.ARABIC_GIRIH) {
+                    MaterialTheme.colorScheme.secondary
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
+            )
+    )
+    Spacer(modifier = Modifier.height(6.dp))
 }

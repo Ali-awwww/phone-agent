@@ -1,5 +1,7 @@
 package com.example.permissions
 
+import androidx.core.net.toUri
+
 import android.Manifest
 import android.app.AlarmManager
 import android.app.AppOpsManager
@@ -42,7 +44,7 @@ object PermissionHelper {
     const val OUR_APPS_SHOWCASE_URL: String = "https://apps-showcase.pages.dev"
 
     fun buildExternalBrowserIntent(url: String = OUR_APPS_SHOWCASE_URL): Intent {
-        return Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        return Intent(Intent.ACTION_VIEW, url.toUri()).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     }
@@ -141,7 +143,7 @@ object PermissionHelper {
     }
 
     fun buildAllFilesAccessIntent(context: Context): Intent {
-        val pkgUri = Uri.parse("package:${context.packageName}")
+        val pkgUri = "package:${context.packageName}".toUri()
         val candidates = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             listOf(
                 Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkgUri),
@@ -228,15 +230,13 @@ object PermissionHelper {
     fun openAccessibilityServiceSettings(context: Context): Boolean {
         val comp = ComponentName(context, PhoneAgentAccessibilityService::class.java)
         val compString = comp.flattenToString()
-        val pkgUri = Uri.parse("package:${context.packageName}")
+        val pkgUri = "package:${context.packageName}".toUri()
 
         val candidates = listOf(
             Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS", pkgUri).apply {
-                putExtra(Intent.EXTRA_COMPONENT_NAME, compString)
                 putExtra("android.intent.extra.COMPONENT_NAME", compString)
             },
             Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").apply {
-                putExtra(Intent.EXTRA_COMPONENT_NAME, compString)
                 putExtra("android.intent.extra.COMPONENT_NAME", compString)
             },
             Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
@@ -282,12 +282,11 @@ object PermissionHelper {
         context: Context,
         type: AgentPermissionType
     ): List<Intent> {
-        val pkgUri = Uri.parse("package:${context.packageName}")
+        val pkgUri = "package:${context.packageName}".toUri()
         val list = when (type) {
             AgentPermissionType.ACCESSIBILITY -> listOf(
                 Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS", pkgUri).apply {
                     val comp = ComponentName(context, PhoneAgentAccessibilityService::class.java).flattenToString()
-                    putExtra(Intent.EXTRA_COMPONENT_NAME, comp)
                     putExtra("android.intent.extra.COMPONENT_NAME", comp)
                 },
                 Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
@@ -339,7 +338,7 @@ object PermissionHelper {
     private fun buildAppDetailsIntent(context: Context): Intent {
         return Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.parse("package:${context.packageName}")
+            "package:${context.packageName}".toUri()
         ).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }

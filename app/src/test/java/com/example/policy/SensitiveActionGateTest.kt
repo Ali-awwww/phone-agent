@@ -66,6 +66,11 @@ class SensitiveActionGateTest {
             override suspend fun getLogsSince(sinceTimestamp: Long): List<ActionLogEntity> =
                 recordedLogs.filter { it.timestamp >= sinceTimestamp }
             override suspend fun clearAllLogs() { recordedLogs.clear() }
+            override suspend fun deleteOlderThan(cutoffMs: Long): Int {
+                val before = recordedLogs.size
+                recordedLogs.removeAll { it.timestamp < cutoffMs }
+                return before - recordedLogs.size
+            }
         }
         return Triple(
             context,

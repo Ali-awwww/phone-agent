@@ -67,7 +67,7 @@ class NightMigrationTest {
     private val dbName = "night-migration-test.db"
 
     @Test
-    fun `v6 to v9 preserves tasks and messages and creates night summaries`() = runBlocking {
+    fun `v6 to v11 preserves tasks and messages and creates new tables`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase(dbName)
 
@@ -99,7 +99,9 @@ class NightMigrationTest {
             .addMigrations(
                 PhoneAgentDatabase.MIGRATION_6_7,
                 PhoneAgentDatabase.MIGRATION_7_8,
-                PhoneAgentDatabase.MIGRATION_8_9
+                PhoneAgentDatabase.MIGRATION_8_9,
+                PhoneAgentDatabase.MIGRATION_9_10,
+                PhoneAgentDatabase.MIGRATION_10_11
             )
             .allowMainThreadQueries()
             .build()
@@ -132,6 +134,38 @@ class NightMigrationTest {
         assertNotNull(latest)
         assertEquals("ملخص اليوم — اختبار", latest?.summaryText)
         assertEquals(2, latest?.taskCount)
+
+        // 5. جداول/أعمدة 1.0.56 (DB v10): تجميع يومي يعمل، وعمود
+        //    taskId في action_logs يقبل قيمة ويقرأها.
+        db.modelUsageDailyDao().upsertDay(
+            com.example.data.local.ModelUsageDailyEntity(
+                dayStartMs = 1_800_000_000_000L, calls = 3, totalTokens = 42L
+            )
+        )
+        val daily = db.modelUsageDailyDao().getDay(1_800_000_000_000L)
+        assertEquals(3, daily?.calls)
+        assertEquals(42L, daily?.totalTokens)
+        val logId = db.actionLogDao().insertLog(
+            ActionLogEntity(
+                title = "خطوة مربوطة", details = "تفاصيل",
+                taskId = "task-run-1"
+            )
+        )
+        assertTrue(logId > 0L)
+        val logs = db.actionLogDao().getLogsSince(0L)
+        assertEquals("task-run-1", logs.first { it.id == logId }.taskId)
+
+        // 6. جدول 1.0.57 (DB v11): رأس مهمة يُكتب ويُقرأ.
+        db.taskRunDao().insertRun(
+            com.example.data.local.TaskRunEntity(
+                taskId = "task-run-1",
+                commandAr = "افتح واتساب",
+                startedAtMs = 1_800_000_000_000L
+            )
+        )
+        val runs = db.taskRunDao().observeAllRuns().first()
+        assertEquals(1, runs.size)
+        assertEquals("افتح واتساب", runs[0].commandAr)
 
         db.close()
         context.deleteDatabase(dbName)

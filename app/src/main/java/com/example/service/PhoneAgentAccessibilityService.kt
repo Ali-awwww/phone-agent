@@ -1,5 +1,8 @@
 package com.example.service
 
+import androidx.core.graphics.get
+import androidx.core.graphics.scale
+
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
@@ -30,7 +33,20 @@ data class GameElementBound(
     // v1.0.29 (teach): وصف المحتوى — لتمييز الأزرار بلا نص (أيقونات)
     // عند إعادة حلّ خطوة متعلَّمة حياً. افتراضي فتبقى كل الإنشاءات
     // القائمة صالحة؛ يُملأ في traverse أدناه (مُنقّى مثل التسمية).
-    val contentDescription: String = ""
+    val contentDescription: String = "",
+    // Slice 1 (rich observation): role/state/bounds so the model can
+    // tell a checked switch from a button, an editable field from a
+    // label, and duplicate labels apart by position. All defaulted —
+    // existing constructions keep compiling.
+    val isEditable: Boolean = false,
+    val isScrollable: Boolean = false,
+    val isChecked: Boolean = false,
+    val isSelected: Boolean = false,
+    val isEnabled: Boolean = true,
+    val leftRatio: Float = 0f,
+    val topRatio: Float = 0f,
+    val rightRatio: Float = 0f,
+    val bottomRatio: Float = 0f
 )
 
 data class GameScreenObservation(
@@ -80,9 +96,14 @@ data class GameScreenObservation(
      * المنفّذ الرقم N إلى العنصر نفسه الذي رآه الموديل. أي حلّ لرقم
      * من قائمة أخرى (غير المفلترة) ينقر عنصراً خاطئاً.
      */
-    fun indexedElements(maxElements: Int = 40): List<GameElementBound> =
+    fun indexedElements(maxElements: Int = 60): List<GameElementBound> =
         elements
             .filter { it.label.isNotBlank() && it.label != "عنصر تفاعلي" }
+            // Slice 1: importance order — actionable elements first
+            // (clickable/editable/scrollable), stable within each tier
+            // so traversal order (reading order) is preserved. The
+            // executor resolves indices against this same list.
+            .sortedByDescending { it.isClickable || it.isEditable || it.isScrollable }
             .take(maxElements)
 
     /**
@@ -94,22 +115,62 @@ data class GameScreenObservation(
      * محتواها إن وجد، وإلا تُحذف من القائمة حتى لا يختار الموديل
      * رقماً أعمى.
      */
-    fun toIndexedPromptText(maxElements: Int = 40): String {
+    fun toIndexedPromptText(maxElements: Int = 60): String {
         val numbered = indexedElements(maxElements)
         if (numbered.isEmpty()) return "لا عناصر مرقّمة على الشاشة."
+        val labelCounts = numbered.groupingBy { it.label }.eachCount()
+        val seenCounts = mutableMapOf<String, Int>()
         return buildString {
             appendLine("العناصر على الشاشة (اختر بالرقم فقط):")
             numbered.forEachIndexed { index, el ->
-                val kind = if (el.isClickable) "زر" else "عنصر"
+                val kind = when {
+                    el.isEditable -> "حقل إدخال"
+                    el.isScrollable -> "قابل للتمرير"
+                    el.isClickable -> "زر"
+                    else -> "عنصر"
+                }
                 val scrubbed = com.example.security.SensitiveDataScrubber.scrub(el.label)
                 val desc = com.example.security.SensitiveDataScrubber.scrub(el.contentDescription)
-                appendLine("$index: $kind «$scrubbed»${if (desc.isNotBlank() && desc != scrubbed) " — $desc" else ""}")
+                val states = buildList {
+                    if (el.isChecked) add("مفعّل")
+                    if (el.isSelected) add("محدد")
+                    if (!el.isEnabled) add("معطّل")
+                }
+                // Slice 1: duplicate labels are disambiguated by
+                // occurrence + screen position, so «حذف الثاني» is
+                // distinguishable from the first.
+                val dupNote = if ((labelCounts[el.label] ?: 0) > 1) {
+                    val n = (seenCounts[el.label] ?: 0) + 1
+                    seenCounts[el.label] = n
+                    val vPos = when {
+                        el.centerYRatio < 0.34f -> "أعلى الشاشة"
+                        el.centerYRatio > 0.67f -> "أسفل الشاشة"
+                        else -> "وسط الشاشة"
+                    }
+                    " — نسخة $n ($vPos)"
+                } else ""
+                val boundsNote = if (el.rightRatio > el.leftRatio) {
+                    val l = (el.leftRatio * 100).toInt(); val tp = (el.topRatio * 100).toInt()
+                    val r = (el.rightRatio * 100).toInt(); val b = (el.bottomRatio * 100).toInt()
+                    " [حدود $l,$tp-$r,$b%]"
+                } else ""
+                appendLine(
+                    "$index: $kind «$scrubbed»" +
+                        (if (desc.isNotBlank() && desc != scrubbed) " — $desc" else "") +
+                        (if (states.isNotEmpty()) " (${states.joinToString("، ")})" else "") +
+                        dupNote + boundsNote
+                )
             }
         }.trim()
     }
 }
 
 class PhoneAgentAccessibilityService : AccessibilityService() {
+    private val screenshotExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "agent-screenshot").apply { isDaemon = true }
+        }
+
 
     private var lastWindowEventCaptureMs: Long = 0L
     private var lastClickEventCaptureMs: Long = 0L
@@ -119,6 +180,14 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
     // v1.0.31 (P0-1): last foreground package seen in a window-state
     // event — the foreground-window selector prefers this window.
     private var lastForegroundPackage: String = ""
+
+    // لعب-3: لمس علي = تسليم تحكم. نميّز نقرة علي الحقيقية
+    // (TYPE_VIEW_CLICKED من حزمة اللعبة) عن إيماءات الوكيل نفسه
+    // بنافذة زمنية بعد كل dispatchGesture. ألعاب Canvas قد لا
+    // تبث حدث نقر أصلًا — عندها زر الحبّة هو المضمون (يُعلن بصراحة).
+    @Volatile var playTouchTakeoverEnabled: Boolean = false
+    @Volatile var onUserTouchDuringPlay: (() -> Unit)? = null
+    @Volatile private var lastAgentGestureAtMs: Long = 0L
 
     // v1.0.29 (teach): مُسجِّل التعلّم بالتقليد — يُبنى عند اتصال
     // الخدمة (يحتاج حزمة التطبيق + التقاط الشاشة).
@@ -494,7 +563,16 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                                         isClickable = node.isClickable,
                                         className = node.className?.toString().orEmpty(),
                                         resourceId = node.viewIdResourceName.orEmpty(),
-                                        contentDescription = com.example.security.SensitiveDataScrubber.scrub(desc)
+                                        contentDescription = com.example.security.SensitiveDataScrubber.scrub(desc),
+                                        isEditable = node.isEditable,
+                                        isScrollable = node.isScrollable,
+                                        isChecked = node.isChecked,
+                                        isSelected = node.isSelected,
+                                        isEnabled = node.isEnabled,
+                                        leftRatio = (rect.left / screenW).coerceIn(0f, 1f),
+                                        topRatio = (rect.top / screenH).coerceIn(0f, 1f),
+                                        rightRatio = (rect.right / screenW).coerceIn(0f, 1f),
+                                        bottomRatio = (rect.bottom / screenH).coerceIn(0f, 1f)
                                     )
                                 )
                             }
@@ -590,6 +668,17 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         }
         val eventType = event?.eventType ?: return
         val pkgName = event.packageName?.toString()
+        // لعب-3: نقرة حقيقية من علي داخل اللعبة أثناء لعب الوكيل
+        // (ليست إيماءة الوكيل: أبعد من 1.2ث عن آخر إيماءة له)
+        // تسلّمه التحكم فورًا.
+        if (playTouchTakeoverEnabled &&
+            eventType == AccessibilityEvent.TYPE_VIEW_CLICKED &&
+            !pkgName.isNullOrBlank() &&
+            pkgName != applicationContext.packageName &&
+            SystemClock.elapsedRealtime() - lastAgentGestureAtMs > 1200L
+        ) {
+            onUserTouchDuringPlay?.invoke()
+        }
         // v1.0.31 (P0-1): remember the last foreground package from
         // window-state events (before the throttle below can drop the
         // event) — the foreground-window selector prefers it.
@@ -665,6 +754,17 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         return roots[pickedIndex]
     }
 
+    /**
+     * Slice 0 (update plan): ONE root for perception AND action — the
+     * foreground app's window, never the agent's own overlay/mini-chat.
+     * Every action path below uses this instead of rootInActiveWindow,
+     * which could point at the floating chat layer above the target app.
+     */
+    private fun actionRoot(): AccessibilityNodeInfo? =
+        selectForegroundRoot()
+            ?: rootInActiveWindow
+            ?: windows?.firstOrNull { it.isActive }?.root
+
     fun getActivePackageName(): String {
         val root = selectForegroundRoot()
             ?: rootInActiveWindow
@@ -708,7 +808,7 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
     }
 
     fun findAndClickByText(query: String): Boolean {
-        val root = rootInActiveWindow ?: windows?.firstOrNull { it.isActive }?.root ?: return false
+        val root = actionRoot() ?: return false
         val acquiredNodes = mutableListOf<AccessibilityNodeInfo>()
         try {
             val dm = resources.displayMetrics
@@ -739,6 +839,20 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
             }
             val matches = rankMatchingNodes(normalizedQuery, candidates)
 
+            // Slice 0: ambiguity guard BEFORE any tap (it used to live
+            // only in findAndClickHumanLike, after this path had already
+            // clicked the first duplicate). Two equally-scored matches
+            // in DIFFERENT places = refuse rather than guess (e.g. two
+            // «حذف» buttons). Overlapping bounds = same control seen
+            // twice (text + description nodes) — not ambiguous.
+            if (matches.size > 1 &&
+                matchPriorityScore(matches[0], query) == matchPriorityScore(matches[1], query)
+            ) {
+                val r0 = Rect().also { matches[0].getBoundsInScreen(it) }
+                val r1 = Rect().also { matches[1].getBoundsInScreen(it) }
+                if (!Rect.intersects(r0, r1)) return false
+            }
+
             for (match in matches) {
                 var target: AccessibilityNodeInfo? = match
                 val ancestors = mutableListOf<AccessibilityNodeInfo>()
@@ -764,6 +878,7 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                     if (isPurchaseBlockedTarget(targetLabel)) {
                         continue
                     }
+                    lastAgentGestureAtMs = SystemClock.elapsedRealtime()
                     if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                         return true
                     }
@@ -784,7 +899,7 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
      * ويُحدَّث نص الخطوة فقط) — ولا يوقف التنفيذ أبداً.
      */
     fun findTargetBounds(query: String): Rect? {
-        val root = rootInActiveWindow ?: windows?.firstOrNull { it.isActive }?.root ?: return null
+        val root = actionRoot() ?: return null
         val acquiredNodes = mutableListOf<AccessibilityNodeInfo>()
         try {
             val normalizedQuery = normalizeArabicForMatch(query)
@@ -821,7 +936,7 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
     suspend fun findAndClickHumanLike(query: String): Boolean {
         if (findAndClickByText(query)) return true
 
-        val root = rootInActiveWindow ?: windows?.firstOrNull { it.isActive }?.root ?: return false
+        val root = actionRoot() ?: return false
         val acquiredNodes = mutableListOf<AccessibilityNodeInfo>()
         var tapCoords: Pair<Float, Float>? = null
         try {
@@ -909,8 +1024,8 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         return performTapAt(coords.first, coords.second)
     }
 
-    fun findAndInputText(hintOrLabel: String, textToType: String): Boolean {
-        val root = rootInActiveWindow ?: return false
+    fun findAndInputText(hintOrLabel: String, textToType: String, mode: String = "replace"): Boolean {
+        val root = actionRoot() ?: return false
         val acquiredNodes = mutableListOf<AccessibilityNodeInfo>()
         try {
             val dm = resources.displayMetrics
@@ -933,26 +1048,36 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
             if (editableNodes.isEmpty()) return false
 
             val queryLower = normalizeArabicForMatch(hintOrLabel)
+            fun fieldScore(node: AccessibilityNodeInfo): Int {
+                val h = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    node.hintText?.toString().orEmpty()
+                } else ""
+                val d = node.contentDescription?.toString().orEmpty()
+                val t = node.text?.toString().orEmpty()
+                return maxOf(
+                    matchPriorityScore(queryLower, h, d),
+                    matchPriorityScore(queryLower, t, d)
+                )
+            }
             val ranked = if (queryLower.isNotEmpty()) {
-                editableNodes.sortedByDescending { node ->
-                    val h = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        node.hintText?.toString().orEmpty()
-                    } else ""
-                    val d = node.contentDescription?.toString().orEmpty()
-                    val t = node.text?.toString().orEmpty()
-                    maxOf(
-                        matchPriorityScore(queryLower, h, d),
-                        matchPriorityScore(queryLower, t, d)
-                    )
-                }
+                editableNodes.sortedByDescending { fieldScore(it) }
             } else {
                 editableNodes
             }
+            // Slice 0: a named field that matches NOTHING must fail —
+            // never type into the first field on screen and claim success.
+            if (queryLower.isNotEmpty() && fieldScore(ranked.first()) == 0) return false
             val chosen = ranked.first()
 
             chosen.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            // Slice 1: append keeps existing text; clear empties.
+            val effectiveText = when (mode) {
+                "append" -> chosen.text?.toString().orEmpty() + textToType
+                "clear" -> ""
+                else -> textToType
+            }
             val args = Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, textToType)
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, effectiveText)
             }
             return chosen.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
         } finally {
@@ -970,7 +1095,7 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         if (captureCurrentScreen()?.hasSensitiveSecurityField == true) {
             return false
         }
-        val root = rootInActiveWindow ?: return false
+        val root = actionRoot() ?: return false
         val acquiredNodes = mutableListOf<AccessibilityNodeInfo>()
         try {
             val scrollables = collectNodes(root, 0, acquiredNodes) {
@@ -1025,7 +1150,7 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         // v1.0.29 (137): fail CLOSED — when no root is available the tap
         // cannot be proven safe, so it is BLOCKED (was: return false,
         // fail-open — a tap at an unchecked point slipped through).
-        val root = rootInActiveWindow ?: windows?.firstOrNull { it.isActive }?.root ?: return true
+        val root = actionRoot() ?: return true
         return try {
             val label = deepestLabelAtPoint(root, xPx, yPx)
             label.isNotBlank() && isPurchaseBlockedTarget(label)
@@ -1171,6 +1296,7 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
     }
 
     private suspend fun dispatchGestureSuspend(gesture: GestureDescription): Boolean {
+        lastAgentGestureAtMs = SystemClock.elapsedRealtime()
         return suspendCancellableCoroutine { cont ->
             val dispatched = dispatchGesture(
                 gesture,
@@ -1234,6 +1360,127 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         return dispatchGestureSuspend(gesture)
     }
 
+    /** Slice 1: system Recents. */
+    fun openRecents(): Boolean = performGlobalAction(GLOBAL_ACTION_RECENTS)
+
+    /**
+     * Slice 1: keyboard Enter — IME action on the focused editable
+     * node (submit search / send). Falls back to ACTION_CLICK on a
+     * focused node only when it is editable; never taps blindly.
+     */
+    fun pressEnter(): Boolean {
+        if (captureCurrentScreen()?.hasSensitiveSecurityField == true) return false
+        val root = actionRoot() ?: return false
+        val acquired = mutableListOf<AccessibilityNodeInfo>()
+        try {
+            val focused = collectNodes(root, 0, acquired) {
+                it.isVisibleToUser && it.isEditable && (it.isFocused || it.isAccessibilityFocused)
+            }.firstOrNull()
+                ?: collectNodes(root, 0, acquired) {
+                    it.isVisibleToUser && it.isEditable && it.isEnabled
+                }.firstOrNull()
+                ?: return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val imeEnterId =
+                    AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
+                if (focused.actionList.any { it.id == imeEnterId }) {
+                    return focused.performAction(imeEnterId)
+                }
+            }
+            // Older APIs / no IME action exposed: newline append is
+            // the honest subset (multi-line fields); single-line
+            // search fields usually expose IME_ENTER above.
+            val current = focused.text?.toString().orEmpty()
+            val args = Bundle().apply {
+                putCharSequence(
+                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                    current + "\n"
+                )
+            }
+            return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        } finally {
+            acquired.distinct().forEach { safeRecycle(it) }
+            safeRecycle(root)
+        }
+    }
+
+    /** Slice 1: scroll backward (mirror of scrollForward). */
+    fun scrollBackward(): Boolean {
+        if (captureCurrentScreen()?.hasSensitiveSecurityField == true) return false
+        val root = actionRoot() ?: return false
+        val acquiredNodes = mutableListOf<AccessibilityNodeInfo>()
+        try {
+            val scrollables = collectNodes(root, 0, acquiredNodes) {
+                it.isVisibleToUser && it.isEnabled && it.isScrollable
+            }
+            for (node in scrollables) {
+                if (node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+                    return true
+                }
+            }
+            return false
+        } finally {
+            acquiredNodes.distinct().forEach { safeRecycle(it) }
+            safeRecycle(root)
+        }
+    }
+
+    /**
+     * Slice 1: scroll-search — look for [label] on the current
+     * screen; if absent, scroll forward (up to [maxScrolls]) and
+     * look again; tap it when found (ambiguity guard inside
+     * findAndClickHumanLike still applies). Stops early when the
+     * screen stops changing (end of list).
+     */
+    suspend fun scrollSearchAndTap(label: String, maxScrolls: Int = 6): Boolean {
+        if (label.isBlank()) return false
+        repeat(maxScrolls + 1) { attempt ->
+            if (findTargetBounds(label) != null) {
+                return findAndClickHumanLike(label)
+            }
+            if (attempt == maxScrolls) return false
+            val before = screenFingerprint()
+            val scrolled = scrollForward() ||
+                performSwipe(0.5f, 0.78f, 0.5f, 0.28f)
+            if (!scrolled) return false
+            awaitScreenStable(timeoutMs = 1_500L)
+            if (screenFingerprint() == before) return false
+        }
+        return false
+    }
+
+    /** Slice 1: cheap structural fingerprint of the current screen. */
+    fun screenFingerprint(): String {
+        val obs = captureDetailedScreenForGame() ?: return ""
+        return com.example.tools.screenFingerprint(
+            packageName = obs.snapshot.packageName,
+            visibleTexts = obs.snapshot.visibleTexts,
+            clickableLabels = obs.snapshot.clickableLabels,
+            elementCount = obs.elements.size
+        )
+    }
+
+    /**
+     * Slice 1: wait until the screen stops changing (same
+     * fingerprint twice in a row) or [timeoutMs] passes — replaces
+     * fixed sleeps. Returns true when stability was observed.
+     */
+    suspend fun awaitScreenStable(
+        timeoutMs: Long = 3_000L,
+        pollMs: Long = 150L
+    ): Boolean {
+        var last = screenFingerprint()
+        var elapsed = 0L
+        while (elapsed < timeoutMs) {
+            delay(pollMs)
+            elapsed += pollMs
+            val now = screenFingerprint()
+            if (now.isNotEmpty() && now == last) return true
+            last = now
+        }
+        return false
+    }
+
     /**
      * لقطة شاشة للنموذج (v1.0.30 — "يرى الشاشة بنفسه"، قرار D2:
      * نص أولاً، ولقطة فقط عند الحاجة).
@@ -1254,36 +1501,50 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         if (captureCurrentScreen()?.hasSensitiveSecurityField == true) return null
         val shot = kotlinx.coroutines.withTimeoutOrNull(5_000L) {
             suspendCancellableCoroutine<android.graphics.Bitmap?> { cont ->
+                // أداء/كراش: نسخ bitmap كامل الدقة على الخيط الرئيسي
+                // كان يجمّد الواجهة؛ الاستدعاء والنسخ على خيط خلفي.
                 takeScreenshot(
                     android.view.Display.DEFAULT_DISPLAY,
-                    mainExecutor,
+                    screenshotExecutor,
                     object : TakeScreenshotCallback {
                         override fun onSuccess(screenshot: ScreenshotResult) {
-                            val bitmap = android.graphics.Bitmap.wrapHardwareBuffer(
-                                screenshot.hardwareBuffer,
-                                screenshot.colorSpace
-                            )
+                            // Slice 0: copy to a software bitmap BEFORE
+                            // closing the hardware buffer — closing first
+                            // could invalidate the wrapped bitmap before
+                            // the caller copied it.
+                            val bitmap = runCatching {
+                                android.graphics.Bitmap.wrapHardwareBuffer(
+                                    screenshot.hardwareBuffer,
+                                    screenshot.colorSpace
+                                )?.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                            }.getOrNull()
                             screenshot.hardwareBuffer.close()
                             if (cont.isActive) cont.resume(bitmap)
                         }
 
                         override fun onFailure(errorCode: Int) {
+                            // Slice 0: never fail silently — a missing
+                            // canTakeScreenshot config hid here for releases.
+                            android.util.Log.w(
+                                "PhoneAgentA11y",
+                                "takeScreenshot failed, errorCode=$errorCode"
+                            )
                             if (cont.isActive) cont.resume(null)
                         }
                     }
                 )
             }
         } ?: return null
-        // Hardware bitmaps reject getPixel/scale — انسخ إلى برمجية أولاً.
-        val software = runCatching {
-            shot.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
-        }.getOrNull() ?: return null
+        // النسخة البرمجية صارت في الاستدعاء نفسه — لا نسخة ثانية كاملة.
+        val software = shot
         if (isUniformDarkBitmap(software)) return null
         val (targetW, targetH) = com.example.tools.downscaledSize(software.width, software.height)
         if (targetW == software.width && targetH == software.height) return software
-        return runCatching {
-            android.graphics.Bitmap.createScaledBitmap(software, targetW, targetH, true)
-        }.getOrNull() ?: software
+        val scaled = runCatching {
+            software.scale(targetW, targetH)
+        }.getOrNull()
+        if (scaled != null && scaled !== software) software.recycle()
+        return scaled ?: software
     }
 
     /** إطار موحّد داكن (أسود تقريباً) — بصمة نافذة FLAG_SECURE.
@@ -1301,7 +1562,7 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
                 for (gx in 0..5) {
                     val x = ((gx + 0.5f) * w / 6f).toInt().coerceIn(0, w - 1)
                     val y = ((gy + 0.5f) * h / 6f).toInt().coerceIn(0, h - 1)
-                    val pixel = bitmap.getPixel(x, y)
+                    val pixel = bitmap[x, y]
                     luminances.add(
                         (android.graphics.Color.red(pixel) +
                             android.graphics.Color.green(pixel) +

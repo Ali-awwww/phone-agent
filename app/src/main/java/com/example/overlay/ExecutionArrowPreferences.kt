@@ -4,6 +4,8 @@
 // مفعّل: يظهر السهم أثناء التنفيذ فقط، ويختفي بانتهائه.
 package com.example.overlay
 
+import androidx.core.content.edit
+
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +35,9 @@ class ExecutionArrowPreferences(context: Context) {
     fun isEnabled(): Boolean = prefs.getBoolean(KEY_ENABLED, true)
 
     fun setEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ENABLED, enabled).commit()
+        prefs.edit {
+            putBoolean(KEY_ENABLED, enabled)
+        }
         _enabled.value = enabled
     }
 

@@ -43,6 +43,8 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.ScreenSearchDesktop
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.TaskAlt
@@ -93,9 +95,11 @@ import com.example.ui.theme.StatusPending
 import com.example.ui.theme.StatusPendingContainer
 import com.example.ui.theme.StatusSuccess
 import org.json.JSONArray
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.ali.theme.aliButtonShape
+import com.ali.theme.aliPersonalityShape
+import com.ali.theme.aliAccentBorder
+import com.ali.theme.aliCardBorderStroke
+import com.ali.theme.aliScaledRadius
 
 data class ChatAppCardItem(
     val packageName: String,
@@ -161,10 +165,10 @@ fun ChatLiveExecutionBubble(
     timeoutSeconds: Int = 65
 ) {
     val bubbleShape = RoundedCornerShape(
-        topStart = 6.dp,
-        topEnd = 16.dp,
-        bottomStart = 16.dp,
-        bottomEnd = 16.dp
+        topStart = aliScaledRadius(6.dp),
+        topEnd = aliScaledRadius(16.dp),
+        bottomStart = aliScaledRadius(16.dp),
+        bottomEnd = aliScaledRadius(16.dp)
     )
     val borderColor = when {
         isHandedOver -> AppleTeal.copy(alpha = 0.65f)
@@ -235,9 +239,9 @@ fun ChatLiveExecutionBubble(
 
                 if (isPaused || isHandedOver) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = aliPersonalityShape(10.dp),
                     color = AppleCardSecondary.copy(alpha = 0.85f),
-                    border = BorderStroke(0.7.dp, AppleSeparator.copy(alpha = 0.45f)),
+                    border = aliCardBorderStroke() ?: (BorderStroke(0.7.dp, AppleSeparator.copy(alpha = 0.45f))),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -259,12 +263,13 @@ fun ChatLiveExecutionBubble(
                 ) {
                     if (isHandedOver) {
                         FilledTonalButton(
+                            border = aliAccentBorder(),
                             onClick = actions.onResumeAgent,
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 1.dp, minHeight = 32.dp)
                                 .height(32.dp)
                                 .testTag("resume_agent_button"),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = aliButtonShape(),
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = AppleTeal,
                                 contentColor = AppleOnTeal
@@ -293,7 +298,7 @@ fun ChatLiveExecutionBubble(
                             .defaultMinSize(minWidth = 1.dp, minHeight = 32.dp)
                             .height(32.dp)
                             .testTag("stop_task_button"),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = aliButtonShape(),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = StatusCancelledContainer,
                             contentColor = StatusCancelled
@@ -323,7 +328,7 @@ fun ChatLiveExecutionBubble(
                                 .defaultMinSize(minWidth = 1.dp, minHeight = 32.dp)
                                 .height(32.dp)
                                 .testTag("pause_resume_task_button"),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = aliButtonShape(),
                             border = BorderStroke(
                                 0.8.dp,
                                 if (isPaused) StatusSuccess.copy(alpha = 0.7f) else AppleSeparator
@@ -352,8 +357,8 @@ fun ChatLiveExecutionBubble(
                                 .defaultMinSize(minWidth = 1.dp, minHeight = 32.dp)
                                 .height(32.dp)
                                 .testTag("user_takeover_button"),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(0.8.dp, AppleTeal.copy(alpha = 0.55f)),
+                            shape = aliButtonShape(),
+                            border = aliAccentBorder() ?: (BorderStroke(0.8.dp, AppleTeal.copy(alpha = 0.55f))),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Icon(
@@ -379,7 +384,7 @@ fun ChatLiveExecutionBubble(
                             .defaultMinSize(minWidth = 1.dp, minHeight = 32.dp)
                             .height(32.dp)
                             .testTag("cancel_current_task_button"),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = aliButtonShape(),
                         border = BorderStroke(0.8.dp, StatusCancelled.copy(alpha = 0.45f)),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                     ) {
@@ -473,7 +478,13 @@ fun ChatMessageBubble(
     onToggleTaskCompleted: (taskId: Long, completed: Boolean) -> Unit,
     onCancelTask: (taskId: Long) -> Unit,
     onTakeOverPlayClick: () -> Unit,
-    onExplainFeatureClick: () -> Unit
+    onExplainFeatureClick: () -> Unit,
+    // 1.0.61: تثبيت أمر علي كمفضلة من رسالته نفسها.
+    isFavoriteCommand: Boolean = false,
+    onToggleFavoriteCommand: ((String) -> Unit)? = null,
+    // 1.0.70: ترويسة المرسل عند تغيّر المتحدث فقط — لا تكرار
+    // «وكيل الهاتف» على كل فقاعة متتالية (تنظيف شاشة الأوامر).
+    showSenderHeader: Boolean = true
 ) {
     val isUser = message.sender == ChatSender.USER.name
     val msgType = remember(message.messageType) {
@@ -481,9 +492,9 @@ fun ChatMessageBubble(
     }
 
     val bubbleShape = if (isUser) {
-        RoundedCornerShape(topStart = 20.dp, topEnd = 6.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+        RoundedCornerShape(topStart = aliScaledRadius(20.dp), topEnd = aliScaledRadius(6.dp), bottomStart = aliScaledRadius(20.dp), bottomEnd = aliScaledRadius(20.dp))
     } else {
-        RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+        RoundedCornerShape(topStart = aliScaledRadius(6.dp), topEnd = aliScaledRadius(20.dp), bottomStart = aliScaledRadius(20.dp), bottomEnd = aliScaledRadius(20.dp))
     }
 
     val containerColor = when {
@@ -520,7 +531,7 @@ fun ChatMessageBubble(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (!isUser) {
+                if (!isUser && showSenderHeader) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -548,7 +559,7 @@ fun ChatMessageBubble(
                                 ChatMessageType.GAME_STATUS -> "محرك اللعب العام"
                                 else -> "وكيل الهاتف"
                             },
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -583,6 +594,7 @@ fun ChatMessageBubble(
 
                 if (shouldTruncate) {
                     TextButton(
+                        shape = aliButtonShape(),
                         onClick = { isExpanded = !isExpanded },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
@@ -591,7 +603,7 @@ fun ChatMessageBubble(
                     ) {
                         Text(
                             text = if (isExpanded) "عرض أقل" else "اقرأ المزيد",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = AppleTeal
                         )
@@ -660,14 +672,52 @@ fun ChatMessageBubble(
                     )
                 }
 
+                // 1.0.70: نجمة تثبيت/إزالة المفضلة أيقونة صغيرة
+                // بجانب الوقت (هدف لمس 48dp ووصف محتوى صريح) بدل
+                // سطر نصي داخل الفقاعة — على رسائل علي فقط، والأمر
+                // المثبّت يظهر رقاقة سريعة فوق حقل الإدخال.
                 val timeStr = remember(message.createdAt) {
-                    SimpleDateFormat("hh:mm a", Locale("ar")).format(Date(message.createdAt))
+                    com.example.ui.CommandsCleanPolicy
+                        .formatChatTime(message.createdAt)
                 }
-                Text(
-                    text = timeStr,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isUser) AppleOnTeal.copy(alpha = 0.78f) else AppleTextSecondary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = timeStr,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isUser) {
+                            AppleOnTeal.copy(alpha = 0.78f)
+                        } else {
+                            AppleTextSecondary
+                        }
+                    )
+                    if (isUser && onToggleFavoriteCommand != null) {
+                        Spacer(Modifier.weight(1f))
+                        IconButton(
+                            onClick = { onToggleFavoriteCommand(message.text) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("pin_favorite_${message.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (isFavoriteCommand) {
+                                    Icons.Rounded.Star
+                                } else {
+                                    Icons.Rounded.StarBorder
+                                },
+                                contentDescription = if (isFavoriteCommand) {
+                                    "إزالة من المفضلة"
+                                } else {
+                                    "تثبيت كمفضلة"
+                                },
+                                tint = AppleOnTeal,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -686,9 +736,9 @@ private fun ChatAppLauncherCard(
             .clip(MaterialTheme.shapes.small)
             .clickable(onClick = onClick)
             .testTag("chat_app_card_${item.packageName}"),
-        shape = MaterialTheme.shapes.small,
+        shape = aliPersonalityShape(8.dp),
         color = AppleCardSecondary,
-        border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.45f))
+        border = aliCardBorderStroke() ?: (BorderStroke(1.dp, AppleTeal.copy(alpha = 0.45f)))
     ) {
         Row(
             modifier = Modifier
@@ -703,15 +753,15 @@ private fun ChatAppLauncherCard(
                     contentDescription = "أيقونة ${item.label}",
                     modifier = Modifier
                         .size(36.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(aliPersonalityShape(8.dp))
                 )
             } else {
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(aliPersonalityShape(8.dp))
                         .background(AppleBgNavy)
-                        .border(1.dp, AppleSeparator, RoundedCornerShape(8.dp)),
+                        .border(aliCardBorderStroke() ?: BorderStroke(1.dp, AppleSeparator), aliPersonalityShape(8.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -757,14 +807,14 @@ private fun ChatTaskCardRow(
 ) {
     val dueText = remember(task.dueAtMillis) {
         task.dueAtMillis?.let {
-            SimpleDateFormat("hh:mm a", Locale("ar")).format(Date(it))
+            com.example.ui.CommandsCleanPolicy.formatChatTime(it)
         }
     }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("chat_task_card_${task.id}"),
-        shape = MaterialTheme.shapes.small,
+        shape = aliPersonalityShape(8.dp),
         color = AppleCardSecondary,
         border = BorderStroke(
             1.dp,
@@ -828,6 +878,7 @@ private fun ChatTaskCardRow(
             }
 
             OutlinedButton(
+                shape = aliButtonShape(),
                 onClick = onCancel,
                 modifier = Modifier.height(48.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp),
@@ -840,7 +891,7 @@ private fun ChatTaskCardRow(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(2.dp))
-                Text("إلغاء", style = MaterialTheme.typography.labelMedium)
+                Text("إلغاء", style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -906,7 +957,7 @@ private fun LiveStatusRow(
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.labelSmall,
             color = AppleTextPrimary,
             maxLines = 4,
             overflow = TextOverflow.Ellipsis,

@@ -78,6 +78,10 @@ import com.example.ui.theme.StatusPending
 import com.example.ui.theme.StatusPendingContainer
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusSuccessContainer
+import com.ali.theme.aliButtonShape
+import com.ali.theme.aliCardBorderStroke
+import com.ali.theme.aliPersonalityShape
+import com.ali.theme.aliAccentBorder
 
 @Composable
 fun ApplePlanCard(
@@ -126,16 +130,16 @@ fun ApplePlanCard(
 
             if (executionMessage.isNotBlank()) {
                 Surface(
-                    shape = MaterialTheme.shapes.small,
+                    shape = aliPersonalityShape(8.dp),
                     color = StatusCyanInfoContainer,
-                    border = BorderStroke(1.dp, AppleSeparator),
+                    border = aliCardBorderStroke() ?: (BorderStroke(1.dp, AppleSeparator)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 6.dp)
                 ) {
                     Text(
                         text = executionMessage,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = AppleTextPrimary,
                         modifier = Modifier.padding(10.dp)
                     )
@@ -149,6 +153,7 @@ fun ApplePlanCard(
 
             Spacer(modifier = Modifier.height(4.dp))
             Button(
+                border = aliAccentBorder(),
                 onClick = onExecutePlan,
                 enabled = !isExecuting && !plan.isCancelled,
                 modifier = Modifier
@@ -156,7 +161,7 @@ fun ApplePlanCard(
                     .height(48.dp)
                     .testTag("execute_plan_button"),
                 contentPadding = PaddingValues(horizontal = 16.dp),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                shape = aliButtonShape(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppleTeal,
                     contentColor = AppleOnTeal
@@ -184,8 +189,8 @@ fun ApplePlanCard(
                         .fillMaxWidth()
                         .height(48.dp)
                         .testTag("execute_next_step_button"),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, AppleTeal),
+                    shape = aliButtonShape(),
+                    border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleTeal)),
                     contentPadding = PaddingValues(horizontal = 16.dp)
                 ) {
                     Icon(
@@ -215,8 +220,8 @@ fun ApplePlanCard(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, AppleSeparator),
+                    shape = aliButtonShape(),
+                    border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleSeparator)),
                     contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
                     Icon(
@@ -235,7 +240,7 @@ fun ApplePlanCard(
                         .weight(1f)
                         .height(48.dp)
                         .testTag("plan_cancel_task_button"),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                    shape = aliButtonShape(),
                     border = BorderStroke(1.dp, StatusCancelled),
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
@@ -270,16 +275,16 @@ private fun AppleStepRow(step: AgentPlanStep, isExecuting: Boolean) {
         StepActionType.SET_RINGER_MODE -> Icons.Filled.VolumeUp
         StepActionType.SET_BRIGHTNESS -> Icons.Filled.WbSunny
         StepActionType.OPEN_APP_INFO -> Icons.Filled.Info
-        StepActionType.TAP_ELEMENT, StepActionType.LONG_PRESS, StepActionType.INPUT_TEXT -> Icons.Filled.Add
+        StepActionType.TAP_ELEMENT, StepActionType.TAP_AT, StepActionType.DRAG_AT, StepActionType.SCROLL_SEARCH, StepActionType.LONG_PRESS, StepActionType.INPUT_TEXT -> Icons.Filled.Add
         StepActionType.SCROLL_SCREEN, StepActionType.SWIPE, StepActionType.WAIT_AND_VERIFY -> Icons.Outlined.Autorenew
-        StepActionType.OPEN_NOTIFICATIONS, StepActionType.PRESS_HOME, StepActionType.PRESS_BACK -> Icons.Filled.Add
+        StepActionType.OPEN_NOTIFICATIONS, StepActionType.PRESS_HOME, StepActionType.PRESS_BACK, StepActionType.PRESS_ENTER, StepActionType.OPEN_RECENTS -> Icons.Filled.Add
         StepActionType.READ_SCREEN_AND_SUMMARIZE -> Icons.Outlined.PendingActions
         StepActionType.SPEAK_ANSWER -> Icons.Filled.Mic
     }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.small,
+        shape = aliPersonalityShape(8.dp),
         color = when {
             isFailed -> StatusCancelledContainer
             isUnverified -> StatusPendingContainer
@@ -305,6 +310,7 @@ private fun AppleStepRow(step: AgentPlanStep, isExecuting: Boolean) {
             // أيقونة داكنة (AppleOnTeal) فوق التيل للخطوة الجارية/المعلّقة، وبيضاء فوق الأخضر/الأحمر/الكهرماني للمكتملة/الفاشلة/غير المؤكدة
             val stepIconTint = if (isDone || isFailed || isUnverified) Color.White else AppleOnTeal
             Surface(
+                border = aliCardBorderStroke(),
                 shape = CircleShape,
                 color = when {
                     isFailed -> StatusCancelled
@@ -360,7 +366,7 @@ private fun AppleStepRow(step: AgentPlanStep, isExecuting: Boolean) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = step.descriptionAr,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = AppleTextSecondary
                 )
                 Spacer(modifier = Modifier.height(2.dp))
@@ -412,6 +418,7 @@ fun SensitiveStepApprovalDialog(
 ) {
     val resolvedNextStep = nextStep ?: fullPlan?.steps?.firstOrNull { it.stepNumber > step.stepNumber }
     AlertDialog(
+        shape = aliPersonalityShape(28.dp),
         onDismissRequest = onReject,
         containerColor = AppleCardSurface,
         titleContentColor = StatusPending,
@@ -447,13 +454,13 @@ fun SensitiveStepApprovalDialog(
                 )
                 if (step.safetyReasonAr.isNotBlank()) {
                     Surface(
-                        shape = MaterialTheme.shapes.small,
+                        shape = aliPersonalityShape(8.dp),
                         color = StatusPendingContainer,
                         border = BorderStroke(1.dp, StatusPending.copy(alpha = 0.6f))
                     ) {
                         Text(
                             text = "سبب طلب الموافقة: ${step.safetyReasonAr}",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = StatusPending,
                             modifier = Modifier.padding(10.dp)
                         )
@@ -464,9 +471,9 @@ fun SensitiveStepApprovalDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("approval_next_step_preview"),
-                        shape = MaterialTheme.shapes.small,
+                        shape = aliPersonalityShape(8.dp),
                         color = StatusCyanInfoContainer,
-                        border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.5f))
+                        border = aliCardBorderStroke() ?: (BorderStroke(1.dp, AppleTeal.copy(alpha = 0.5f)))
                     ) {
                         Column(
                             modifier = Modifier.padding(10.dp),
@@ -481,7 +488,7 @@ fun SensitiveStepApprovalDialog(
                             if (resolvedNextStep.descriptionAr.isNotBlank()) {
                                 Text(
                                     text = resolvedNextStep.descriptionAr,
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = AppleTextSecondary
                                 )
                             }
@@ -490,7 +497,7 @@ fun SensitiveStepApprovalDialog(
                 } else if (fullPlan != null && fullPlan.steps.isNotEmpty()) {
                     Text(
                         text = "هذه هي الخطوة الأخيرة في الخطة الحالية.",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         color = AppleTealSoft,
                         modifier = Modifier.testTag("approval_next_step_preview")
                     )
@@ -504,7 +511,7 @@ fun SensitiveStepApprovalDialog(
                     fullPlan.steps.forEach { s ->
                         Text(
                             text = "${s.stepNumber}. ${s.titleAr}",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = if (s.stepNumber == step.stepNumber) AppleTeal else AppleTextSecondary,
                             fontWeight = if (s.stepNumber == step.stepNumber) FontWeight.Bold else FontWeight.Normal
                         )
@@ -517,26 +524,28 @@ fun SensitiveStepApprovalDialog(
                 if (showGraduatedOptions) {
                     Text(
                         text = "هذا الإجراء منخفض الخطر ويتكرر — يمكنك السماح به دون سؤال في كل مرة:",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         color = AppleTextSecondary
                     )
                     OutlinedButton(
+                        shape = aliButtonShape(),
                         onClick = onApproveForSession,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("approve_session_button"),
-                        border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.6f))
+                        border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleTeal.copy(alpha = 0.6f)))
                     ) {
                         Text(text = "اسمح لهذه المحادثة", color = AppleTeal)
                     }
                     OutlinedButton(
+                        shape = aliButtonShape(),
                         onClick = onApproveAlways,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("approve_always_button"),
-                        border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.6f))
+                        border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleTeal.copy(alpha = 0.6f)))
                     ) {
                         Text(text = "اسمح دائماً", color = AppleTeal)
                     }
@@ -550,6 +559,8 @@ fun SensitiveStepApprovalDialog(
         },
         confirmButton = {
             Button(
+                border = aliAccentBorder(),
+                shape = aliButtonShape(),
                 onClick = onApprove,
                 modifier = Modifier
                     .height(48.dp)
@@ -567,6 +578,7 @@ fun SensitiveStepApprovalDialog(
         },
         dismissButton = {
             OutlinedButton(
+                shape = aliButtonShape(),
                 onClick = onReject,
                 modifier = Modifier
                     .height(48.dp)

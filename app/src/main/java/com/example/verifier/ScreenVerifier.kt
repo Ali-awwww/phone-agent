@@ -244,6 +244,11 @@ class ScreenVerifier(
 
             StepActionType.SCROLL_SCREEN,
             StepActionType.SWIPE,
+            StepActionType.TAP_AT,
+            StepActionType.DRAG_AT,
+            StepActionType.SCROLL_SEARCH,
+            StepActionType.PRESS_ENTER,
+            StepActionType.OPEN_RECENTS,
             StepActionType.OPEN_NOTIFICATIONS,
             StepActionType.PRESS_HOME,
             StepActionType.PRESS_BACK,
@@ -378,7 +383,12 @@ class ScreenVerifier(
 
         // تحقق مباشر من ظهور النص المُدخل على الشاشة الفعلية
         if (step.actionType == StepActionType.INPUT_TEXT && effectivePostSnapshot != null) {
-            val typed = step.targetQueryOrText.trim()
+            // Slice 0: tool-called input carries the typed text in
+            // inputTextAr and "index:N" in the target — verifying
+            // against "index:N" failed every successful tool input.
+            val typed = step.inputTextAr.trim().ifBlank {
+                step.targetQueryOrText.trim().takeUnless { it.startsWith("index:") }.orEmpty()
+            }
             if (typed.isNotBlank() && effectivePostSnapshot.visibleTexts.none { it.contains(typed, ignoreCase = true) }) {
                 return ScreenVerificationResult(
                     verified = false,

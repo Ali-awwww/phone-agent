@@ -19,9 +19,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         QueuedCommandEntity::class,
         NightSummaryEntity::class,
         AppReportEntity::class,
-        LearnedProcedureEntity::class
+        LearnedProcedureEntity::class,
+        ModelUsageDailyEntity::class,
+        TaskRunEntity::class
     ],
-    version = 9,
+    version = 11,
     exportSchema = false
 )
 abstract class PhoneAgentDatabase : RoomDatabase() {
@@ -36,6 +38,8 @@ abstract class PhoneAgentDatabase : RoomDatabase() {
     abstract fun nightSummaryDao(): NightSummaryDao
     abstract fun appReportDao(): AppReportDao
     abstract fun learnedProcedureDao(): LearnedProcedureDao
+    abstract fun modelUsageDailyDao(): ModelUsageDailyDao
+    abstract fun taskRunDao(): TaskRunDao
 
     companion object {
         @Volatile
@@ -247,6 +251,42 @@ abstract class PhoneAgentDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 1.0.56: جدول جديد `model_usage_daily` (تجميع يومي
+                // دائم لاستهلاك النموذج) + عمود `taskId` قابل للفراغ
+                // في action_logs (ربط خطوات الخطة بمهمتها لقياس
+                // المتوسط). لا حذف ولا إعادة بناء: السجلات القديمة
+                // تبقى taskId=NULL وتُستثنى من المتوسط بصدق.
+                // إضافة عمود TEXT قابل للفراغ بلا DEFAULT تطابق
+                // مخطط Room للكيان تمامًا. الحارس بالفحص أولًا لأن
+                // قاعدة اختبار الهجرة تُبنى من الكيانات الحالية
+                // فتحمل العمود أصلًا.
+                db.execSQL(ModelUsageDailyTable.CREATE_TABLE_SQL)
+                val existingColumns = db.query("PRAGMA table_info(`action_logs`)").use { cursor ->
+                    val names = mutableSetOf<String>()
+                    val nameIndex = cursor.getColumnIndexOrThrow("name")
+                    while (cursor.moveToNext()) {
+                        names.add(cursor.getString(nameIndex))
+                    }
+                    names
+                }
+                if ("taskId" !in existingColumns) {
+                    db.execSQL("ALTER TABLE `action_logs` ADD COLUMN `taskId` TEXT")
+                }
+            }
+        }
+
+        internal val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 1.0.57: جدول `task_runs` — رأس كل تشغيل مهمة
+                // (الأمر الأصلي + وقت البدء) لسجل مهام مجمّع.
+                // جدول جديد فقط: لا حذف ولا إعادة بناء، والمهام
+                // الأقدم تبقى خطواتها بلا رأس (أمر غير مسجل).
+                db.execSQL(TaskRunTable.CREATE_TABLE_SQL)
+            }
+        }
+
         fun getInstance(context: Context): PhoneAgentDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -254,7 +294,7 @@ abstract class PhoneAgentDatabase : RoomDatabase() {
                     PhoneAgentDatabase::class.java,
                     "phone_agent.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                     .build()
                     .also { INSTANCE = it }
             }

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  بيان المكتبة: يُدمج تلقائيًا في أي تطبيق يضمّن theme-core.
+  - صلاحية تحكّم بمستوى التوقيع: لا يرسل أمر الثيم إلا تطبيق
+    موقّع بنفس شهادة التطبيق المستقبِل (النظام يفرضها).
+  - مستقبِل أمر الثيم محمي بتلك الصلاحية.
+  علامة الاكتشاف (com.ali.theme.ENABLED) يعلنها كل تطبيق بنفسه
+  في بيانه حتى يظهر في قائمة «تطبيقاتي» عند المتحكّم.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <permission
+        android:name="com.ali.theme.permission.CONTROL"
+        android:label="التحكم بثيمات تطبيقات علي"
+        android:protectionLevel="signature" />
+
+    <!-- كل تطبيق يضمّن المكتبة يحمل الصلاحية أيضًا (تُمنح تلقائيًا
+         لأنه موقّع بنفس الشهادة): بلا هذا الإعلان كان التطبيق
+         المستهدف لا يحملها، فأي بث مشروط بحمل المستقبِل لها
+         يستبعده بصمت — وهو ما حدث في 0.4.0. -->
+    <uses-permission android:name="com.ali.theme.permission.CONTROL" />
+
+    <application>
+        <receiver
+            android:name="com.ali.theme.AliThemeCommandReceiver"
+            android:exported="true"
+            android:permission="com.ali.theme.permission.CONTROL">
+            <intent-filter>
+                <action android:name="com.ali.theme.action.APPLY_THEME" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

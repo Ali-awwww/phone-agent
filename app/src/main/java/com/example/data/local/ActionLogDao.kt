@@ -31,4 +31,9 @@ interface ActionLogDao {
 
     @Query("DELETE FROM action_logs")
     suspend fun clearAllLogs()
+
+    // 1.0.60: احتفاظ بالبيانات — حذف الأقدم من الحد فقط،
+    // ويعيد عدد ما حُذف فعلًا لعرضه بصدق.
+    @Query("DELETE FROM action_logs WHERE timestamp < :cutoffMs")
+    suspend fun deleteOlderThan(cutoffMs: Long): Int
 }

@@ -145,13 +145,49 @@ class SensitiveActionGate(
      * never graduated, however often it repeats.
      */
     fun isGraduatableLowRisk(step: AgentPlanStep): Boolean {
-        if (step.actionType != StepActionType.OPEN_APP) return false
         if (graduationFingerprint(step) == null) return false
-        return !isSensitiveTapTarget(
-            step.targetQueryOrText,
-            step.titleAr,
-            step.descriptionAr
+        return when (step.actionType) {
+            StepActionType.OPEN_APP -> !isSensitiveTapTarget(
+                step.targetQueryOrText, step.titleAr, step.descriptionAr
+            )
+            // Slice 3: send only to the exact named recipient, and
+            // never when the step text trips hard-sensitive patterns
+            // (payment/password/delete/transfer…). The send verb
+            // itself is expected, so it is excluded from the check.
+            StepActionType.SEND_MESSAGE ->
+                step.recipientAr.isNotBlank() &&
+                    !isHardSensitiveText(step.titleAr, step.descriptionAr, step.targetQueryOrText)
+            // Slice 3: toggle only a named benign setting.
+            StepActionType.CHANGE_SETTING ->
+                benignSettingKey(step) != null &&
+                    !isSensitiveTapTarget(step.titleAr, step.descriptionAr)
+            else -> false
+        }
+    }
+
+    /** Benign settings eligible for graduated consent (Slice 3). */
+    private fun benignSettingKey(step: AgentPlanStep): String? {
+        val text = agentPolicy.normalizeArabic(
+            "${step.targetQueryOrText} ${step.titleAr} ${step.descriptionAr}"
         )
+        val benign = listOf(
+            "wifi" to listOf("واي فاي", "wifi", "wi-fi"),
+            "bluetooth" to listOf("بلوتوث", "bluetooth"),
+            "brightness" to listOf("سطوع", "brightness"),
+            "ringer" to listOf("رنين", "صامت", "اهتزاز", "ringer", "silent")
+        )
+        return benign.firstOrNull { (_, needles) ->
+            needles.any { text.contains(agentPolicy.normalizeArabic(it)) }
+        }?.first
+    }
+
+    private fun isHardSensitiveText(vararg texts: String): Boolean {
+        val combined = texts.joinToString(" ") { agentPolicy.normalizeArabic(it) }
+        val hard = listOf(
+            "كلمه مرور", "كلمة مرور", "password", "دفع", "pay", "شراء", "buy",
+            "حذف", "delete", "تحويل", "transfer", "بصمه", "بصمة", "otp", "رمز تحقق"
+        )
+        return hard.any { combined.contains(agentPolicy.normalizeArabic(it)) }
     }
 
     /**
@@ -164,6 +200,18 @@ class SensitiveActionGate(
      * scrubbed form on revoke.
      */
     fun graduationFingerprint(step: AgentPlanStep): String? {
+        // Slice 3 prefixes bind the exact recipient / benign setting.
+        if (step.actionType == StepActionType.SEND_MESSAGE) {
+            val recipient = step.recipientAr.trim()
+            if (recipient.isBlank()) return null
+            val normalized = agentPolicy.normalizeArabic(recipient)
+            if (normalized.isBlank()) return null
+            return "${GraduatedApprovalStore.SEND_TO_PREFIX}$normalized"
+        }
+        if (step.actionType == StepActionType.CHANGE_SETTING) {
+            val key = benignSettingKey(step) ?: return null
+            return "${GraduatedApprovalStore.TOGGLE_SETTING_PREFIX}$key"
+        }
         if (step.actionType != StepActionType.OPEN_APP) return null
         val target = step.targetAppName.ifBlank { step.targetQueryOrText }.trim()
         if (target.isBlank()) return null

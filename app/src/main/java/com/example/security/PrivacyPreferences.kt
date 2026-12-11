@@ -1,5 +1,7 @@
 package com.example.security
 
+import androidx.core.content.edit
+
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,7 +37,9 @@ class PrivacyPreferences(context: Context) {
     fun isPrivacyModeEnabled(): Boolean = prefs.getBoolean(KEY_PRIVACY_MODE, false)
 
     fun setPrivacyModeEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_PRIVACY_MODE, enabled).commit()
+        prefs.edit(commit = true) {
+            putBoolean(KEY_PRIVACY_MODE, enabled)
+        }
         _privacyModeEnabled.value = enabled
     }
 

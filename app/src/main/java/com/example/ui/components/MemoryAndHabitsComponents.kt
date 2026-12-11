@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -66,6 +67,11 @@ import com.example.ui.theme.StatusPending
 import com.example.ui.theme.StatusPendingContainer
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusSuccessContainer
+import com.ali.theme.aliButtonShape
+import com.ali.theme.aliCardBorderStroke
+import com.ali.theme.aliPersonalityShape
+import com.ali.theme.aliAccentBorder
+import com.example.ui.components.uiNumber
 
 @Composable
 fun PredictiveSuggestionCard(
@@ -78,9 +84,9 @@ fun PredictiveSuggestionCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("predictive_suggestion_card"),
-        shape = RoundedCornerShape(16.dp),
+        shape = aliPersonalityShape(16.dp),
         color = StatusCyanInfoContainer,
-        border = BorderStroke(1.dp, AppleTeal.copy(alpha = 0.55f))
+        border = aliCardBorderStroke() ?: (BorderStroke(1.dp, AppleTeal.copy(alpha = 0.55f)))
     ) {
         Column(
             modifier = Modifier
@@ -106,7 +112,7 @@ fun PredictiveSuggestionCard(
                     )
                     Text(
                         text = suggestion.titleAr,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         color = AppleTextPrimary,
                         maxLines = 1,
@@ -130,7 +136,7 @@ fun PredictiveSuggestionCard(
 
             Text(
                 text = suggestion.reasonAr,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = AppleTextPrimary
             )
 
@@ -139,12 +145,13 @@ fun PredictiveSuggestionCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
+                    border = aliAccentBorder(),
                     onClick = onPrepareCommand,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .testTag("apply_predictive_suggestion_button"),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = aliButtonShape(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppleTeal,
                         contentColor = AppleOnTeal
@@ -161,8 +168,8 @@ fun PredictiveSuggestionCard(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("ignore_predictive_suggestion_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, AppleSeparator)
+                    shape = aliButtonShape(),
+                    border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleSeparator))
                 ) {
                     Text(
                         text = "تجاهل",
@@ -183,7 +190,7 @@ fun MorningRoutineApprovalDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("morning_routine_approval_dialog"),
         containerColor = AppleCardSurface,
-        shape = RoundedCornerShape(22.dp),
+        shape = aliPersonalityShape(28.dp),
         titleContentColor = AppleTeal,
         textContentColor = AppleTextPrimary,
         title = {
@@ -212,9 +219,9 @@ fun MorningRoutineApprovalDialog(
                     color = AppleTextPrimary
                 )
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = aliPersonalityShape(12.dp),
                     color = AppleBgNavy,
-                    border = BorderStroke(0.75.dp, AppleSeparator)
+                    border = aliCardBorderStroke() ?: (BorderStroke(0.75.dp, AppleSeparator))
                 ) {
                     Column(
                         modifier = Modifier.padding(10.dp),
@@ -222,17 +229,17 @@ fun MorningRoutineApprovalDialog(
                     ) {
                         Text(
                             text = "• عرض مهامك ومنبهاتك الصباحية النشطة.",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = AppleTextSecondary
                         )
                         Text(
                             text = "• مزامنة عادات الاستخدام محلياً وفتح تطبيقك الصباحي المعتاد إن وُجد.",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = AppleTextSecondary
                         )
                         Text(
                             text = "• تبقى جميع خطوات الأمان والخصوصية مفعّلة بالكامل.",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = AppleTextSecondary
                         )
                     }
@@ -241,11 +248,12 @@ fun MorningRoutineApprovalDialog(
         },
         confirmButton = {
             Button(
+                border = aliAccentBorder(),
                 onClick = onApprove,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("approve_morning_routine_button"),
-                shape = RoundedCornerShape(12.dp),
+                shape = aliButtonShape(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppleTeal,
                     contentColor = AppleOnTeal
@@ -260,8 +268,8 @@ fun MorningRoutineApprovalDialog(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("cancel_morning_routine_button"),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, AppleSeparator)
+                shape = aliButtonShape(),
+                border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleSeparator))
             ) {
                 Text("إلغاء", color = AppleTextSecondary)
             }
@@ -287,7 +295,7 @@ fun MemoryAndHabitsDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("memory_and_habits_dialog"),
         containerColor = AppleCardSurface,
-        shape = RoundedCornerShape(22.dp),
+        shape = aliPersonalityShape(28.dp),
         titleContentColor = AppleTeal,
         textContentColor = AppleTextPrimary,
         title = {
@@ -329,13 +337,13 @@ fun MemoryAndHabitsDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            DialogPrimaryAction(
                 onClick = onDismiss,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("close_memory_habits_dialog_button")
             ) {
-                Text("إغلاق", color = AppleTeal, fontWeight = FontWeight.Bold)
+                Text("إغلاق", fontWeight = FontWeight.Bold)
             }
         }
     )
@@ -357,342 +365,139 @@ fun MemoryAndHabitsManagementSection(
 ) {
     var showClearMemoryConfirmDialog by remember { mutableStateOf(false) }
 
-    ApplePanelCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("memory_habits_management_section"),
-        containerColor = AppleCardSurface,
-        borderColor = AppleTeal.copy(alpha = 0.45f)
+    GroupedContainer(
+        title = "الذاكرة الدائمة والتعلّم من العادات",
+        count = uiNumber(memories.size) + " حقيقة",
+        modifier = modifier.testTag("memory_habits_management_section")
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        SettingRow(
+            title = "ذاكرتك لك وحدك على جهازك",
+            icon = Icons.Rounded.Psychology,
+            subtitle = "محفوظة محليًا ومستثناة من النسخ السحابي، " +
+                "ولا شيء مما ترسله يُستخدم لتدريب نموذج",
+            statusText = if (isPrivacyModeEnabled) {
+                "الخصوصية مفعّلة"
+            } else {
+                null
+            },
+            statusKind = StatusKind.WARN
+        )
+        if (isPrivacyModeEnabled) {
+            WhyExpander(
+                label = "أثر وضع الخصوصية",
+                text = "وضع الخصوصية مفعّل حاليًا: يتم إيقاف حفظ " +
+                    "الذاكرة الجديدة ومزامنة العادات والتعلّم التنبؤي."
+            )
+        }
+        GroupDivider()
+        SettingSwitchRow(
+            title = "التعلّم التنبؤي العميق (على الجهاز)",
+            icon = Icons.Rounded.AutoAwesome,
+            subtitle = "يلاحظ الأنماط ويقترح الخطوة التالية كرسالة " +
+                "قابلة للإغلاق فقط، دون تنفيذ تلقائي",
+            checked = predictiveLearningEnabled,
+            enabled = !isPrivacyModeEnabled,
+            onCheckedChange = onTogglePredictiveLearning,
+            testTag = "predictive_learning_switch"
+        )
+        GroupDivider()
+        SettingRow(
+            title = if (morningRoutineApproved) {
+                "الروتين الصباحي: معتمد بأمر واحد"
+            } else {
+                "الروتين الصباحي: بانتظار موافقة أول مرة"
+            },
+            icon = Icons.Rounded.WbSunny,
+            subtitle = "العادات المسجلة محليًا: " + uiNumber(habits.size),
+            statusText = if (morningRoutineApproved) "معتمد" else null,
+            statusKind = StatusKind.OK
+        )
+        if (habits.isNotEmpty()) {
+            WhyExpander(
+                label = "العادات المسجلة",
+                text = habits.joinToString("\n") { habit ->
+                    "• " + habit.actionName + " (" +
+                        HabitLearningEngine.timeBucketArabic(
+                            habit.hourOfDay
+                        ) + " • " + uiNumber(habit.frequencyCount) +
+                        " مرات)"
+                }
+            )
+        }
+        if (morningRoutineApproved || habits.isNotEmpty()) {
+            GroupButtons {
+                if (morningRoutineApproved) {
+                    SecondaryAction(
+                        text = "إلغاء اعتماد الروتين الصباحي",
+                        onClick = onResetMorningRoutineApproval,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "reset_morning_routine_button"
+                    )
+                }
+                if (habits.isNotEmpty()) {
+                    DangerAction(
+                        text = "مسح العادات",
+                        onClick = onClearAllHabits,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "clear_habits_button"
+                    )
+                }
+            }
+        }
+        GroupDivider()
+        SettingRow(
+            title = "الحقائق والملخصات المحفوظة",
+            icon = Icons.Rounded.BookmarkRemove,
+            subtitle = if (memories.isEmpty()) {
+                "لا توجد حقائق محفوظة في ذاكرة الوكيل حاليًا"
+            } else {
+                uiNumber(memories.size) + " حقيقة — انسَ أيًا منها متى شئت"
+            }
+        )
+        memories.forEach { item ->
+            GroupDivider()
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("memory_fact_card_${item.id}")
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Psychology,
-                    contentDescription = null,
-                    tint = AppleTeal,
-                    modifier = Modifier.size(26.dp)
-                )
-                Column(modifier = Modifier.weight(1f, fill = false)) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "الذاكرة الدائمة والتعلّم من العادات",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        text = item.fact,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = AppleTextPrimary
                     )
                     Text(
-                        text = "محفوظة محلياً على جهازك ومستثناة من النسخ الاحتياطي السحابي.",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = translateMemorySource(item.source),
+                        style = MaterialTheme.typography.labelSmall,
                         color = AppleTextSecondary
                     )
-                    // v1.0.29 (143): التصريح الصريح — لا شيء مما ترسله
-                    // يُستخدم لتدريب نموذج. يوضع تحت عنوان القسم مباشرة
-                    // حتى يُقرأ قبل أي حذف/إدارة لوقائع الذاكرة.
-                    Text(
-                        text = "لا شيء مما ترسله يُستخدم لتدريب نموذج — ذاكرتك لك وحدك على جهازك.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppleTextSecondary,
-                        softWrap = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
+                DangerAction(
+                    text = "انسَ هذه الحقيقة",
+                    onClick = { onForgetMemoryFact(item.id) },
+                    testTag = "forget_fact_button_${item.id}"
+                )
             }
-
-            if (isPrivacyModeEnabled) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = StatusPendingContainer,
-                    border = BorderStroke(0.8.dp, StatusPending.copy(alpha = 0.5f))
-                ) {
-                    Text(
-                        text = "وضع الخصوصية مفعّل حالياً: يتم إيقاف حفظ الذاكرة الجديدة ومزامنة العادات والتعلّم التنبؤي.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StatusPending,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
-            }
-
-            // 1) مفاتيح موافقة التعلّم التنبؤي العميق
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = AppleBgNavy,
-                border = BorderStroke(0.75.dp, AppleSeparator)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "التعلّم التنبؤي العميق (على الجهاز)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = AppleTextPrimary
-                            )
-                            Text(
-                                text = "يلاحظ الأنماط المتكررة ويقترح الخطوة التالية كرسالة قابلة للإغلاق فقط دون أي تنفيذ تلقائي.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AppleTextSecondary
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Switch(
-                            checked = predictiveLearningEnabled,
-                            enabled = !isPrivacyModeEnabled,
-                            onCheckedChange = onTogglePredictiveLearning,
-                            modifier = Modifier.testTag("predictive_learning_switch")
-                        )
-                    }
-                }
-            }
-
-            // 2) حالة الروتين الصباحي + ملخص العادات المحلية
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = AppleBgNavy,
-                border = BorderStroke(0.75.dp, AppleSeparator)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.WbSunny,
-                                contentDescription = null,
-                                tint = if (morningRoutineApproved) StatusSuccess else AppleTextSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = if (morningRoutineApproved) {
-                                    "الروتين الصباحي: معتمد بأمر واحد"
-                                } else {
-                                    "الروتين الصباحي: بانتظار موافقة أول مرة"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (morningRoutineApproved) StatusSuccess else AppleTextSecondary
-                            )
-                        }
-
-                        if (morningRoutineApproved) {
-                            TextButton(
-                                onClick = onResetMorningRoutineApproval,
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("reset_morning_routine_button")
-                            ) {
-                                Text("إلغاء الاعتماد", color = AppleTeal)
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Schedule,
-                                contentDescription = null,
-                                tint = AppleTeal,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "العادات المسجلة محلياً: ${habits.size}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AppleTextPrimary
-                            )
-                        }
-
-                        if (habits.isNotEmpty()) {
-                            TextButton(
-                                onClick = onClearAllHabits,
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("clear_habits_button")
-                            ) {
-                                Text("مسح العادات", color = StatusCancelled)
-                            }
-                        }
-                    }
-
-                    if (habits.isNotEmpty()) {
-                        // v1.0.35 (U-07): show ALL habits — the header counts them all
-                        // and the dialog already scrolls; the old take(3) hid the rest.
-                        habits.forEach { habit ->
-                            Text(
-                                text = "• ${habit.actionName} (${HabitLearningEngine.timeBucketArabic(habit.hourOfDay)} • ${habit.frequencyCount} مرات)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AppleTextSecondary
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 3) قائمة الحقائق المحفوظة في user_memory + زر «انسَ هذه الحقيقة»
-            Text(
-                text = "الحقائق والملخصات المحفوظة (${memories.size})",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = AppleTextPrimary
-            )
-
-            if (memories.isEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = AppleCardSecondary
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = null,
-                            tint = AppleTextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "لا توجد حقائق محفوظة في ذاكرة الوكيل حالياً.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AppleTextSecondary,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                    }
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    memories.forEach { item ->
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("memory_fact_card_${item.id}"),
-                            shape = RoundedCornerShape(12.dp),
-                            color = AppleBgNavy,
-                            border = BorderStroke(0.75.dp, AppleSeparator)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = item.fact,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = AppleTextPrimary
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = translateMemorySource(item.source),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = AppleTextSecondary,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    OutlinedButton(
-                                        onClick = { onForgetMemoryFact(item.id) },
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("forget_fact_button_${item.id}"),
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(0.8.dp, StatusCancelled.copy(alpha = 0.65f)),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.BookmarkRemove,
-                                            contentDescription = null,
-                                            tint = StatusCancelled,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = "انسَ هذه الحقيقة",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = StatusCancelled,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4) زر «امسح ذاكرتي» العام
-            Button(
+        }
+        GroupButtons {
+            DangerAction(
+                text = "امسح ذاكرتي",
                 onClick = { showClearMemoryConfirmDialog = true },
                 enabled = memories.isNotEmpty(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("clear_all_memory_button"),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = StatusCancelledContainer,
-                    contentColor = StatusCancelled,
-                    disabledContainerColor = AppleCardSecondary,
-                    disabledContentColor = AppleTextSecondary
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteForever,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "امسح ذاكرتي",
-                    fontWeight = FontWeight.Bold
-                )
-            }
+                icon = Icons.Rounded.DeleteForever,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "clear_all_memory_button"
+            )
         }
     }
 
     if (showClearMemoryConfirmDialog) {
         AlertDialog(
+            shape = aliPersonalityShape(28.dp),
             onDismissRequest = { showClearMemoryConfirmDialog = false },
             containerColor = AppleCardSurface,
             titleContentColor = StatusCancelled,
@@ -712,6 +517,8 @@ fun MemoryAndHabitsManagementSection(
             },
             confirmButton = {
                 Button(
+                    border = aliAccentBorder(),
+                    shape = aliButtonShape(),
                     onClick = {
                         showClearMemoryConfirmDialog = false
                         onClearAllMemory()
@@ -729,11 +536,12 @@ fun MemoryAndHabitsManagementSection(
             },
             dismissButton = {
                 OutlinedButton(
+                    shape = aliButtonShape(),
                     onClick = { showClearMemoryConfirmDialog = false },
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("cancel_clear_memory_button"),
-                    border = BorderStroke(1.dp, AppleSeparator)
+                    border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleSeparator))
                 ) {
                     Text("إلغاء", color = AppleTextPrimary)
                 }

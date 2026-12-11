@@ -1,5 +1,7 @@
 package com.example.executor
 
+import androidx.core.net.toUri
+
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.app.SearchManager
@@ -167,7 +169,10 @@ class CommandExecutor(
     suspend fun executeStep(
         step: AgentPlanStep,
         installedApps: List<InstalledAppInfo>,
-        approvalToken: GateApprovalToken? = null
+        approvalToken: GateApprovalToken? = null,
+        // معرّف تشغيل المهمة (خطة واحدة) لربط سجل الخطوة بمهمتها
+        // وقياس متوسط الخطوات — null خارج تنفيذ خطة.
+        taskId: String? = null
     ): StepExecutionOutcome {
         // 0. فحص بوابة الموافقة والسياسة الموحّدة في طبقة التنفيذ قبل أي خطوة
         val gateResult = sensitiveActionGate.authorizeStep(
@@ -191,7 +196,8 @@ class CommandExecutor(
                 title = step.titleAr,
                 details = reason,
                 status = ActionStatus.CANCELLED,
-                actionType = actionTypeTag
+                actionType = actionTypeTag,
+                taskId = taskId
             )
             return StepExecutionOutcome(
                 success = false,
@@ -216,7 +222,8 @@ class CommandExecutor(
                 title = step.titleAr,
                 details = "رُفضت الخطوة قبل التنفيذ: ${preCheck.reasonAr}",
                 status = ActionStatus.FAILED,
-                actionType = step.actionType.name
+                actionType = step.actionType.name,
+                taskId = taskId
             )
             return StepExecutionOutcome(
                 success = false,
@@ -267,16 +274,37 @@ class CommandExecutor(
             StepActionType.OPEN_NOTIFICATIONS -> executeOpenNotifications()
             StepActionType.PRESS_HOME -> executePressHome()
             StepActionType.PRESS_BACK -> executePressBack()
+            StepActionType.TAP_AT -> executeTapAt(step)
+            StepActionType.DRAG_AT -> executeDragAt(step)
+            StepActionType.PRESS_ENTER -> executePressEnter()
+            StepActionType.OPEN_RECENTS -> executeOpenRecents()
+            StepActionType.SCROLL_SEARCH -> executeScrollSearch(step)
             StepActionType.INPUT_TEXT -> executeAccessibilityInput(step)
             StepActionType.SCROLL_SCREEN -> executeAccessibilityScroll()
             StepActionType.READ_SCREEN_AND_SUMMARIZE -> executeReadAndSummarize(step)
-            StepActionType.WAIT_AND_VERIFY -> true to "تمت قراءة الشاشة الفعلية للتحقق."
+            StepActionType.WAIT_AND_VERIFY -> {
+                // Slice 0: honour the requested wait (capped 30s);
+                // planned steps without a number keep the old behaviour.
+                val waitSeconds = step.targetQueryOrText.trim().toIntOrNull()
+                    ?.coerceIn(0, 30) ?: 0
+                if (waitSeconds > 0) delay(waitSeconds * 1000L)
+                true to "انتظرت $waitSeconds ثوانٍ ثم قرأت الشاشة الفعلية للتحقق."
+            }
             StepActionType.SPEAK_ANSWER -> true to step.descriptionAr
         }
 
-        // 3. مهلة قصيرة لثبات الشاشة ثم التحقق الإجباري من الشاشة الفعلية بعد التنفيذ
+        // 3. Slice 1: wait for the screen to STOP changing instead
+        // of a fixed 850ms sleep — fast apps verify sooner, slow
+        // apps are no longer verified mid-load. Capped at 3s; on
+        // timeout verification proceeds anyway (honest UNVERIFIED
+        // beats hanging).
         if (executed && step.actionType != StepActionType.SPEAK_ANSWER) {
-            delay(850L)
+            val service = ScreenStateBridge.getService()
+            if (service != null) {
+                service.awaitScreenStable(timeoutMs = 3_000L)
+            } else {
+                delay(850L)
+            }
         }
         val postSnapshot = ScreenStateBridge.getService()?.captureCurrentScreen()
             ?: ScreenStateBridge.latestSnapshot.value
@@ -312,6 +340,9 @@ class CommandExecutor(
                 }
             } else if (executed && step.actionType in listOf(
                     StepActionType.TAP_ELEMENT,
+                    StepActionType.TAP_AT,
+                    StepActionType.DRAG_AT,
+                    StepActionType.SCROLL_SEARCH,
                     StepActionType.LONG_PRESS,
                     StepActionType.SWIPE,
                     StepActionType.SCROLL_SCREEN
@@ -357,7 +388,8 @@ class CommandExecutor(
             status = finalStatus,
             actionType = step.actionType.name,
             canUndo = canUndo && (overallSuccess || isUnableToVerify),
-            undoPayload = undoPayload
+            undoPayload = undoPayload,
+            taskId = taskId
         )
 
         return StepExecutionOutcome(
@@ -451,7 +483,7 @@ class CommandExecutor(
         }
         return try {
             context.startActivity(intent)
-            val timeStr = String.format("%02d:%02d", hour, minute)
+            val timeStr = String.format(java.util.Locale.US, "%02d:%02d", hour, minute)
             true to "فُتحت واجهة المنبه على الساعة $timeStr ($label) — أكمل الإعداد والتأكيد."
         } catch (e: Exception) {
             false to "لا يوجد تطبيق ساعة متاح لفتح واجهة المنبه: ${e.localizedMessage}"
@@ -562,6 +594,7 @@ class CommandExecutor(
                 if (taskRowId > 0) put("taskId", taskRowId)
             }.toString()
             val formattedTime = String.format(
+                java.util.Locale.US,
                 "%02d:%02d",
                 targetCal.get(Calendar.HOUR_OF_DAY),
                 targetCal.get(Calendar.MINUTE)
@@ -640,7 +673,7 @@ class CommandExecutor(
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         } else {
-            Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).apply {
+            Intent(Intent.ACTION_SENDTO, "smsto:".toUri()).apply {
                 putExtra("sms_body", messageBody)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -971,8 +1004,12 @@ class CommandExecutor(
         // lives in inputTextAr, not in targetQueryOrText.
         val target = step.targetQueryOrText
         if (target.startsWith("index:")) {
-            val index = target.removePrefix("index:").trim().toIntOrNull()
+            // Slice 1: "index:N" or "index:N:append|clear|replace".
+            val parts = target.removePrefix("index:").split(":")
+            val index = parts.firstOrNull()?.trim()?.toIntOrNull()
                 ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+            val inputMode = parts.getOrNull(1)?.trim()
+                ?.takeIf { it in setOf("replace", "append", "clear") } ?: "replace"
             val observation = service.captureDetailedScreenForGame()
                 ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
             if (observation.snapshot.hasSensitiveSecurityField) {
@@ -988,7 +1025,7 @@ class CommandExecutor(
                 return false to "تغيّرت الشاشة قبل الكتابة (العنصر $index صار «$freshLabel» بدل «$expectedLabel») — أعيد القرار من الشاشة الجديدة."
             }
             val text = step.inputTextAr.ifBlank { step.descriptionAr }
-            val ok = service.findAndInputText(element.label, text)
+            val ok = service.findAndInputText(element.label, text, inputMode)
             val isPrivacyOn = privacyPreferences?.isPrivacyModeEnabled() == true
             val textDesc = if (isPrivacyOn) "نص محمي" else com.example.security.SensitiveDataScrubber.scrub(text)
             return if (ok) {
@@ -1016,6 +1053,81 @@ class CommandExecutor(
             true to "تم تمرير الشاشة لعرض المزيد من المحتوى."
         } else {
             false to "لا يوجد عنصر قابل للتمرير في الشاشة الحالية."
+        }
+    }
+
+    /**
+     * Slice 1: constrained coordinate tap. The constraint (screenshot
+     * sent + sparse tree) is enforced in the tool loop before the
+     * step exists; here performTapAt's own guards run again —
+     * sensitive screen refuses, purchase word under the point
+     * refuses. Coordinates are logged in the step title/message
+     * (action log), never silent.
+     */
+    private suspend fun executeTapAt(step: AgentPlanStep): Pair<Boolean, String> {
+        val service = ScreenStateBridge.getService()
+            ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        val parts = step.targetQueryOrText.split(",").map { it.trim().toIntOrNull() }
+        val x = parts.getOrNull(0); val y = parts.getOrNull(1)
+        if (x == null || y == null || x !in 2..98 || y !in 2..98) {
+            return false to "إحداثيات نقر غير صالحة: «${step.targetQueryOrText}»."
+        }
+        val ok = service.performTapAt(x / 100f, y / 100f)
+        return if (ok) {
+            true to "تم النقر على نقطة ($x%، $y%) — ${step.titleAr}."
+        } else {
+            false to "رُفض النقر على نقطة ($x%، $y%): شاشة حساسة أو زر شراء تحت النقطة أو تعذّرت الإيماءة."
+        }
+    }
+
+    /** Slice 1: drag between percent points (same guards as tap_at). */
+    private suspend fun executeDragAt(step: AgentPlanStep): Pair<Boolean, String> {
+        val service = ScreenStateBridge.getService()
+            ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        val parts = step.targetQueryOrText.split(",").map { it.trim().toIntOrNull() }
+        if (parts.size != 4 || parts.any { it == null || it !in 2..98 }) {
+            return false to "إحداثيات سحب غير صالحة: «${step.targetQueryOrText}»."
+        }
+        val (x1, y1, x2, y2) = parts.map { it!! }
+        val ok = service.performDrag(x1 / 100f, y1 / 100f, x2 / 100f, y2 / 100f)
+        return if (ok) {
+            true to "تم السحب من ($x1%، $y1%) إلى ($x2%، $y2%) — ${step.titleAr}."
+        } else {
+            false to "رُفض السحب: شاشة حساسة أو زر شراء عند أحد الطرفين أو تعذّرت الإيماءة."
+        }
+    }
+
+    private fun executePressEnter(): Pair<Boolean, String> {
+        val service = ScreenStateBridge.getService()
+            ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        return if (service.pressEnter()) {
+            true to "تم الضغط على إدخال (Enter) في الحقل الحالي."
+        } else {
+            false to "لا حقل إدخال مركز عليه للضغط على Enter."
+        }
+    }
+
+    private fun executeOpenRecents(): Pair<Boolean, String> {
+        val service = ScreenStateBridge.getService()
+            ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        return if (service.openRecents()) {
+            true to "فُتحت شاشة التطبيقات الحديثة."
+        } else {
+            false to "تعذّر فتح التطبيقات الحديثة."
+        }
+    }
+
+    private suspend fun executeScrollSearch(step: AgentPlanStep): Pair<Boolean, String> {
+        val service = ScreenStateBridge.getService()
+            ?: return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        val label = step.targetQueryOrText.trim()
+        if (label.isBlank()) return false to ScreenVerifier.MSG_ELEMENT_NOT_FOUND
+        val ok = service.scrollSearchAndTap(label)
+        val scrubbed = com.example.security.SensitiveDataScrubber.scrub(label)
+        return if (ok) {
+            true to "وجدت «$scrubbed» بالتمرير وتم النقر عليه."
+        } else {
+            false to "بحثت بالتمرير عن «$scrubbed» ولم أجده (أو كان غامضًا بمكررات متعادلة)."
         }
     }
 

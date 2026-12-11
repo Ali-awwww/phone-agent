@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- سمات مقيدة بإصدار API عمدًا: تُتجاهل دون إصدارها وتعمل فوقه (lint UnusedAttribute). -->
+<!-- اختصارات الضغطة المطولة على أيقونة التطبيق: كل اختصار يفتح
+     وجهته الصحيحة عبر EXTRA_ENTRY_DESTINATION (انظر EntryDestination). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="UnusedAttribute">
+    <shortcut
+        android:shortcutId="voice_command"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_voice"
+        android:shortcutShortLabel="@string/shortcut_voice_short"
+        android:shortcutLongLabel="@string/shortcut_voice_long">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="com.aistudio.phoneagent.wakeel"
+            android:targetClass="com.example.MainActivity">
+            <extra
+                android:name="com.example.phoneagent.EXTRA_ENTRY_DESTINATION"
+                android:value="voice" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="play_mode"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_play"
+        android:shortcutShortLabel="@string/shortcut_play_short"
+        android:shortcutLongLabel="@string/shortcut_play_long">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="com.aistudio.phoneagent.wakeel"
+            android:targetClass="com.example.MainActivity">
+            <extra
+                android:name="com.example.phoneagent.EXTRA_ENTRY_DESTINATION"
+                android:value="play" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="themes"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_themes"
+        android:shortcutShortLabel="@string/shortcut_themes_short"
+        android:shortcutLongLabel="@string/shortcut_themes_long">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="com.aistudio.phoneagent.wakeel"
+            android:targetClass="com.example.MainActivity">
+            <extra
+                android:name="com.example.phoneagent.EXTRA_ENTRY_DESTINATION"
+                android:value="themes" />
+        </intent>
+    </shortcut>
+</shortcuts>

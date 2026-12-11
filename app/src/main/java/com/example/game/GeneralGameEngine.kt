@@ -212,6 +212,30 @@ class GeneralGameEngine(
 
         val recentActions = mutableListOf<String>()
         var executedCount = 0
+        // وضع اللعب (لعب-2): جلسة بحدود وكشف حلقات ومقاطعات وتقرير.
+        val sessionStartMs = System.currentTimeMillis()
+        val sessionLimits = PlaySession.Limits()
+        val loopDetector = PlaySession.LoopDetector()
+        val sessionInterruptions = mutableListOf<PlaySession.Interruption>()
+        // لعب-3/4: ذاكرة متعلمة تُحمَّل عند معرفة حزمة اللعبة
+        // وتُحفظ عند أي خروج من الحلقة (finally).
+        val gameMemoryStore = GameMemoryStore(context)
+        var learnedMemory: LearnedGameMemory? = null
+        var learnedGenre: GameGenre = GameGenre.UNKNOWN
+        val learnedControls = mutableMapOf<String, Int>()
+        val learnedWorked = mutableMapOf<String, Int>()
+        var learnedStopReason = ""
+        fun noteInterruption(kind: PlaySession.Interruption) {
+            sessionInterruptions.add(kind)
+        }
+        fun sessionSummary(reasonAr: String, natural: Boolean): String =
+            PlaySession.sessionReportAr(
+                gameLabel = "اللعبة الحالية", goalAr = goalAr,
+                actionsExecuted = executedCount,
+                durationSeconds = (System.currentTimeMillis() - sessionStartMs) / 1000,
+                interruptions = sessionInterruptions,
+                stopReasonAr = reasonAr, completedNaturally = natural
+            )
         // v1.0.31 (N5): آخر نصيحة مدرب — لمنع التكرار المتتالي.
         var lastCoachAdvice: String? = null
         // v1.0.31 (F6): consecutive cycles whose observation is still
@@ -309,6 +333,58 @@ class GeneralGameEngine(
                     return@coroutineScope GameLoopResult(false, executedCount, safeMsg)
                 }
 
+                if (learnedMemory == null && observation.snapshot.packageName.isNotBlank()) {
+                    learnedMemory = gameMemoryStore.load(observation.snapshot.packageName)
+                    learnedGenre = GameGenreStrategy.detect(
+                        learnedMemory?.label.orEmpty(), observation.snapshot.packageName,
+                        observation.snapshot.visibleTexts, goalAr
+                    )
+                    if (learnedGenre == GameGenre.UNKNOWN) {
+                        learnedGenre = learnedMemory?.genre ?: GameGenre.UNKNOWN
+                    }
+                }
+                // وضع اللعب: مقاطعات وحدود قبل أي قرار.
+                val interruption = PlaySession.detectInterruption(observation.snapshot.visibleTexts)
+                if (interruption != PlaySession.Interruption.NONE &&
+                    interruption != PlaySession.Interruption.AD
+                ) {
+                    sessionInterruptions.add(interruption)
+                    val stopAr = when (interruption) {
+                        PlaySession.Interruption.ENERGY_OUT ->
+                            "نفدت الطاقة/المحاولات — توقفت ولم أشترِ طاقة."
+                        PlaySession.Interruption.LOGIN ->
+                            "ظهرت شاشة تسجيل دخول — لا أسجّل دخولًا نيابة عنك، توقفت."
+                        PlaySession.Interruption.UPDATE ->
+                            "اللعبة تطلب تحديثًا — توقفت، التحديث قرارك."
+                        PlaySession.Interruption.PURCHASE_OFFER ->
+                            "ظهر عرض شراء — رفضته وتوقفت بدل النقر قرب الشراء."
+                        else -> "مقاطعة: ${PlaySession.interruptionAr(interruption)}"
+                    }
+                    return@coroutineScope GameLoopResult(false, executedCount, sessionSummary(stopAr, false))
+                }
+                if (interruption == PlaySession.Interruption.AD) {
+                    sessionInterruptions.add(interruption)
+                    onCycleUpdate("أنتظر انتهاء الإعلان — لا أنقر عليه.")
+                    executionController.delayRespectingPause(3000L)
+                    continue
+                }
+                if (!sessionLimits.allowCompetitive &&
+                    PlaySession.looksCompetitive(observation.snapshot.visibleTexts)
+                ) {
+                    return@coroutineScope GameLoopResult(
+                        false, executedCount,
+                        sessionSummary("ظهر وضع تنافسي/مصنّف — الافتراضي عندي لا ألعبه حماية لحسابك، توقفت.", false)
+                    )
+                }
+                if ((System.currentTimeMillis() - sessionStartMs) / 60000 >= sessionLimits.maxMinutes ||
+                    executedCount >= sessionLimits.maxActions
+                ) {
+                    return@coroutineScope GameLoopResult(
+                        true, executedCount,
+                        sessionSummary("بلغت حد الجلسة (${sessionLimits.maxMinutes} دقيقة/${sessionLimits.maxActions} حركة).", true)
+                    )
+                }
+
                 // v1.0.31 (N6): الوضع الفرعي يُقرأ في كل دورة —
                 // التبديل أثناء اللعب يسري فوراً من الدورة التالية.
                 val subMode = subModeProvider()
@@ -339,16 +415,46 @@ class GeneralGameEngine(
                 )
 
                 val isPrivacyOn = privacyPreferences?.isPrivacyModeEnabled() == true
-                val prompt = buildGameObservationPrompt(goalAr, observation, recentActions, cycle, isPrivacyOn)
-                val rawDecision = geminiRepository.conversationalReply(
-                    userMessage = prompt,
-                    // v1.0.31 (N9): تعليم الوضع الفرعي في كل دورة.
-                    contextSummary = AgentPromptRules.enrichGameContextSummary(
-                        observation.toPromptSummary(isPrivacyOn),
-                        subModeInstruction = subMode.promptInstructionAr
-                    ),
-                    modelTier = ModelRouteTier.FLASH
+                val prompt = buildGameObservationPrompt(
+                    goalAr, observation, recentActions, cycle, isPrivacyOn,
+                    memoryContextAr = learnedMemory?.promptContextAr().orEmpty(),
+                    strategyAr = GameGenreStrategy.strategyAr(learnedGenre)
                 )
+                // فشل النموذج/الشبكة منتصف الجلسة: توقف بتقرير جلسة
+                // صادق بعدد الحركات، لا استثناء يفقد ملخص ما نُفّذ.
+                // الإلغاء وحده يمر كما هو.
+                val rawDecision = try {
+                    geminiRepository.conversationalReply(
+                        userMessage = prompt,
+                        // v1.0.31 (N9): تعليم الوضع الفرعي في كل دورة.
+                        contextSummary = AgentPromptRules.enrichGameContextSummary(
+                            observation.toPromptSummary(isPrivacyOn),
+                            subModeInstruction = subMode.promptInstructionAr
+                        ),
+                        modelTier = ModelRouteTier.FLASH
+                    )
+                } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                    learnedStopReason = "انتهت مهلة رد النموذج"
+                    return@coroutineScope GameLoopResult(
+                        false, executedCount,
+                        sessionSummary(
+                            "انتهت مهلة رد النموذج أثناء اللعب فتوقفت — تحقق من الاتصال ثم قل «كمّل أنت» لأتابع من هنا.",
+                            false
+                        )
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val category = com.example.security.classifyModelError(e).category.titleAr
+                    learnedStopReason = category
+                    return@coroutineScope GameLoopResult(
+                        false, executedCount,
+                        sessionSummary(
+                            "تعذّر الحصول على قرار الحركة التالية ($category) فتوقفت — تحقق من الاتصال ثم قل «كمّل أنت» لأتابع من هنا.",
+                            false
+                        )
+                    )
+                }
                 val decision = ChatIntentRouter.parseGameActionDecision(rawDecision)
 
                 // v1.0.31 (N5): «مدرب» يراقب وينصح فقط — لا ينفّذ.
@@ -433,7 +539,17 @@ class GeneralGameEngine(
                     )
                 }
                 val gestureOk = gestureResult.executed
-                if (gestureOk) executedCount++
+                if (gestureOk) {
+                    executedCount++
+                    if (decision.targetText.isNotBlank()) {
+                        learnedControls.merge(decision.targetText.take(40), 1, Int::plus)
+                    }
+                    val workedKey = decision.action.name + ": " +
+                        decision.reasonAr.ifBlank { decision.targetText }.take(60)
+                    if (workedKey.length > decision.action.name.length + 2) {
+                        learnedWorked.merge(workedKey, 1, Int::plus)
+                    }
+                }
                 val stepDesc = buildString {
                     append("خطوة $cycle (${decision.action.name}): ")
                     append(decision.reasonAr.ifBlank { decision.targetText.ifBlank { "تنفيذ إيماءة على الشاشة" } })
@@ -445,6 +561,16 @@ class GeneralGameEngine(
                         }
                     )
                 }
+                if (loopDetector.record(
+                        PlaySession.fingerprint(observation.snapshot.visibleTexts),
+                        decision.action.name + decision.targetText
+                    )
+                ) {
+                    return@coroutineScope GameLoopResult(
+                        false, executedCount,
+                        sessionSummary("علقت في حلقة: نفس الشاشة ونفس الحركة ثلاث مرات بلا تقدّم — توقفت بدل الطحن.", false)
+                    )
+                }
                 recentActions.add(stepDesc)
                 if (recentActions.size > 4) recentActions.removeAt(0)
                 onCycleUpdate(stepDesc)
@@ -452,7 +578,7 @@ class GeneralGameEngine(
                 executionController.delayRespectingPause(1000L)
             }
 
-            val endSummary = gameLoopEndSummary(executedCount)
+            val endSummary = sessionSummary(gameLoopEndSummary(executedCount), true)
             actionLogRepository.logAction(
                 title = "جولة «العب مع الوكيل» ($executedCount حركات)",
                 details = endSummary,
@@ -463,6 +589,27 @@ class GeneralGameEngine(
         } catch (e: CancellationException) {
             throw e
         } finally {
+            // لعب-3: حفظ الذاكرة المتعلمة مهما كان سبب الخروج.
+            runCatching {
+                learnedMemory?.let { mem ->
+                    if (executedCount > 0 || sessionInterruptions.isNotEmpty()) {
+                        gameMemoryStore.save(
+                            mem.mergedWithSession(
+                                genreNow = learnedGenre,
+                                actions = executedCount,
+                                controlsNow = learnedControls,
+                                workedNow = learnedWorked,
+                                interruptionsNow = sessionInterruptions
+                                    .filter { it != PlaySession.Interruption.NONE }
+                                    .groupingBy { PlaySession.interruptionAr(it) }.eachCount(),
+                                goalAr = goalAr,
+                                stopReasonAr = learnedStopReason,
+                                nowMs = System.currentTimeMillis()
+                            )
+                        )
+                    }
+                }
+            }
             visibilityWatcherJob.cancel()
             floatingControlManager.dismiss()
         }
@@ -628,7 +775,9 @@ class GeneralGameEngine(
         observation: GameScreenObservation,
         recentActions: List<String>,
         cycle: Int,
-        privacyMode: Boolean = false
+        privacyMode: Boolean = false,
+        memoryContextAr: String = "",
+        strategyAr: String = ""
     ): String {
         val scrubbedGoal = com.example.security.SensitiveDataScrubber.scrub(goalAr)
         val scrubbedActions = recentActions.map { com.example.security.SensitiveDataScrubber.scrub(it) }
@@ -639,6 +788,9 @@ class GeneralGameEngine(
             - نفّذ حركة واحدة تشبه تصرف الإنسان في كل دورة، وتوقف فوراً إذا طُلب منك.
             - كن صريحاً وواضحاً: إذا لم تكن متأكداً أو احتارت عليك الشاشة، اختر action="WAIT" واذكر في reasonAr باختصار أنك غير متأكد واطلب توضيحاً بدل التخمين.
             هدف المستخدم: $scrubbedGoal
+            $strategyAr
+            $memoryContextAr
+            حدود صلبة: صفر شراء وصفر صرف عملات مميزة ولا لعب تنافسي/مصنّف؛ عند عرض شراء أو طاقة نافدة اختر WAIT أو DONE واشرح.
             رقم الدورة: $cycle
             آخر الحركات المنفذة: $historyText
             الشاشة الحالية:

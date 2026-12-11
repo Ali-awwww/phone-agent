@@ -98,6 +98,8 @@ class OpenWakeWordDetector(
         status = WakeWordStatus.DISABLED
     }
 
+    // إذن RECORD_AUDIO تتحقق منه WakeWordService قبل بدء الكاشف.
+    @android.annotation.SuppressLint("MissingPermission")
     private fun runCaptureLoop(onWake: () -> Unit) {
         val env = OrtEnvironment.getEnvironment()
         val embeddingSession = env.createSession(

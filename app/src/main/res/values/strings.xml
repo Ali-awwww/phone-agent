@@ -9,26 +9,34 @@
     <string name="nav_apps">التطبيقات</string>
     <string name="nav_testloop">اختبار</string>
     <string name="nav_logs">السجل</string>
+    <string name="nav_themes">الثيمات</string>
     <string name="nav_permissions">الأذونات</string>
 
+    <!-- ودجت الشاشة الرئيسية واختصارات الأيقونة -->
+    <string name="widget_description">ودجت وكيل الهاتف: أمر سريع وأمر صوتي وحالة الوكيل</string>
+    <string name="widget_status_ready">جاهز لأمرك</string>
+    <string name="widget_quick">أمر سريع</string>
+    <string name="widget_quick_description">أمر سريع: فتح المحادثة جاهزًا للكتابة</string>
+    <string name="widget_voice">أمر صوتي</string>
+    <string name="widget_voice_description">أمر صوتي: فتح الوكيل وبدء الاستماع</string>
+    <string name="overlay_status_dots">%1$s%2$s</string>
+    <string name="overlay_arrow_label">%1$s • %2$s</string>
+    <string name="shortcut_voice_short">أمر صوتي</string>
+    <string name="shortcut_voice_long">أمر صوتي للوكيل</string>
+    <string name="shortcut_play_short">وضع اللعب</string>
+    <string name="shortcut_play_long">وضع اللعب مع الوكيل</string>
+    <string name="shortcut_themes_short">الثيمات</string>
+    <string name="shortcut_themes_long">ثيمات الوكيل</string>
+    <string name="notification_stop">إيقاف</string>
+    <string name="tile_voice_label">أمر صوتي للوكيل</string>
+
     <!-- شاشة المحادثة -->
-    <string name="commands_title">شاشة المحادثة</string>
-    <string name="commands_subtitle">تحدث أو اكتب ما تريد وسأنفذه خطوة بخطوة</string>
-    <string name="voice_button_start">اضغط للتحدث</string>
-    <string name="voice_button_listening">أستمع إليك الآن...</string>
-    <string name="voice_conversation_toggle">محادثة صوتية</string>
-    <string name="command_input_hint">اكتب أمرك بالعربية...</string>
-    <string name="build_plan_button">تحليل وتجهيز الخطة</string>
-    <string name="execute_all_button">تنفيذ الخطة خطوة بخطوة</string>
+    <string name="command_input_hint">اكتب أمرك بالعربية…</string>
     <string name="execute_next_button">تنفيذ الخطوة التالية</string>
-    <string name="cancel_plan_button">إلغاء الأمر</string>
-    <string name="approval_title">تأكيد إجراء حساس</string>
-    <string name="approval_confirm">موافق، نفّذ الآن</string>
-    <string name="approval_cancel">إلغاء الإجراء</string>
 
     <!-- شاشة تنظيم التطبيقات -->
     <string name="apps_title">تنظيم التطبيقات</string>
-    <string name="apps_search_hint">ابحث عن تطبيق بالاسم...</string>
+    <string name="apps_search_hint">ابحث عن تطبيق بالاسم…</string>
     <string name="apps_auto_categorize">تصنيف تلقائي بالذكاء الاصطناعي</string>
     <string name="apps_show_hidden">إظهار المخفية</string>
     <string name="apps_hide_hidden">إخفاء المخفية</string>
@@ -75,7 +83,6 @@
     <string name="wakeword_subtitle">قل «يا وكيل» في أي وقت ليستمع إليك الوكيل</string>
     <string name="wakeword_desc">يستمع الوكيل على جهازك فقط لكلمة «يا وكيل»، وعند سماعها يفتح التقاط الصوت لتقول أمرك. لا يُرسَل أي صوت إلى أي خادم للكشف.</string>
     <string name="wakeword_no_model_note">النموذج المدرَّب على صوتك غير موجود بعد — الكشف متوقف حتى يُدرَّب النموذج على عينات من صوتك ويُختبَر. المفتاح يبقى جاهزاً للتفعيل حينها.</string>
-    <string name="wakeword_toggle_label">الاستماع لكلمة التنبيه</string>
     <string name="wakeword_off_badge">متوقفة</string>
     <string name="wakeword_on_badge">تستمع</string>
     <string name="wakeword_no_model_badge">النموذج غير موجود</string>
@@ -84,7 +91,6 @@
     <string name="arrow_title">السهم المرئي للتنفيذ</string>
     <string name="arrow_subtitle">شاهد الوكيل وهو يعمل خطوة بخطوة</string>
     <string name="arrow_desc">أثناء تنفيذ أي مهمة، يتحرك سهم فوق التطبيقات ليشير إلى العنصر الذي سيعمل عليه الوكيل قبل كل فعل، مع سطر قصير يبيّن الخطوة الحالية. السهم لا يلمس شيئاً ولا يغطّي العنصر الذي يشير إليه.</string>
-    <string name="arrow_toggle_label">إظهار السهم أثناء التنفيذ</string>
 
     <!-- «شرح ذكي» (v1.0.29 — Gemini v1.1) -->
     <!-- «شرح ذكي» (v1.0.31): زر واحد في شريط الإدخال يستخدم
@@ -107,7 +113,7 @@
     <!-- حلقة اختبار التطبيقات (v1.0.16) -->
     <string name="testloop_title">اختبر تطبيقاً</string>
     <string name="testloop_subtitle">يشغّل الوكيل التطبيق ويراقبه، وإن خرج أخذ تقرير الأخطاء من واجهة النظام وشاركه مع المطوّر — بموافقتك.</string>
-    <string name="testloop_search_hint">ابحث عن تطبيق بالاسم أو الحزمة...</string>
+    <string name="testloop_search_hint">ابحث عن تطبيق بالاسم أو الحزمة…</string>
     <string name="testloop_package_hint">أو اكتب اسم الحزمة (مثال: com.example.app)</string>
     <string name="testloop_watch_label">مدة المراقبة</string>
     <string name="testloop_watch_1min">دقيقة</string>
@@ -160,7 +166,6 @@
     <!-- حديث اليوم (v1.0.29، البند 36) -->
     <string name="hadith_card_title">حديث اليوم</string>
     <string name="hadith_card_subtitle">حديث نبوي واحد كل صباح — من الصحيحين، دون إنترنت</string>
-    <string name="hadith_enabled_label">إشعار حديث اليوم</string>
     <string name="hadith_morning_hour_label">ساعة الإشعار الصباحي</string>
     <string name="hadith_show_today">عرض حديث اليوم</string>
     <string name="hadith_dialog_title">حديث اليوم</string>

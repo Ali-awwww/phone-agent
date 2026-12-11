@@ -141,6 +141,16 @@ class UserMemoryRepository(
         return habitDao.getAllHabits()
     }
 
+    /** 1.0.60: كل العادات المستنتجة لشاشة «ما تعلّمه الوكيل». */
+    suspend fun getAllHabits(): List<HabitLogEntity> {
+        return habitDao.getAllHabits()
+    }
+
+    /** 1.0.60: حذف عادة واحدة باختيار علي. */
+    suspend fun forgetHabit(id: Long) {
+        habitDao.deleteHabit(id)
+    }
+
     suspend fun clearHabits() {
         habitDao.clearAllHabits()
     }
@@ -154,6 +164,41 @@ class UserMemoryRepository(
         val formatted = formatMemoriesList(memories, maxChars)
         cachedMemoryContext = formatted
         return formatted
+    }
+
+    /**
+     * Slice 4: decision context = facts relevant to this command (not just
+     * first twelve) + top habits + taught-procedure names, so memory,
+     * habits and procedures actually reach the planner/per-step decision.
+     */
+    suspend fun buildRelevantMemoryContext(
+        query: String,
+        procedureNames: List<String> = emptyList(),
+        maxChars: Int = 900
+    ): String {
+        if (privacyPreferences?.isPrivacyModeEnabled() == true) return ""
+        val sb = StringBuilder()
+        val facts = MemoryIntents.relevantFacts(query, memoryDao.getAllMemories(), maxChars)
+        if (facts.isNotEmpty()) {
+            sb.appendLine("حقائق محفوظة ذات صلة بطلب المستخدم:")
+            for (item in facts) {
+                val clean = SensitiveDataScrubber.scrub(item.fact).trim()
+                if (clean.isNotBlank()) sb.appendLine("- $clean")
+            }
+        }
+        val habits = habitDao.getAllHabits()
+            .sortedByDescending { it.frequencyCount }
+            .take(5)
+        if (habits.isNotEmpty()) {
+            sb.appendLine("عادات متكررة للمستخدم (استخدمها لترجيح المقصود عند الغموض):")
+            for (h in habits) {
+                sb.appendLine("- ${SensitiveDataScrubber.scrub(h.actionName)} (${h.frequencyCount} مرات)")
+            }
+        }
+        if (procedureNames.isNotEmpty()) {
+            sb.appendLine("إجراءات معلَّمة يمكن استدعاؤها باسمها: ${procedureNames.joinToString("، ")}")
+        }
+        return sb.toString().trim().take(maxChars + 400)
     }
 
     fun formatMemoryContext(): String {
