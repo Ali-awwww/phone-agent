@@ -84,7 +84,14 @@ enum class StepActionType {
     /** Slice 1: scroll-search for a labelled target, tap when found. */
     SCROLL_SEARCH,
     /** Slice 1: drag between two percent points ("x1,y1,x2,y2"). */
-    DRAG_AT;
+    DRAG_AT,
+    /**
+     * 1.0.79: نداء أداة موصّل MCP خارجي أضافه علي وفعّل
+     * أداتها بنفسه. يُصدَر من حلقة القرار فقط (لا المخطط
+     * الأعمى)، ويتطلب موافقة علي الصريحة قبل كل نداء بلا
+     * تخرّج، ونتيجته بيانات غير موثوقة لا تعليمات.
+     */
+    CONNECTOR_TOOL;
 
     companion object {
         fun fromString(value: String?): StepActionType {
@@ -152,7 +159,17 @@ data class AgentPlanStep(
      * `targetQueryOrText`; tool calls carry `index:N` there instead,
      * so the text needs its own field.)
      */
-    val inputTextAr: String = ""
+    val inputTextAr: String = "",
+    /**
+     * 1.0.79: خطوة أداة موصّل MCP — معرّف الموصّل واسم
+     * الأداة كما أعلنها الخادم ووسائط النداء JSON مبنية
+     * ومحققة من مخطط الأداة. فارغة لغير خطوات الموصّلات.
+     * targetQueryOrText يحمل ملخصًا آمنًا منقّى للموافقة
+     * والسجل، لا الوسائط الخام.
+     */
+    val connectorId: String = "",
+    val connectorToolName: String = "",
+    val connectorArgsJson: String = ""
 )
 
 data class AgentPlan(

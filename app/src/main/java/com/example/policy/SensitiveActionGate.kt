@@ -292,7 +292,11 @@ class SensitiveActionGate(
     fun requiresApprovalForStep(step: AgentPlanStep): Boolean {
         if (step.requiresApproval) return true
         if (step.actionType == StepActionType.SEND_MESSAGE ||
-            step.actionType == StepActionType.CHANGE_SETTING
+            step.actionType == StepActionType.CHANGE_SETTING ||
+            // 1.0.79: كل أداة موصّل خارجي بموافقة صريحة كل
+            // مرة — لا تخرّج موافقة لها (بصمتها null أصلًا
+            // فلا تُمنح)، وادعاء الخادم أنها قراءة لا يُوثق به.
+            step.actionType == StepActionType.CONNECTOR_TOOL
         ) {
             return true
         }

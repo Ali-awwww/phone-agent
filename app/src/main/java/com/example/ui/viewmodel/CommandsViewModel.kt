@@ -4425,9 +4425,14 @@ class CommandsViewModel(
         }
         val screenTexts = effectiveObservation.snapshot.visibleTexts +
             effectiveObservation.snapshot.clickableLabels
-        val decision = validateToolCall(call, screenTexts) { text ->
-            agentPolicy.findForbiddenCategory(text) != null
-        }
+        // 1.0.79: أدوات موصّلات مفعّلة تمر الحارس نفسه —
+        // حقن على الشاشة يرفض نداءها، وسياسة الوكيل فوقها.
+        val connectorDecls = geminiRepository.connectorDeclarations()
+        val decision = validateToolCall(
+            call, screenTexts,
+            { text -> agentPolicy.findForbiddenCategory(text) != null },
+            connectorDecls.map { it.declarationName }.toSet()
+        )
         if (decision != ToolCallDecision.ALLOW) {
             // R1/R2/R7: refused or blocked — never execute; fall back
             // to the JSON replan, which re-decides from the same live
@@ -4450,7 +4455,8 @@ class CommandsViewModel(
                 return null to used
             }
         }
-        val step = toolCallToStep(call, nextStepNumber) ?: return null to used
+        val step = toolCallToStep(call, nextStepNumber, connectorDecls)
+            ?: return null to used
         if (!primaryDecision && com.example.executor.isSameFailedTap(step, failedStep)) return null to used
         val label = when (call.name) {
             "tap_element", "long_press_element", "input_text" -> {
@@ -4876,7 +4882,11 @@ class CommandsViewModel(
                         taskState = taskState.recordCompleted(
                             "${step.titleAr} [تحقق حتمي: ${deterministic.explanationAr}]"
                         )
-                        if (step.actionType == StepActionType.READ_SCREEN_AND_SUMMARIZE) {
+                        if (step.actionType == StepActionType.READ_SCREEN_AND_SUMMARIZE ||
+                            step.actionType == StepActionType.CONNECTOR_TOOL
+                        ) {
+                            // نتيجة الموصّل تدخل ذاكرة المهمة
+                            // موسومة بيانات غير موثوقة في نصها.
                             taskState = taskState.recordRead(outcome.messageAr)
                         }
                     }
@@ -4920,7 +4930,12 @@ class CommandsViewModel(
                         // The pre-written plan is checklist/fallback only.
                         val remainingPending = steps.drop(index + 1)
                             .any { it.status == StepStatus.PENDING }
-                        if (remainingPending && !taskState.budgetExhausted &&
+                        // بعد نتيجة موصّل يقرر النموذج الخطوة
+                        // التالية ولو لم تبقَ خطوات مخططة، حتى
+                        // يلخّص أو يكمل — بحدود الحلقة نفسها.
+                        val canDecideNext = remainingPending ||
+                            step.actionType == StepActionType.CONNECTOR_TOOL
+                        if (canDecideNext && !taskState.budgetExhausted &&
                             com.example.executor.isScreenLoopAction(step.actionType.name)
                         ) {
                             val decisionNumber =
@@ -4984,7 +4999,7 @@ class CommandsViewModel(
                             }
                             // No/refused decision: fallback = planned next
                             // (سبب الرجوع أُعلن داخل tryToolStepAfterFailure).
-                        } else if (remainingPending && taskState.budgetExhausted &&
+                        } else if (canDecideNext && taskState.budgetExhausted &&
                             com.example.executor.isScreenLoopAction(step.actionType.name)
                         ) {
                             _state.update {

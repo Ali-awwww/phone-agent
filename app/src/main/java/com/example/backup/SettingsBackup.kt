@@ -70,7 +70,9 @@ object SettingsBackupCodec {
      * وwakeel_quiet_hours وwakeel_guided_setup (قرارات حالية
      * لعلي لا يبدّلها استيراد نسخة قديمة)، wakeel_free_providers
      * (مفاتيح مزوّدات علي
-     * المشفرة — لا تخرج في نسخة أبدًا)، وأي ملف آخر غير
+     * المشفرة — لا تخرج في نسخة أبدًا)، wakeel_mcp_connectors
+     * (رموز موصّلات MCP المشفرة وإعداداتها — لا تخرج في
+     * نسخة أبدًا)، وأي ملف آخر غير
      * مذكور هنا.
      */
     val ALLOWED_PREF_FILES: Set<String> = setOf(

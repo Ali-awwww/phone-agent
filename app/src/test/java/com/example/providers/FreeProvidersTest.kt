@@ -515,7 +515,9 @@ class FreeProvidersTest {
             return generalBehavior()
         }
         override suspend fun generateToolCallJson(
-            prompt: String, bitmap: Bitmap?
+            prompt: String, bitmap: Bitmap?,
+            connectorDeclarations:
+                List<com.example.connectors.ConnectorToolDeclaration>
         ): String {
             toolCalls++
             return toolBehavior()

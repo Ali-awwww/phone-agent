@@ -280,6 +280,7 @@ private fun AppleStepRow(step: AgentPlanStep, isExecuting: Boolean) {
         StepActionType.OPEN_NOTIFICATIONS, StepActionType.PRESS_HOME, StepActionType.PRESS_BACK, StepActionType.PRESS_ENTER, StepActionType.OPEN_RECENTS -> Icons.Filled.Add
         StepActionType.READ_SCREEN_AND_SUMMARIZE -> Icons.Outlined.PendingActions
         StepActionType.SPEAK_ANSWER -> Icons.Filled.Mic
+        StepActionType.CONNECTOR_TOOL -> Icons.Rounded.Shield
     }
 
     Surface(

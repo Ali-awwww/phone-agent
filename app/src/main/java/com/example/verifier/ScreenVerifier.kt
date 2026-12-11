@@ -318,6 +318,19 @@ class ScreenVerifier(
                 }
             }
 
+            // 1.0.79: أداة موصّل MCP — لا شاشة تُقرأ قبلها؛
+            // التحقق الحقيقي موافقة علي ثم نتيجة الخادم نفسها،
+            // وفحص تفعيل الموصّل والأداة يكون في المنفّذ لحظة
+            // النداء (قد يعطّلها علي بين القرار والتنفيذ).
+            StepActionType.CONNECTOR_TOOL -> {
+                PreExecutionCheck(
+                    allowed = step.connectorId.isNotBlank() &&
+                        step.connectorToolName.isNotBlank(),
+                    verificationStatus = StepVerificationStatus.VERIFIED_ON_SCREEN,
+                    reasonAr = "أداة موصّل بموافقتك الصريحة — لا تحقق شاشة قبلها."
+                )
+            }
+
             // واجهات النظام الرسمية (منبه، تذكير، رسالة عبر Intent، إعدادات النظام، إجابة صوتية)
             StepActionType.SET_ALARM,
             StepActionType.SET_REMINDER,
@@ -350,6 +363,17 @@ class ScreenVerifier(
                 verified = false,
                 status = StepVerificationStatus.VERIFICATION_FAILED,
                 explanationAr = executionMessageAr
+            )
+        }
+
+        // 1.0.79: نتيجة أداة الموصّل هي التحقق نفسه — ردّ
+        // الخادم بلا isError. لا شاشة تغيّرت ولا نموذج يُسأل،
+        // والنتيجة بيانات غير موثوقة موسومة في رسالتها.
+        if (step.actionType == StepActionType.CONNECTOR_TOOL) {
+            return ScreenVerificationResult(
+                verified = true,
+                status = StepVerificationStatus.VERIFIED_ON_SCREEN,
+                explanationAr = "ردّ خادم الموصّل بنتيجة بلا خطأ مُبلَّغ."
             )
         }
 

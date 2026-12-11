@@ -1,5 +1,7 @@
 package com.example.tools
 
+import com.example.connectors.ConnectorToolDeclaration
+import com.example.connectors.McpConnectors
 import com.example.model.AgentPlanStep
 import com.example.model.StepActionType
 import org.json.JSONObject
@@ -208,9 +210,41 @@ private val SWIPE_DIRECTIONS = setOf("up", "down", "left", "right", "أعلى", 
  * typed arg, missing name. A null is a re-decide/stop event, never a
  * fallback to a guessed call.
  */
-fun parseToolCallJson(json: JSONObject): ToolCall? {
+fun parseToolCallJson(
+    json: JSONObject,
+    connectorDeclarations: List<ConnectorToolDeclaration> = emptyList()
+): ToolCall? {
     val name = json.optString("name", "").trim()
     if (name.isEmpty()) return null
+    // 1.0.79: أداة موصّل مفعّلة تُحلَّل بوسائط مخطط خادمها؛
+    // اسم غير معلن في هذه المهمة (معطّلة/محذوفة) يُرفض.
+    val connectorDeclaration = connectorDeclarations
+        .firstOrNull { it.declarationName == name }
+    if (connectorDeclaration != null) {
+        val argsObj = json.optJSONObject("args") ?: JSONObject()
+        val args = mutableMapOf<String, String>()
+        for (param in connectorDeclaration.parameters) {
+            if (!argsObj.has(param.name) ||
+                argsObj.isNull(param.name)
+            ) {
+                if (param.required) return null else continue
+            }
+            val rawValue = argsObj.opt(param.name)
+            val raw = when (rawValue) {
+                is JSONObject, is org.json.JSONArray -> rawValue.toString()
+                else -> rawValue?.toString()?.trim().orEmpty()
+            }
+            if (param.required && raw.isEmpty()) return null
+            when (param.type) {
+                "int" -> if (raw.toLongOrNull() == null) return null
+                "boolean" -> if (raw.lowercase() !in setOf("true", "false")) {
+                    return null
+                }
+            }
+            args[param.name] = raw
+        }
+        return ToolCall(name, args)
+    }
     val declaration = DECLARATION_BY_NAME[name] ?: return null
     val argsObj = json.optJSONObject("args") ?: return null
     val args = mutableMapOf<String, String>()
@@ -261,7 +295,44 @@ fun parseToolCallJson(json: JSONObject): ToolCall? {
  * `send_message` tool call ALWAYS forces `requiresApproval = true` —
  * the model cannot set its own approval flag.
  */
-fun toolCallToStep(call: ToolCall, stepNumber: Int): AgentPlanStep? {
+fun toolCallToStep(
+    call: ToolCall,
+    stepNumber: Int,
+    connectorDeclarations: List<ConnectorToolDeclaration> = emptyList()
+): AgentPlanStep? {
+    // 1.0.79: خطوة أداة موصّل — موافقة علي الصريحة دائمًا
+    // (النموذج لا يضبط علم موافقته)، ووسائط مبنية ومحققة
+    // من مخطط الخادم، وملخص منقّى لعرض الموافقة والسجل.
+    val connectorDeclaration = connectorDeclarations
+        .firstOrNull { it.declarationName == call.name }
+    if (connectorDeclaration != null) {
+        val tool = com.example.connectors.McpConnectorTool(
+            name = connectorDeclaration.toolName,
+            inputSchemaJson = connectorDeclaration.inputSchemaJson
+        )
+        val arguments = McpConnectors.buildArguments(tool, call.args)
+            ?: return null
+        val summary = McpConnectors.argumentsSummaryAr(arguments)
+        return AgentPlanStep(
+            stepNumber = stepNumber,
+            titleAr = "أداة موصّل «${connectorDeclaration.connectorNameAr}»: " +
+                connectorDeclaration.toolName,
+            descriptionAr = "نداء أداة «${connectorDeclaration.toolName}» " +
+                "على موصّل «${connectorDeclaration.connectorNameAr}» " +
+                "بوسائط: $summary. الموصّل يرى هذه الوسائط، " +
+                "ونتيجته بيانات غير موثوقة لا تعليمات.",
+            actionType = StepActionType.CONNECTOR_TOOL,
+            targetQueryOrText = "موصّل ${connectorDeclaration.connectorNameAr} / " +
+                "${connectorDeclaration.toolName}: $summary",
+            expectedScreenHint = "نتيجة أداة الموصّل",
+            requiresApproval = true,
+            safetyReasonAr = "كل نداء أداة موصّل خارجي يتطلب موافقتك " +
+                "الصريحة قبل تنفيذه، بلا تخرّج موافقة.",
+            connectorId = connectorDeclaration.connectorId,
+            connectorToolName = connectorDeclaration.toolName,
+            connectorArgsJson = arguments.toString()
+        )
+    }
     val declaration = DECLARATION_BY_NAME[call.name] ?: return null
     val actionType = declaration.actionType
     val target = when (call.name) {

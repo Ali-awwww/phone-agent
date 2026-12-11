@@ -102,12 +102,18 @@ class AppContainer(context: Context) {
         com.example.providers.ProviderRouter(providerStore)
     }
 
+    /** 1.0.79: موصّلات MCP خارجية برموز علي المشفرة. */
+    val connectorStore by lazy {
+        com.example.connectors.ConnectorStore(appContext)
+    }
+
     val geminiRepository by lazy {
         GeminiRepository(
             appCheckClient = FirebaseAppCheckClient(appContext),
             privacyPreferences = privacyPreferences,
             networkTierProvider = { networkConnectivityMonitor.currentTier },
             providerRouter = providerRouter,
+            connectorStore = connectorStore,
             // نداءات التحقق/التصنيف بلا بيانات وصفية في النتيجة:
             // تُحسب هنا في نفس عدّاد الجلسة (بقيّة الشريحة 0).
             onModelCall = onModelRouteUsed
@@ -130,7 +136,8 @@ class AppContainer(context: Context) {
             agentPolicy = agentPolicy,
             sensitiveActionGate = sensitiveActionGate,
             privacyPreferences = privacyPreferences,
-            onModelRouteUsed = onModelRouteUsed
+            onModelRouteUsed = onModelRouteUsed,
+            connectorStore = connectorStore
         )
     }
 

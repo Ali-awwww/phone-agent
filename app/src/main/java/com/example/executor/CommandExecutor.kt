@@ -117,7 +117,12 @@ class CommandExecutor(
     // the chat screen displays. Optional + trailing; null = no counting
     // (tests / direct constructions). The callback receives the metadata
     // of each logical model call — never the model text.
-    private val onModelRouteUsed: ((ModelResponseMetadata<*>) -> Unit)? = null
+    private val onModelRouteUsed: ((ModelResponseMetadata<*>) -> Unit)? = null,
+    // 1.0.79: موصّلات MCP — مخزن وعميل قابلان للاستبدال في
+    // الاختبارات؛ null يبني الحقيقيين من السياق عند أول نداء.
+    private val connectorStore: com.example.connectors.ConnectorStore? = null,
+    private val mcpClient: com.example.connectors.McpClient =
+        com.example.connectors.McpClient()
 ) {
     // v1.0.26 (96): cached resolution of the task repository. Resolved at
     // most once; a database that cannot be opened resolves to null and the
@@ -291,6 +296,7 @@ class CommandExecutor(
                 true to "انتظرت $waitSeconds ثوانٍ ثم قرأت الشاشة الفعلية للتحقق."
             }
             StepActionType.SPEAK_ANSWER -> true to step.descriptionAr
+            StepActionType.CONNECTOR_TOOL -> executeConnectorTool(step)
         }
 
         // 3. Slice 1: wait for the screen to STOP changing instead
@@ -298,7 +304,9 @@ class CommandExecutor(
         // apps are no longer verified mid-load. Capped at 3s; on
         // timeout verification proceeds anyway (honest UNVERIFIED
         // beats hanging).
-        if (executed && step.actionType != StepActionType.SPEAK_ANSWER) {
+        if (executed && step.actionType != StepActionType.SPEAK_ANSWER &&
+            step.actionType != StepActionType.CONNECTOR_TOOL
+        ) {
             val service = ScreenStateBridge.getService()
             if (service != null) {
                 service.awaitScreenStable(timeoutMs = 3_000L)
@@ -402,6 +410,71 @@ class CommandExecutor(
             rolledBack = rolledBack,
             unableToVerify = isUnableToVerify
         )
+    }
+
+    /**
+     * 1.0.79: نداء أداة موصّل MCP بعد موافقة علي (بوابة
+     * التنفيذ أعلاه فرضتها). يُعاد فحص التفعيل لحظة النداء:
+     * موصّل أو أداة عطّلها علي أو حذفها بعد قرار النموذج لا
+     * تُنادى. النتيجة تُفرك وتُقصّ وتُوسم بيانات غير موثوقة
+     * قبل السجل والنموذج، والرمز لا يظهر في أي رسالة.
+     */
+    private suspend fun executeConnectorTool(
+        step: AgentPlanStep
+    ): Pair<Boolean, String> {
+        val store = connectorStore
+            ?: com.example.connectors.ConnectorStore(context)
+        val config = store.config(step.connectorId)
+            ?: return false to "الموصّل المطلوب لم يعد موجودًا — " +
+                "حُذف بعد قرار النموذج فلم يُنادَ."
+        if (!config.enabled) {
+            return false to "موصّل «${config.nameAr}» معطّل الآن — لم يُنادَ."
+        }
+        val tool = store.tools(config.id)
+            .firstOrNull { it.name == step.connectorToolName }
+            ?: return false to "أداة «${step.connectorToolName}» لم تعد " +
+                "مكتشفة على موصّل «${config.nameAr}» — لم تُنادَ."
+        if (!tool.enabled) {
+            return false to "أداة «${tool.name}» على موصّل " +
+                "«${config.nameAr}» معطّلة الآن — لم تُنادَ."
+        }
+        val arguments = runCatching {
+            JSONObject(step.connectorArgsJson.ifBlank { "{}" })
+        }.getOrNull()
+            ?: return false to "وسائط أداة الموصّل غير صالحة — لم تُنادَ."
+        return try {
+            val result = mcpClient.callTool(
+                config = config,
+                token = store.tokenFor(config.id),
+                toolName = tool.name,
+                arguments = arguments
+            )
+            val formatted = com.example.connectors.McpConnectors
+                .formatResultForModel(
+                    connectorNameAr = config.nameAr,
+                    toolName = tool.name,
+                    rawResultText = result.text,
+                    isError = result.isError
+                )
+            if (result.isError) {
+                store.recordError(config.id, formatted.take(300))
+                false to formatted
+            } else {
+                true to formatted
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // إلغاء علي ليس فشل نداء — لا يُبتلع.
+            throw e
+        } catch (e: com.example.connectors.McpCallException) {
+            val message = e.message.orEmpty()
+            store.recordError(config.id, message)
+            false to message
+        } catch (e: Exception) {
+            val message = "فشل نداء أداة «${tool.name}» على موصّل " +
+                "«${config.nameAr}» لسبب غير متوقع — لم تصل نتيجة."
+            store.recordError(config.id, message)
+            false to message
+        }
     }
 
     private fun executeOpenApp(

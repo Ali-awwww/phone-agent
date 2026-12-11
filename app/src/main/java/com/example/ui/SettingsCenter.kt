@@ -26,6 +26,7 @@ enum class SettingsCenterAction {
     PENDING,
     DIAGNOSTICS,
     PROVIDERS,
+    CONNECTORS,
     USAGE,
     WEEKLY_SUMMARY,
     BENCHMARK,
@@ -108,6 +109,13 @@ object SettingsCenterCatalog {
                     "احتياطي نصي بمفتاحك عند نفاد الحصة",
                     "مفتاح حصة احتياطي Groq OpenRouter نموذج بديل تبديل",
                     "open_providers_button"
+                ),
+                SettingsCenterItem(
+                    SettingsCenterAction.CONNECTORS,
+                    "الموصّلات",
+                    "خوادم MCP خارجية بأدوات تفعّلها بنفسك",
+                    "موصلات موصّل MCP خادم أدوات خارجية رمز",
+                    "open_connectors_button"
                 ),
                 SettingsCenterItem(
                     SettingsCenterAction.USAGE,
@@ -288,6 +296,15 @@ object SettingsCenterStatus {
         withKeyCount > 0 -> "مفتاح موجود — غير جاهز الآن"
         else -> "بلا مفتاح — Gemini وحده"
     }
+
+    /** الموصّلات: عددها وأدواتها المفعّلة، أو لا موصّلات بعد. */
+    fun connectors(connectorCount: Int, enabledToolCount: Int): String =
+        when {
+            connectorCount == 0 -> "لا موصّلات بعد"
+            enabledToolCount > 0 ->
+                "$connectorCount موصّل — $enabledToolCount أداة مفعّلة"
+            else -> "$connectorCount موصّل — لا أدوات مفعّلة"
+        }
 
     /** ما تعلّمه: عدّادا الحقائق والعادات المحمّلان أصلًا. */
     fun learned(facts: Int, habits: Int): String =

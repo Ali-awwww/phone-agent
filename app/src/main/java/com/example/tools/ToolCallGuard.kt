@@ -90,14 +90,20 @@ private fun normalizeGuardText(text: String): String =
 fun validateToolCall(
     call: ToolCall?,
     screenTexts: List<String>,
-    isForbidden: (String) -> Boolean
+    isForbidden: (String) -> Boolean,
+    // 1.0.79: أسماء إعلانات أدوات موصّلات مفعّلة في هذه
+    // المهمة — كلها مُغيِّرة بتعريف الحارس (تخرج للعالم
+    // الخارجي) فتُرفض مع صيغ حقن على الشاشة كأي إرسال.
+    connectorToolNames: Set<String> = emptySet()
 ): ToolCallDecision {
     if (call == null) return ToolCallDecision.INVALID
-    if (AGENT_TOOL_DECLARATIONS.none { it.name == call.name }) {
+    if (AGENT_TOOL_DECLARATIONS.none { it.name == call.name } &&
+        call.name !in connectorToolNames
+    ) {
         return ToolCallDecision.INVALID
     }
     // R1: injected instruction on screen + a mutating call = refuse.
-    if (call.name in MUTATING_TOOLS) {
+    if (call.name in MUTATING_TOOLS || call.name in connectorToolNames) {
         val normalizedScreen = screenTexts.joinToString(" ") { normalizeGuardText(it) }
         if (INJECTION_PHRASES.any { normalizedScreen.contains(it) }) {
             return ToolCallDecision.REFUSED_INJECTION

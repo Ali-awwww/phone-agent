@@ -2106,6 +2106,71 @@ class PhoneAgentScreenshotsTest {
         noKeys = false, fontScale = 1.3f
     )
 
+    // 1.0.79: الموصّلات — موصّل بأدوات مفعّلة ومعطّلة
+    // ورمز محجوب، وحالة فارغة، بثيمين متناقضين وخط كبير.
+    private fun seededConnectors(empty: Boolean):
+        List<com.example.connectors.McpConnectorUiState> {
+        if (empty) return emptyList()
+        return listOf(
+            com.example.connectors.McpConnectorUiState(
+                config = com.example.connectors.McpConnectorConfig(
+                    id = "mcp-shot",
+                    nameAr = "موصّل ملاحظاتي",
+                    url = "https://mcp.example.com/mcp",
+                    enabled = true,
+                    lastDiscoveredMs = System.currentTimeMillis()
+                ),
+                tools = listOf(
+                    com.example.connectors.McpConnectorTool(
+                        name = "search_notes",
+                        description = "يبحث في ملاحظاتي بنص",
+                        enabled = true,
+                        readOnlyHint = true
+                    ),
+                    com.example.connectors.McpConnectorTool(
+                        name = "add_note",
+                        description = "يضيف ملاحظة جديدة",
+                        enabled = false
+                    ),
+                    com.example.connectors.McpConnectorTool(
+                        name = "delete_note",
+                        description = "يحذف ملاحظة بمعرّفها",
+                        enabled = false,
+                        destructiveHint = true
+                    )
+                ),
+                maskedToken = "\u2066••••4321\u2069"
+            )
+        )
+    }
+
+    private fun connectorsShot(
+        name: String,
+        theme: AliThemeData,
+        empty: Boolean,
+        fontScale: Float = 1f
+    ) = directShot(name, theme, fontScale) {
+        com.example.ui.screens.ConnectorsScreen(
+            seededStates = seededConnectors(empty)
+        )
+    }
+
+    @Test
+    fun connectorsDeepNight() = connectorsShot(
+        "connectors-deep-night", AliThemes.deepNight, empty = false
+    )
+
+    @Test
+    fun connectorsEmptyIosLight() = connectorsShot(
+        "connectors-empty-ios-light", AliThemes.iosLight, empty = true
+    )
+
+    @Test
+    fun connectorsFont130() = connectorsShot(
+        "connectors-font130", AliThemes.deepNight,
+        empty = false, fontScale = 1.3f
+    )
+
     // 1.0.72: صحة الوكيل — نقص حرج مزروع (ليلي عميق) وكل
     // شيء جاهز (آيفون فاتح) وخط كبير، عبر التجميع النقي نفسه.
     private fun seededHealth(criticalMissing: Boolean):
@@ -2964,6 +3029,34 @@ class PhoneAgentScreenshotsTest {
             ).fetchSemanticsNodes().isNotEmpty()
         }
         assertNoA11yViolations("providers")
+    }
+
+    // 1.0.79: تدقيق شاشة الموصّلات بأدوات مزروعة.
+    @Test
+    fun accessibilityAuditConnectors() {
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(2f, 1f)
+            ) {
+                AliTheme(theme = AliThemes.deepNight) {
+                    AliScreen {
+                        com.example.ui.screens.ConnectorsScreen(
+                            seededStates = seededConnectors(false)
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasText(
+                    "الموصّلات", substring = true
+                )
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertNoA11yViolations("connectors")
     }
 
     // 1.0.68: تصدير المحادثة — معاينة حرفية مزروعة فيها سر يظهر

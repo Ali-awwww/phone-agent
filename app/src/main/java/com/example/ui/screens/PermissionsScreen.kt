@@ -149,6 +149,7 @@ fun PermissionsScreen(
     onOpenGlobalSearch: () -> Unit = {},
     onOpenWeeklySummary: () -> Unit = {},
     onOpenProviders: () -> Unit = {},
+    onOpenConnectors: () -> Unit = {},
     onOpenHealth: () -> Unit = {},
     onOpenGuidedSetup: () -> Unit = {},
     // مركز الإعدادات والأدوات (1.0.73): أقسام «حول» تُفتح
@@ -294,6 +295,15 @@ fun PermissionsScreen(
             statuses[com.example.ui.SettingsCenterAction.PROVIDERS] =
                 com.example.ui.SettingsCenterStatus.providers(
                     ready, withKey
+                )
+        }
+        runCatching {
+            val states = com.example.connectors
+                .ConnectorStore(context).uiStates()
+            statuses[com.example.ui.SettingsCenterAction.CONNECTORS] =
+                com.example.ui.SettingsCenterStatus.connectors(
+                    states.size,
+                    states.sumOf { it.enabledToolCount }
                 )
         }
         statuses[com.example.ui.SettingsCenterAction.LEARNED] =
@@ -899,6 +909,10 @@ fun PermissionsScreen(
                                     onOpenProviders()
                                 com.example.ui
                                     .SettingsCenterAction
+                                    .CONNECTORS ->
+                                    onOpenConnectors()
+                                com.example.ui
+                                    .SettingsCenterAction
                                     .USAGE -> onOpenUsage()
                                 com.example.ui
                                     .SettingsCenterAction
@@ -1338,6 +1352,8 @@ private fun settingsCenterIcon(
     com.example.ui.SettingsCenterAction.DIAGNOSTICS ->
         Icons.Rounded.BugReport
     com.example.ui.SettingsCenterAction.PROVIDERS ->
+        Icons.Rounded.Extension
+    com.example.ui.SettingsCenterAction.CONNECTORS ->
         Icons.Rounded.Extension
     com.example.ui.SettingsCenterAction.USAGE ->
         Icons.Rounded.BarChart

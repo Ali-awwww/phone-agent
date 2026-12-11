@@ -143,6 +143,7 @@ class GlobalSearchTest {
                     "learned", "guide", "themes", "permissions",
                     "logs", "benchmark", "diagnostics", "wake-enroll",
                     "weekly-summary", "providers", "health",
+                    "connectors",
                     "guided-setup",
                     // قفزات أقسام «حول» من المركز (1.0.73).
                     "about?section=lock", "about?section=quiet",

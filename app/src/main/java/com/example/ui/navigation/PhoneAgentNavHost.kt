@@ -480,6 +480,9 @@ fun PhoneAgentApp(
                                     onOpenProviders = {
                                         navigateTo("providers")
                                     },
+                                    onOpenConnectors = {
+                                        navigateTo("connectors")
+                                    },
                                     onOpenHealth = {
                                         navigateTo("health")
                                     },
@@ -596,6 +599,11 @@ fun PhoneAgentApp(
                                 com.example.ui.screens.ProvidersScreen(
                                     store = appContainer.providerStore,
                                     router = appContainer.providerRouter
+                                )
+                            }
+                            composable("connectors") {
+                                com.example.ui.screens.ConnectorsScreen(
+                                    store = appContainer.connectorStore
                                 )
                             }
                             composable("health") {
