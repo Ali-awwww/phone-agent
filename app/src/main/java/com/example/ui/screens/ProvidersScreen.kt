@@ -48,6 +48,8 @@ import com.example.providers.FreeProviderConfig
 import com.example.providers.FreeProviders
 import com.example.providers.GuidedKeyFetch
 import com.example.providers.ProviderCallException
+import com.example.providers.ProviderDiagnosis
+import com.example.providers.ProviderDiagnosisKind
 import com.example.providers.ProviderRouter
 import com.example.providers.ProviderStatus
 import com.example.providers.ProviderStore
@@ -94,7 +96,9 @@ fun ProvidersScreen(
     seededGeminiCooldownUntilMs: Long = 0L,
     // 1.0.89 خريطة التطبيق: إبراز جلب المفتاح أو مزوّد مسمّى.
     appMapHighlightId: String? = null,
-    appMapHighlightNameAr: String = ""
+    appMapHighlightNameAr: String = "",
+    // 1.0.91: تشخيص اختبار مزروع للقطات فقط.
+    seededDiagnosis: ProviderDiagnosis? = null
 ) {
     val context = LocalContext.current
     val realStore = remember(store) { store ?: ProviderStore(context) }
@@ -103,6 +107,9 @@ fun ProvidersScreen(
     }
     var refresh by remember { mutableIntStateOf(0) }
     var messageAr by remember { mutableStateOf("") }
+    var diagnosis by remember(seededDiagnosis) {
+        mutableStateOf(seededDiagnosis)
+    }
     var busyId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -164,6 +171,10 @@ fun ProvidersScreen(
             }
         }
 
+        diagnosis?.let { current ->
+            item { ProviderDiagnosisCard(current) }
+        }
+
         item {
             GroupedContainer(
                 title = "سلسلة المزوّدات",
@@ -197,7 +208,9 @@ fun ProvidersScreen(
                         highlighted =
                             appMapHighlightId ==
                                 "guided-key-fetch" &&
-                                uiState.config.preset ||
+                                FreeProviders.keyPageUrl(
+                                    uiState.config
+                                ) != null ||
                                 (appMapHighlightNameAr
                                     .isNotBlank() &&
                                     uiState.config.nameAr
@@ -224,20 +237,30 @@ fun ProvidersScreen(
                             if (seededStates == null) {
                                 busyId = uiState.config.id
                                 scope.launch {
-                                    messageAr = try {
+                                    diagnosis = try {
                                         val reply = realRouter
                                             .testProvider(uiState.config)
-                                        "نجح اختبار " +
-                                            reply.providerNameAr +
-                                            ": ردّ «" +
-                                            reply.text.take(40) +
-                                            "» بنموذج " + reply.model + "."
+                                        FreeProviders.diagnosis(
+                                            ProviderDiagnosisKind
+                                                .SUCCESS,
+                                            reply.providerNameAr,
+                                            reply.model
+                                        )
                                     } catch (e: ProviderCallException) {
-                                        e.message.orEmpty()
+                                        FreeProviders.diagnosis(
+                                            e.diagnosisKind
+                                                ?: ProviderDiagnosisKind
+                                                    .UNKNOWN,
+                                            uiState.config.nameAr,
+                                            uiState.config.model
+                                        )
                                     } catch (e: Exception) {
-                                        "فشل اختبار " +
-                                            uiState.config.nameAr +
-                                            " لسبب غير متوقع."
+                                        FreeProviders.diagnosis(
+                                            ProviderDiagnosisKind
+                                                .UNKNOWN,
+                                            uiState.config.nameAr,
+                                            uiState.config.model
+                                        )
                                     }
                                     busyId = null
                                     refresh++
@@ -317,9 +340,9 @@ fun ProvidersScreen(
         ProviderEditDialog(
             config = config,
             onDismiss = { editDialogFor = null },
-            onSave = { name, baseUrl, model ->
+            onSave = { name, baseUrl, model, keyPageUrl ->
                 val error = FreeProviders.validateConfig(
-                    name, baseUrl, model
+                    name, baseUrl, model, keyPageUrl
                 )
                 if (error != null) {
                     messageAr = error
@@ -328,7 +351,8 @@ fun ProvidersScreen(
                         config.copy(
                             nameAr = name,
                             baseUrl = baseUrl,
-                            model = model
+                            model = model,
+                            keyPageUrl = keyPageUrl
                         )
                     )
                     messageAr = "حُفظ إعداد ${name.trim()}."
@@ -342,9 +366,9 @@ fun ProvidersScreen(
     if (showAddCustom) {
         ProviderAddDialog(
             onDismiss = { showAddCustom = false },
-            onSave = { name, baseUrl, model, key ->
+            onSave = { name, baseUrl, model, keyPageUrl, key ->
                 val error = FreeProviders.validateConfig(
-                    name, baseUrl, model
+                    name, baseUrl, model, keyPageUrl
                 )
                 if (error != null) {
                     messageAr = error
@@ -356,7 +380,8 @@ fun ProvidersScreen(
                             nameAr = name,
                             baseUrl = baseUrl,
                             model = model,
-                            preset = false
+                            preset = false,
+                            keyPageUrl = keyPageUrl
                         )
                     )
                     messageAr = if (key.isNotBlank()) {
@@ -488,6 +513,9 @@ private fun ProviderRow(
         label = "التفاصيل والعدّاد",
         text = "النموذج: " + config.model + "\n" +
             "العنوان: " + config.baseUrl + "\n" +
+            (FreeProviders.keyPageUrl(config)?.let {
+                "صفحة المفتاح: " + it + "\n"
+            } ?: "") +
             if (uiState.maskedKey.isBlank()) {
                 "المفتاح: لا مفتاح محفوظ بعد"
             } else {
@@ -508,10 +536,10 @@ private fun ProviderRow(
                 ""
             }
     )
-    // زر «احصل على مفتاح» (1.0.86): يفتح صفحة إنشاء
-    // المفتاح الرسمية للمزوّد الجاهز في المتصفح فقط —
-    // علي ينشئ المفتاح هناك ويلصقه هنا، ولا يُرسل أي
-    // مفتاح لأي مكان. المخصص بلا صفحة معروفة فلا زر.
+    // زر «احصل على مفتاح»: يفتح صفحة المفتاح في المتصفح
+    // فقط — رسمية ثابتة للجاهز، واختيارية أدخلها علي
+    // للمخصص (1.0.91). علي ينشئ المفتاح هناك ويلصقه هنا،
+    // ولا يُرسل أي مفتاح لأي مكان، وبلا صفحة صالحة لا زر.
     val keyPageUrl = FreeProviders.keyPageUrl(config)
     if (keyPageUrl != null) {
         val rowContext = LocalContext.current
@@ -532,7 +560,8 @@ private fun ProviderRow(
                 testTag = "provider_get_key_${config.id}"
             )
             Text(
-                "أنشئ المفتاح في صفحة ${config.nameAr} الرسمية " +
+                "أنشئ المفتاح في صفحة الحصول على مفتاح " +
+                    "${config.nameAr} " +
                     "ثم الصقه هنا — ولا تشاركه مع أحد. " +
                     "بالمساعدة يرافقك الوكيل بخطوات وشريط عائم، " +
                     "ولا يقرأ شاشتك ولا مفتاحك أبدًا.",
@@ -589,6 +618,43 @@ private fun ProviderRow(
                 onClick = onDeleteCustom,
                 modifier = Modifier.fillMaxWidth(),
                 testTag = "provider_delete_${config.id}"
+            )
+        }
+    }
+}
+
+
+/**
+ * بطاقة تشخيص اختبار المفتاح (1.0.91): عنوان واضح وسبب
+ * وخطوة إصلاح، بحاوية مرتبة — بلا مفتاح وبلا رد خام.
+ */
+@Composable
+internal fun ProviderDiagnosisCard(diagnosis: ProviderDiagnosis) {
+    GroupedContainer(
+        title = "تشخيص اختبار المفتاح",
+        modifier = Modifier.testTag("provider_diagnosis_card")
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            Text(
+                (if (diagnosis.kind ==
+                        ProviderDiagnosisKind.SUCCESS
+                    ) "✓ " else "✗ ") + diagnosis.titleAr,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = AppleTextPrimary
+            )
+            Text(
+                diagnosis.detailAr,
+                style = MaterialTheme.typography.bodySmall,
+                color = AppleTextSecondary
+            )
+            Text(
+                "الإصلاح: " + diagnosis.fixAr,
+                style = MaterialTheme.typography.bodySmall,
+                color = AppleTextPrimary
             )
         }
     }
@@ -749,11 +815,12 @@ private fun ProviderKeyDialog(
 private fun ProviderEditDialog(
     config: FreeProviderConfig,
     onDismiss: () -> Unit,
-    onSave: (String, String, String) -> Unit
+    onSave: (String, String, String, String) -> Unit
 ) {
     var name by remember { mutableStateOf(config.nameAr) }
     var baseUrl by remember { mutableStateOf(config.baseUrl) }
     var model by remember { mutableStateOf(config.model) }
+    var keyPageUrl by remember { mutableStateOf(config.keyPageUrl) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("تعديل ${config.nameAr}") },
@@ -789,6 +856,30 @@ private fun ProviderEditDialog(
                             contentDescription = "اسم النموذج"
                         }
                 )
+                if (!config.preset) {
+                    OutlinedTextField(
+                        value = keyPageUrl,
+                        onValueChange = { keyPageUrl = it },
+                        label = {
+                            Text(
+                                "صفحة الحصول على المفتاح " +
+                                    "(اختياري https://…)"
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                            .semantics {
+                                contentDescription =
+                                    "صفحة الحصول على المفتاح"
+                            }
+                            .testTag("provider_key_page_field")
+                    )
+                    Text(
+                        "إن أضفتها ظهر زرّا «احصل على مفتاح» " +
+                            "و«اجلب مفتاحي بمساعدتي» لبطاقته، " +
+                            "بنفس حد عدم قراءة الشاشة."
+                    )
+                }
                 Text(
                     "اختر نموذجًا مجانيًا عند المزوّد — الوكيل " +
                         "لا يدفع ولا يقترح مدفوعًا."
@@ -797,7 +888,7 @@ private fun ProviderEditDialog(
         },
         confirmButton = {
             DialogPrimaryAction(
-                onClick = { onSave(name, baseUrl, model) },
+                onClick = { onSave(name, baseUrl, model, keyPageUrl) },
                 modifier = Modifier.heightIn(min = 48.dp)
             ) { Text("حفظ") }
         },
@@ -813,11 +904,12 @@ private fun ProviderEditDialog(
 @Composable
 private fun ProviderAddDialog(
     onDismiss: () -> Unit,
-    onSave: (String, String, String, String) -> Unit
+    onSave: (String, String, String, String, String) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var baseUrl by remember { mutableStateOf("https://") }
     var model by remember { mutableStateOf("") }
+    var keyPageUrl by remember { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -862,6 +954,23 @@ private fun ProviderAddDialog(
                         }
                 )
                 OutlinedTextField(
+                    value = keyPageUrl,
+                    onValueChange = { keyPageUrl = it },
+                    label = {
+                        Text(
+                            "صفحة الحصول على المفتاح " +
+                                "(اختياري https://…)"
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                        .semantics {
+                            contentDescription =
+                                "صفحة مفتاح المزوّد الجديد"
+                        }
+                        .testTag("provider_new_key_page_field")
+                )
+                OutlinedTextField(
                     value = key,
                     onValueChange = { key = it },
                     label = { Text("المفتاح (اختياري الآن)") },
@@ -877,7 +986,7 @@ private fun ProviderAddDialog(
         },
         confirmButton = {
             DialogPrimaryAction(
-                onClick = { onSave(name, baseUrl, model, key) },
+                onClick = { onSave(name, baseUrl, model, keyPageUrl, key) },
                 modifier = Modifier.heightIn(min = 48.dp)
             ) { Text("إضافة") }
         },

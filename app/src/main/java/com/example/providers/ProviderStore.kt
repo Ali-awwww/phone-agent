@@ -134,7 +134,12 @@ class ProviderStore(
         val normalized = config.copy(
             nameAr = config.nameAr.trim(),
             baseUrl = FreeProviders.normalizeBaseUrl(config.baseUrl),
-            model = config.model.trim()
+            model = config.model.trim(),
+            // صفحة مفتاح المخصص مع الإعداد لا مع المفتاح؛
+            // غير الصالحة لا تُحفظ أصلًا (دفاع ثانٍ بعد الواجهة).
+            keyPageUrl = config.keyPageUrl.trim()
+                .takeIf { FreeProviders.isValidKeyPageUrl(it) }
+                .orEmpty()
         )
         val all = savedConfigs().filter { it.id != normalized.id } +
             normalized
@@ -272,7 +277,8 @@ class ProviderStore(
                     baseUrl = obj.optString("baseUrl"),
                     model = obj.optString("model"),
                     preset = FreeProviders.PRESETS.any { it.id == id },
-                    enabled = obj.optBoolean("enabled", true)
+                    enabled = obj.optBoolean("enabled", true),
+                    keyPageUrl = obj.optString("keyPageUrl")
                 )
             }
         }.getOrDefault(emptyList())
@@ -288,6 +294,7 @@ class ProviderStore(
                     .put("baseUrl", config.baseUrl)
                     .put("model", config.model)
                     .put("enabled", config.enabled)
+                    .put("keyPageUrl", config.keyPageUrl)
             )
         }
         prefs.edit {

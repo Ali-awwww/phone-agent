@@ -24,7 +24,7 @@ object GuidedKeyFetch {
     /** مرحلة إرشاد واحدة كما تظهر لعلي بالترتيب. */
     data class Step(val titleAr: String, val detailAr: String)
 
-    /** خطوات الجلب الموجَّه لأي مزوّد جاهز بصفحة رسمية. */
+    /** خطوات الجلب الموجَّه لأي مزوّد بصفحة مفتاح صالحة. */
     fun steps(providerNameAr: String): List<Step> = listOf(
         Step(
             "افتح صفحة مفاتيح $providerNameAr الرسمية",
@@ -56,14 +56,14 @@ object GuidedKeyFetch {
             "الوكيل لا يقرأ شاشتك. أوقفني متى شئت."
 
     /**
-     * هل لهذا المزوّد جلب موجَّه؟ الجاهز بصفحة رسمية فقط؛
-     * المخصص بلا صفحة معروفة فلا زر (اختصار مصرّح في
-     * NOTES: يُرقّى بحقل صفحة مفتاح في الإعداد المخصص).
+     * هل لهذا المزوّد جلب موجَّه؟ الجاهز بصفحته الرسمية،
+     * والمخصص بصفحته الاختيارية الصالحة (1.0.91) — وبلا
+     * صفحة صالحة لا زر. حدود عدم قراءة الشاشة نفسها.
      */
     fun isAvailable(config: FreeProviderConfig): Boolean =
         FreeProviders.keyPageUrl(config) != null
 
-    /** رابط الجلب: الصفحة الرسمية نفسها لا غيرها أبدًا. */
+    /** رابط الجلب: صفحة المفتاح الصالحة نفسها لا غيرها أبدًا. */
     fun officialUrl(config: FreeProviderConfig): String? =
         FreeProviders.keyPageUrl(config)
             ?.takeIf { it.startsWith("https://") }

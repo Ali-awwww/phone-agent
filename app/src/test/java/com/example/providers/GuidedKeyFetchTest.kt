@@ -34,6 +34,15 @@ class GuidedKeyFetchTest {
         )
         assertFalse(GuidedKeyFetch.isAvailable(custom))
         assertNull(GuidedKeyFetch.officialUrl(custom))
+        // 1.0.91: مخصص بصفحة صالحة له جلب موجَّه بنفس الحدود.
+        val customWithPage = custom.copy(
+            keyPageUrl = "https://example.com/keys"
+        )
+        assertTrue(GuidedKeyFetch.isAvailable(customWithPage))
+        assertEquals(
+            "https://example.com/keys",
+            GuidedKeyFetch.officialUrl(customWithPage)
+        )
         // الخطوات لأي مزوّد باسمه، لا Groq وحده.
         assertTrue(
             GuidedKeyFetch.steps("OpenRouter")

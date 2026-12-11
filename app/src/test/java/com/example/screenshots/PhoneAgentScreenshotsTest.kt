@@ -2294,7 +2294,8 @@ class PhoneAgentScreenshotsTest {
                 config = com.example.providers.FreeProviderConfig(
                     id = "custom-shot", nameAr = "مزودي المجاني",
                     baseUrl = "https://api.example.com/v1",
-                    model = "free-model-1", preset = false
+                    model = "free-model-1", preset = false,
+                    keyPageUrl = "https://example.com/keys"
                 ),
                 status = com.example.providers
                     .ProviderStatus.AUTH_ERROR,
@@ -2385,6 +2386,51 @@ class PhoneAgentScreenshotsTest {
     @Test
     fun guidedKeyFont130() = guidedKeyShot(
         "guided-key-font130", AliThemes.deepNight,
+        fontScale = 1.3f
+    )
+
+
+    // 1.0.91: بطاقة تشخيص اختبار المفتاح — عنوان وسبب
+    // وخطوة إصلاح، بثيمين متناقضين وخط كبير ووصول صفر.
+    private fun providerDiagnosisShot(
+        name: String,
+        theme: AliThemeData,
+        fontScale: Float = 1f
+    ) {
+        directShot(name, theme, fontScale) {
+            androidx.compose.foundation.layout.Column(
+                modifier = androidx.compose.ui.Modifier
+                    .padding(16.dp)
+            ) {
+                com.example.ui.screens.ProviderDiagnosisCard(
+                    com.example.providers.FreeProviders.diagnosis(
+                        com.example.providers
+                            .ProviderDiagnosisKind.MODEL_NOT_FOUND,
+                        "مزودي المجاني", "free-model-1"
+                    )
+                )
+            }
+        }
+        composeRule.onNodeWithTag("provider_diagnosis_card")
+            .assertExists()
+        assertNoA11yViolations(name)
+    }
+
+    @Test
+    fun providerDiagnosisCyberpunkDark() =
+        providerDiagnosisShot(
+            "provider-diagnosis-cyberpunk-dark",
+            AliThemes.cyberpunkDark
+        )
+
+    @Test
+    fun providerDiagnosisIosLight() = providerDiagnosisShot(
+        "provider-diagnosis-ios-light", AliThemes.iosLight
+    )
+
+    @Test
+    fun providerDiagnosisFont130() = providerDiagnosisShot(
+        "provider-diagnosis-font130", AliThemes.deepNight,
         fontScale = 1.3f
     )
 

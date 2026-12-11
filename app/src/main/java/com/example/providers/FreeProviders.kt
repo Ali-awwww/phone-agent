@@ -30,7 +30,14 @@ data class FreeProviderConfig(
     val model: String,
     /** جاهز مسبقًا (Groq/OpenRouter) لا يُحذف، يُعطَّل فقط. */
     val preset: Boolean,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    /**
+     * صفحة الحصول على المفتاح للمخصص (1.0.91، اختيارية):
+     * HTTPS فقط وتُحفظ مع الإعداد لا مع المفتاح. الجاهز
+     * صفحته الرسمية ثابتة في [FreeProviders.keyPageUrl]
+     * فتُتجاهل هذه القيمة له حتى لا تُستبدل الرسمية.
+     */
+    val keyPageUrl: String = ""
 )
 
 /** حالة مزوّد كما تُعرض لعلي — من وقائع مسجلة فقط. */
@@ -131,8 +138,33 @@ class ProviderCallException(
     val kind: ProviderErrorKind,
     val providerNameAr: String,
     val httpStatus: Int?,
-    messageAr: String
+    messageAr: String,
+    /** تشخيص دقيق لاختبار المفتاح (1.0.91) إن عُرف. */
+    val diagnosisKind: ProviderDiagnosisKind? = null
 ) : Exception(messageAr)
+
+/**
+ * تشخيص اختبار المفتاح/الاتصال (1.0.91): عنوان عربي واضح
+ * وخطوة إصلاح لكل حالة، بلا مفتاح وبلا جسم رد خام أبدًا —
+ * التصنيف من رمز HTTP وكلمات مفتاحية في الرد فقط، والرد
+ * نفسه لا يُعرض ولا يُحفظ.
+ */
+enum class ProviderDiagnosisKind {
+    SUCCESS, KEY_REJECTED, QUOTA, NETWORK,
+    MODEL_NOT_FOUND, BAD_URL, UNKNOWN
+}
+
+/** تشخيص جاهز للعرض: ماذا حدث وماذا يفعل علي. */
+data class ProviderDiagnosis(
+    val kind: ProviderDiagnosisKind,
+    val titleAr: String,
+    val detailAr: String,
+    val fixAr: String
+) {
+    /** نص كامل للرسالة والسجل — منقّى ببنائه، بلا أسرار. */
+    fun messageAr(): String =
+        titleAr + " — " + detailAr + " الإصلاح: " + fixAr
+}
 
 object FreeProviders {
 
@@ -174,17 +206,49 @@ object FreeProviders {
     )
 
     /**
-     * صفحة إنشاء المفتاح الرسمية للمزوّدات الجاهزة فقط
-     * (1.0.86، زر «احصل على مفتاح») — روابط رسمية متحقق
-     * منها، والمخصص بلا صفحة معروفة فيعيد null فلا زر.
-     * الزر يفتح المتصفح فقط؛ لا يُرسل أي مفتاح لأي مكان.
+     * صفحة إنشاء المفتاح (زر «احصل على مفتاح»): الجاهز
+     * بصفحته الرسمية الثابتة المتحقق منها (1.0.86)،
+     * والمخصص بصفحته الاختيارية التي أدخلها علي إن اجتازت
+     * التحقق الصارم (1.0.91) وإلا null فلا زر. الزر يفتح
+     * المتصفح فقط؛ لا يُرسل أي مفتاح لأي مكان.
      */
     fun keyPageUrl(config: FreeProviderConfig): String? =
         when (config.id) {
             GROQ_ID -> "https://console.groq.com/keys"
             OPENROUTER_ID -> "https://openrouter.ai/keys"
-            else -> null
+            else -> config.keyPageUrl.trim()
+                .takeIf { isValidKeyPageUrl(it) }
         }
+
+    /**
+     * تحقق صارم لصفحة مفتاح المخصص: HTTPS فقط، مضيف
+     * حقيقي بنقطة، بلا بيانات دخول في الرابط وبلا منفذ
+     * وبلا استعلام/جزء أخير — حتى لا يُحفظ سر لصقه علي
+     * سهوًا في رابط، ولا يفتح الزر وجهة ملتبسة.
+     */
+    fun isValidKeyPageUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) {
+            return false
+        }
+        val uri = runCatching { java.net.URI(trimmed) }
+            .getOrNull() ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) {
+            return false
+        }
+        if (uri.userInfo != null || uri.port != -1 ||
+            uri.query != null || uri.fragment != null
+        ) {
+            return false
+        }
+        val host = uri.host ?: return false
+        return host.contains('.') &&
+            host.split('.').all { label ->
+                label.isNotEmpty() &&
+                    label.all { it.isLetterOrDigit() || it == '-' } &&
+                    !label.startsWith('-') && !label.endsWith('-')
+            }
+    }
 
     /** حدود صادقة تُعرض في الشاشة والدليل كما هي. */
     const val LIMITS_AR =
@@ -217,7 +281,8 @@ object FreeProviders {
     fun validateConfig(
         nameAr: String,
         baseUrl: String,
-        model: String
+        model: String,
+        keyPageUrl: String = ""
     ): String? {
         if (nameAr.isBlank()) return "اسم المزوّد فارغ."
         val url = baseUrl.trim()
@@ -233,6 +298,13 @@ object FreeProviders {
         if (model.isBlank()) return "اسم النموذج فارغ."
         if (model.any { it.isWhitespace() }) {
             return "اسم النموذج لا يحتوي مسافات."
+        }
+        if (keyPageUrl.isNotBlank() &&
+            !isValidKeyPageUrl(keyPageUrl)
+        ) {
+            return "صفحة الحصول على المفتاح يجب أن تكون رابط " +
+                "https كاملًا بلا بيانات دخول أو استعلام — " +
+                "مثال: https://example.com/keys"
         }
         return null
     }
@@ -295,6 +367,103 @@ object FreeProviders {
                 ProviderErrorKind.TRANSIENT
             else -> ProviderErrorKind.PERMANENT
         }
+    }
+
+    /**
+     * تشخيص دقيق لرد HTTP عند اختبار المفتاح (1.0.91) —
+     * الجسم يُفحص بكلمات مفتاحية فقط ولا يُعرض ولا يُحفظ.
+     * 404 بكلمة نموذج = نموذج غير موجود، و404 وحده غالبًا
+     * عنوان/مسار خاطئ؛ والتمييز مصرّح في نص التشخيص.
+     */
+    fun diagnoseHttpKind(
+        status: Int,
+        body: String
+    ): ProviderDiagnosisKind {
+        val lower = body.lowercase()
+        val modelMention = lower.contains("model")
+        return when {
+            status == 429 || lower.contains("rate limit") ||
+                lower.contains("quota") ||
+                lower.contains("resource_exhausted") ||
+                lower.contains("insufficient_quota") ->
+                ProviderDiagnosisKind.QUOTA
+            status == 401 || status == 403 ||
+                lower.contains("invalid api key") ||
+                lower.contains("incorrect api key") ||
+                lower.contains("unauthorized") ||
+                lower.contains("invalid_api_key") ->
+                ProviderDiagnosisKind.KEY_REJECTED
+            (status == 404 || status == 400) && modelMention &&
+                (lower.contains("not found") ||
+                    lower.contains("does not exist") ||
+                    lower.contains("unknown") ||
+                    lower.contains("invalid") ||
+                    lower.contains("no such")) ->
+                ProviderDiagnosisKind.MODEL_NOT_FOUND
+            status == 404 ->
+                ProviderDiagnosisKind.BAD_URL
+            status in 500..599 || status == 408 ->
+                ProviderDiagnosisKind.NETWORK
+            else -> ProviderDiagnosisKind.UNKNOWN
+        }
+    }
+
+    /** تشخيص جاهز للعرض لكل حالة — خطوة إصلاح واحدة واضحة. */
+    fun diagnosis(
+        kind: ProviderDiagnosisKind,
+        providerNameAr: String,
+        model: String = ""
+    ): ProviderDiagnosis = when (kind) {
+        ProviderDiagnosisKind.SUCCESS -> ProviderDiagnosis(
+            kind,
+            "نجح اختبار $providerNameAr",
+            "المفتاح مقبول والاتصال والنموذج يعملان" +
+                if (model.isNotBlank()) " (\u2066$model\u2069)." else ".",
+            "لا شيء — المزوّد جاهز في السلسلة."
+        )
+        ProviderDiagnosisKind.KEY_REJECTED -> ProviderDiagnosis(
+            kind,
+            "مفتاح $providerNameAr مرفوض",
+            "المزوّد ردّ بأن المفتاح غير صالح أو بلا صلاحية.",
+            "أنشئ مفتاحًا جديدًا من صفحة المزوّد والصقه هنا " +
+                "من جديد، وتأكد أنه مفتاح هذا المزوّد لا غيره."
+        )
+        ProviderDiagnosisKind.QUOTA -> ProviderDiagnosis(
+            kind,
+            "حصة $providerNameAr منتهية مؤقتًا",
+            "المفتاح مقبول لكن الحصة المجانية نفدت أو خُنقت.",
+            "انتظر تجدد الحصة أو فعّل مزوّدًا مجانيًا آخر " +
+                "في السلسلة — لا حاجة لتبديل المفتاح."
+        )
+        ProviderDiagnosisKind.NETWORK -> ProviderDiagnosis(
+            kind,
+            "تعذّر الوصول إلى $providerNameAr",
+            "انقطع الاتصال أو تأخر الرد أو تعطل خادم المزوّد مؤقتًا.",
+            "تحقق من اتصال هاتفك بالإنترنت ثم أعد الاختبار " +
+                "بعد قليل."
+        )
+        ProviderDiagnosisKind.MODEL_NOT_FOUND -> ProviderDiagnosis(
+            kind,
+            "نموذج $providerNameAr غير موجود",
+            "المزوّد لا يعرف اسم النموذج المضبوط" +
+                if (model.isNotBlank()) " (\u2066$model\u2069)." else ".",
+            "صحّح اسم النموذج المجاني من صفحة نماذج المزوّد " +
+                "في «تعديل الإعداد» ثم أعد الاختبار."
+        )
+        ProviderDiagnosisKind.BAD_URL -> ProviderDiagnosis(
+            kind,
+            "عنوان $providerNameAr يبدو خاطئًا",
+            "العنوان الأساسي لم يصل لخدمة المحادثة عند المزوّد.",
+            "تحقق من العنوان الأساسي في «تعديل الإعداد» — " +
+                "عادة ينتهي بـ/v1 — ثم أعد الاختبار."
+        )
+        ProviderDiagnosisKind.UNKNOWN -> ProviderDiagnosis(
+            kind,
+            "فشل اختبار $providerNameAr",
+            "رفض المزوّد الطلب لسبب لا يصنّف بوضوح.",
+            "راجع الاسم والعنوان والنموذج والمفتاح في بطاقته " +
+                "ثم أعد الاختبار."
+        )
     }
 
     /**

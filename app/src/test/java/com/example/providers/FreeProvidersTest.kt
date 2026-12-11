@@ -712,6 +712,123 @@ class FreeProvidersTest {
                 groq.copy(id = "custom-1", preset = false)
             )
         )
+        // 1.0.91: مخصص بصفحة صالحة يحصل على الزرين،
+        // وبصفحة غير صالحة لا زر، والجاهز لا تُستبدل رسميته.
+        val custom = groq.copy(
+            id = "custom-2", preset = false,
+            keyPageUrl = "https://example.com/keys"
+        )
+        assertEquals(
+            "https://example.com/keys",
+            FreeProviders.keyPageUrl(custom)
+        )
+        assertNull(
+            FreeProviders.keyPageUrl(
+                custom.copy(keyPageUrl = "http://example.com/keys")
+            )
+        )
+        assertEquals(
+            "https://console.groq.com/keys",
+            FreeProviders.keyPageUrl(
+                groq.copy(keyPageUrl = "https://evil.example/keys")
+            )
+        )
+    }
+
+    @Test
+    fun `key page url validation is strict https`() {
+        assertTrue(
+            FreeProviders.isValidKeyPageUrl(
+                "https://console.example.com/account/keys"
+            )
+        )
+        listOf(
+            "http://example.com/keys",
+            "https://user:pass@example.com/keys",
+            "https://example.com:8443/keys",
+            "https://example.com/keys?token=secret",
+            "https://example.com/keys#frag",
+            "https://example/keys",
+            "https://exa mple.com/keys",
+            "example.com/keys",
+            ""
+        ).forEach { bad ->
+            assertFalse(bad, FreeProviders.isValidKeyPageUrl(bad))
+        }
+        assertTrue(
+            FreeProviders.validateConfig(
+                "مزود", "https://api.example.com/v1", "m",
+                "http://example.com/keys"
+            ) != null
+        )
+        assertNull(
+            FreeProviders.validateConfig(
+                "مزود", "https://api.example.com/v1", "m",
+                "https://example.com/keys"
+            )
+        )
+    }
+
+    @Test
+    fun `test diagnosis classifies every case with a fix`() {
+        assertEquals(
+            ProviderDiagnosisKind.KEY_REJECTED,
+            FreeProviders.diagnoseHttpKind(401, "invalid api key")
+        )
+        assertEquals(
+            ProviderDiagnosisKind.QUOTA,
+            FreeProviders.diagnoseHttpKind(429, "rate limit")
+        )
+        assertEquals(
+            ProviderDiagnosisKind.MODEL_NOT_FOUND,
+            FreeProviders.diagnoseHttpKind(
+                404, "model free-1 does not exist"
+            )
+        )
+        assertEquals(
+            ProviderDiagnosisKind.BAD_URL,
+            FreeProviders.diagnoseHttpKind(404, "not found")
+        )
+        assertEquals(
+            ProviderDiagnosisKind.NETWORK,
+            FreeProviders.diagnoseHttpKind(503, "")
+        )
+        assertEquals(
+            ProviderDiagnosisKind.UNKNOWN,
+            FreeProviders.diagnoseHttpKind(400, "bad request")
+        )
+        // كل تشخيص بخطوة إصلاح وبلا أي سر أو رد خام.
+        ProviderDiagnosisKind.entries.forEach { kind ->
+            val d = FreeProviders.diagnosis(kind, "مزودي", "free-1")
+            assertTrue(d.titleAr.isNotBlank())
+            assertTrue(d.fixAr.isNotBlank())
+            assertFalse(d.messageAr().contains("gsk_"))
+            assertFalse(d.messageAr().contains("sk-"))
+        }
+    }
+
+    @Test
+    fun `custom key page persists with config not key`() {
+        val store = newStore()
+        store.saveConfig(
+            FreeProviderConfig(
+                id = "custom-page", nameAr = "مخصصي",
+                baseUrl = "https://api.example.com/v1",
+                model = "free-1", preset = false,
+                keyPageUrl = " https://example.com/keys "
+            )
+        )
+        assertEquals(
+            "https://example.com/keys",
+            store.config("custom-page")?.keyPageUrl
+        )
+        // غير الصالحة لا تُحفظ أصلًا ولو مرّت من الواجهة.
+        store.saveConfig(
+            store.config("custom-page")!!.copy(
+                keyPageUrl = "https://example.com/keys?token=x"
+            )
+        )
+        assertEquals("", store.config("custom-page")?.keyPageUrl)
     }
 
     @Test
