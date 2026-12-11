@@ -193,7 +193,13 @@ data class AgentPlan(
     val clarification: Clarification? = null,
     // 1.0.84: مرجع سياق المتابعة الذي صرّح النموذج أنه اعتمد
     // عليه (فارغ = أمر مستقل أو لا سياق) — للشفافية فقط.
-    val followUpContextUsedAr: String = ""
+    val followUpContextUsedAr: String = "",
+    // 1.0.89: وجهة خريطة التطبيق التي اختارها النموذج من
+    // الخريطة المحقونة (معرف مدخل حرفي) وعنصر داخلها سمّاه
+    // علي (موصّل بعينه مثلًا) — فارغ = لا تنقّل داخلي.
+    // التنقّل نفسه بمسارات التطبيق القائمة، لا خطوة تنفيذ.
+    val appMapEntryId: String = "",
+    val appMapHighlightAr: String = ""
 )
 
 data class ScreenSnapshot(

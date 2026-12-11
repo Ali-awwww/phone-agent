@@ -998,7 +998,7 @@ class GeminiRepository internal constructor(
             "\"requiresApproval\":false," +
             "\"safetyReasonAr\":\"\",\"hour\":-1," +
             "\"minute\":-1}],\"clarificationQuestionAr\":\"\"," +
-            "\"clarificationOptionsAr\":[],\"usedFollowUpContextAr\":\"\"} — actionType من القيم الواردة " +
+            "\"clarificationOptionsAr\":[],\"usedFollowUpContextAr\":\"\",\"appMapEntryId\":\"\",\"appMapHighlightAr\":\"\"} — actionType من القيم الواردة " +
             "في سياق الأدوات أعلاه حصرًا، وrequiresApproval=true " +
             "لأي إرسال أو حذف أو تغيير إعداد مهم."
 
@@ -1222,7 +1222,11 @@ class GeminiRepository internal constructor(
         // 1.0.84: ملخص سياق متابعة آمن من المحادثة الحالية
         // (منقّى ومقصوص في FollowUpContext) — النموذج يقرر
         // إن كان الطلب متابعة أم مستقلًا. null = لا سياق.
-        followUpContextAr: String? = null
+        followUpContextAr: String? = null,
+        // 1.0.89: سياق خريطة التطبيق المضغوط — يُحقن فقط
+        // حين الأمر عن Agent ai نفسه (بوابة AppMap.classify)،
+        // والنموذج يختار الوجهة منه. null = لا حقن ولا كلفة.
+        appMapContextAr: String? = null
     ): ModelResponseMetadata<AgentPlan> {
         try {
             val isPrivacyOn = privacyPreferences?.isPrivacyModeEnabled() == true
@@ -1250,6 +1254,7 @@ class GeminiRepository internal constructor(
                     appendLine("قاعدة صريحة: لا تدّعِ إرسال رسالة أبداً — الوكيل يفتح واجهة الرسالة فقط والمستخدم هو من يرسل.")
                     append(connectorPlannerHintAr())
                     if (!followUpContextAr.isNullOrBlank()) appendLine(followUpContextAr)
+                    if (!appMapContextAr.isNullOrBlank()) appendLine(appMapContextAr)
                     appendLine(leanPlanPromptAr)
                     appendLine(clarificationPromptAr(allowClarification))
                     appendLine("أنشئ خطة JSON موجزة جداً.")
@@ -1264,6 +1269,7 @@ class GeminiRepository internal constructor(
                     appendLine("قاعدة صريحة لخطوات الإرسال: لا تقل أبداً في الرد المنطوق إن رسالة أُرسلت — الوكيل يفتح واجهة الرسالة فقط والمستخدم هو من يرسل؛ قل «فتحت واجهة الرسالة لتُراجع وتُرسل». فالتحقق من التسليم يكون بقراءة الشاشة بعد الإرسال، لا بادعاء.")
                     append(connectorPlannerHintAr())
                     if (!followUpContextAr.isNullOrBlank()) appendLine(followUpContextAr)
+                    if (!appMapContextAr.isNullOrBlank()) appendLine(appMapContextAr)
                     appendLine(leanPlanPromptAr)
                     appendLine(clarificationPromptAr(allowClarification))
                     appendLine("أنشئ خطة تنفيذ دقيقة خطوة بخطوة بصيغة JSON حسب المخطط المطلوب.")
@@ -2616,7 +2622,16 @@ class GeminiRepository internal constructor(
             steps = steps,
             clarification = clarification,
             followUpContextUsedAr = com.example.executor.FollowUpContext
-                .validateUsedReference(json.optString("usedFollowUpContextAr", ""))
+                .validateUsedReference(json.optString("usedFollowUpContextAr", "")),
+            // 1.0.89: وجهة الخريطة كما اختارها النموذج —
+            // تُتحقق ضد السجل عند الاستعمال، والمجهول يُصرَّح
+            // به لا يُخمَّن. الاسم المبرز منقّى ومقصوص.
+            appMapEntryId = json.optString("appMapEntryId", "")
+                .trim().take(64),
+            appMapHighlightAr = com.example.security
+                .SensitiveDataScrubber
+                .scrub(json.optString("appMapHighlightAr", ""))
+                .trim().take(80)
         )
     }
 

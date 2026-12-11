@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -67,7 +68,9 @@ import kotlinx.coroutines.launch
 fun ConnectorsScreen(
     store: ConnectorStore? = null,
     client: McpClient? = null,
-    seededStates: List<McpConnectorUiState>? = null
+    seededStates: List<McpConnectorUiState>? = null,
+    // 1.0.89 خريطة التطبيق: موصّل بعينه يُمرَّر إليه ويُبرز.
+    highlightNameAr: String = ""
 ) {
     val context = LocalContext.current
     val realStore = remember(store) { store ?: ConnectorStore(context) }
@@ -119,7 +122,21 @@ fun ConnectorsScreen(
         }
     }
 
+    val listState = androidx.compose.foundation.lazy
+        .rememberLazyListState()
+    val highlightIndex = states.indexOfFirst {
+        it.config.nameAr == highlightNameAr
+    }
+    androidx.compose.runtime.LaunchedEffect(
+        highlightNameAr, states.size
+    ) {
+        if (highlightIndex >= 0) {
+            // عنصر المقدمة أولًا ثم بطاقات الموصّلات.
+            listState.animateScrollToItem(highlightIndex + 1)
+        }
+    }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().testTag("connectors_screen"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -172,6 +189,8 @@ fun ConnectorsScreen(
         states.forEach { state ->
             item(key = state.config.id) {
                 ConnectorContainer(
+                    highlighted =
+                        state.config.nameAr == highlightNameAr,
                     state = state,
                     busy = busyId == state.config.id,
                     onToggleConnector = { enabled ->
@@ -370,6 +389,7 @@ fun ConnectorsScreen(
 @Composable
 private fun ConnectorContainer(
     state: McpConnectorUiState,
+    highlighted: Boolean = false,
     busy: Boolean,
     onToggleConnector: (Boolean) -> Unit,
     onToggleTool: (String, Boolean) -> Unit,
@@ -381,6 +401,23 @@ private fun ConnectorContainer(
 ) {
     val config = state.config
     GroupedContainer(
+        modifier = if (highlighted) {
+            Modifier
+                .border(
+                    width = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                    shape = MaterialTheme.shapes.large
+                )
+                .padding(6.dp)
+                .testTag("connector_highlighted")
+                .semantics {
+                    contentDescription =
+                        "موصّل مبرز من خريطة التطبيق: " +
+                            config.nameAr
+                }
+        } else {
+            Modifier
+        },
         title = config.nameAr,
         count = uiNumber(state.tools.size) + " أداة"
     ) {

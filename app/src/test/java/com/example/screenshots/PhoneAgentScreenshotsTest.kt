@@ -3,6 +3,7 @@ package com.example.screenshots
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -2450,6 +2451,95 @@ class PhoneAgentScreenshotsTest {
     fun connectorsFont130() = connectorsShot(
         "connectors-font130", AliThemes.deepNight,
         empty = false, fontScale = 1.3f
+    )
+
+    // 1.0.89 خريطة التطبيق: موصّل مبرز بعد «أظهر موصّل
+    // كذا» وبطاقة زر الفتح بعد «وين بلاقي كذا؟» —
+    // ثيمان متناقضان + خط 1.3 + وصول صفر.
+    private fun appMapShot(
+        name: String,
+        theme: AliThemeData,
+        fontScale: Float = 1f
+    ) {
+        val cardOnly = androidx.compose.runtime
+            .mutableStateOf(false)
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(2f, fontScale)
+            ) {
+                AliTheme(theme = theme) {
+                    AliScreen {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(16.dp),
+                            verticalArrangement =
+                                Arrangement.spacedBy(12.dp)
+                        ) {
+                            com.example.ui.components
+                                .AppMapOpenCard(
+                                    action = com.example.ui
+                                        .viewmodel.AppMapOpenAction(
+                                            entryId =
+                                                "permanent-allow",
+                                            labelAr =
+                                                "افتح «السماح الدائم»"
+                                        ),
+                                    onOpen = {},
+                                    onDismiss = {}
+                                )
+                            if (!cardOnly.value) {
+                                androidx.compose.foundation
+                                    .layout.Box(
+                                        modifier =
+                                            Modifier.weight(1f)
+                                    ) {
+                                        com.example.ui.screens
+                                            .ConnectorsScreen(
+                                                seededStates =
+                                                    seededConnectors(
+                                                        false
+                                                    ),
+                                                highlightNameAr =
+                                                    "موصّل ملاحظاتي"
+                                            )
+                                    }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("app_map_open_button")
+            .assertExists()
+        composeRule.onNodeWithTag("connector_highlighted")
+            .assertExists()
+        savePng(name)
+        // تدقيق الوصول على بطاقة الفتح وحدها: الشاشة
+        // المركبة تقصّ عناصر القائمة الكسولة عند حافة
+        // داخلية فيُقرأ هدفها مقصوصًا لا فعليًا.
+        composeRule.runOnUiThread { cardOnly.value = true }
+        composeRule.waitForIdle()
+        assertNoA11yViolations(name)
+    }
+
+    @Test
+    fun appMapCyberpunkDark() = appMapShot(
+        "app-map-cyberpunk-dark", AliThemes.cyberpunkDark
+    )
+
+    @Test
+    fun appMapIosLight() = appMapShot(
+        "app-map-ios-light", AliThemes.iosLight
+    )
+
+    @Test
+    fun appMapFont130() = appMapShot(
+        "app-map-font130", AliThemes.deepNight,
+        fontScale = 1.3f
     )
 
     // 1.0.72: صحة الوكيل — نقص حرج مزروع (ليلي عميق) وكل

@@ -191,7 +191,11 @@ fun CommandsScreen(
     // v1.0.29 (146): طلب وكيل وارد يستهلكه تبويب المحادثة مرة واحدة.
     appContainer: com.example.di.AppContainer? = null,
     // 1.0.80: مدخل «أول خمس دقائق» من بطاقة الترحيب.
-    onOpenGuidedSetup: () -> Unit = {}
+    onOpenGuidedSetup: () -> Unit = {},
+    // 1.0.89: تنقّل خريطة التطبيق الداخلي بمسارات قائمة.
+    onNavigateAppMap: (
+        com.example.ui.viewmodel.AppMapOpenAction
+    ) -> Unit = {}
 ) {
     // v1.0.29 (146): طلب وارد (رابط عميق / مشاركة نص) — يُستهلك مرة
     // واحدة عند أول تركيب، ثم تُمسح الخانة فلا يُعاد تنفيذه.
@@ -237,6 +241,15 @@ fun CommandsScreen(
         }
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
+
+    // 1.0.89: طلب تنقّل خريطة التطبيق يُستهلك مرة واحدة.
+    LaunchedEffect(state.appMapNavigationRequest) {
+        val request = state.appMapNavigationRequest
+        if (request != null) {
+            onNavigateAppMap(request)
+            viewModel.clearAppMapNavigationRequest()
+        }
+    }
     // أداء (لاغ علي 2026-12-11): نص الإدخال محلي — كل حرف كان ينسخ
     // حالة الشاشة كاملة فيعيد تركيب المحادثة والخلفية. يُزامَن للـViewModel
     // عند الإرسال/الشرح فقط، والتغيير الخارجي (اقتراح/مسح) يعيد ضبطه.
@@ -1329,6 +1342,15 @@ fun CommandsScreen(
                         "إغلاق تنبيه مراجعة الخطة",
                     noticeTag = "plan_review_notice",
                     dismissTag = "plan_review_dismiss"
+                )
+            }
+
+            // 1.0.89: زر فتح وجهة الخريطة بعد جواب «وين».
+            state.appMapOpenAction?.let { action ->
+                com.example.ui.components.AppMapOpenCard(
+                    action = action,
+                    onOpen = { viewModel.openAppMapAction() },
+                    onDismiss = { viewModel.dismissAppMapAction() }
                 )
             }
 

@@ -1601,6 +1601,205 @@ class CommandsViewModel(
         _state.update { it.copy(planReviewNoticeAr = null) }
     }
 
+    /** زر فتح وجهة الخريطة: ضغطة علي تنقّل داخليًا فقط. */
+    fun openAppMapAction() {
+        val action = _state.value.appMapOpenAction ?: return
+        _state.update {
+            it.copy(
+                appMapOpenAction = null,
+                appMapNavigationRequest = action
+            )
+        }
+    }
+
+    fun dismissAppMapAction() {
+        _state.update { it.copy(appMapOpenAction = null) }
+    }
+
+    /** استهلكت شاشة الأوامر طلب التنقّل — لا يتكرر. */
+    fun clearAppMapNavigationRequest() {
+        _state.update { it.copy(appMapNavigationRequest = null) }
+    }
+
+    /**
+     * 1.0.89 خريطة التطبيق: النموذج اختار وجهة من الخريطة
+     * المحقونة — نتحقق منها ضد السجل وضد موصّلات علي
+     * الفعلية، ثم نعرض بحسب شكل طلبه: «أظهر» تنقّل فوري
+     * بمسارات التطبيق القائمة مع إبراز العنصر المسمى،
+     * و«وين» جواب بالمكان وزر فتح، و«شو فيك تعمل» ملخص
+     * من الخريطة. وجهة مجهولة أو موصّل غير موجود يُصرَّح
+     * بهما — لا تخمين ولا اختراع. التنقّل الداخلي لا ينفّذ
+     * إجراءً حساسًا بذاته والموافقات كما هي.
+     * يرجع true إن عولج الطلب هنا (لا خطة تنفيذ خارجية).
+     */
+    private suspend fun handleAppMapPlan(
+        command: String,
+        kind: com.example.appmap.AppMapKind,
+        plan: AgentPlan
+    ): Boolean {
+        val entry = com.example.appmap.AppMap
+            .byId(plan.appMapEntryId)
+        if (entry == null &&
+            kind != com.example.appmap.AppMapKind.CAPABILITIES
+        ) {
+            val closest = com.example.appmap.AppMap
+                .search(command, limit = 3)
+            val reply = buildString {
+                append(
+                    "ما لقيت هالشي بخريطة التطبيق، وما رح " +
+                        "خمّن مكانًا غير موجود."
+                )
+                if (closest.isNotEmpty()) {
+                    append(" أقرب ما عندي: ")
+                    append(
+                        closest.joinToString("، ") {
+                            "«${it.titleAr}» (${it.locationAr})"
+                        }
+                    )
+                    append(". قل «افتح» واسم واحد منها.")
+                }
+            }
+            recordConversationTurn(command, reply)
+            chatHistoryRepository.addAgentMessage(
+                reply, ChatMessageType.TEXT
+            )
+            _state.update {
+                it.copy(
+                    isBusyWorking = false,
+                    statusNoticeAr = "",
+                    liveDoingNowAr = "",
+                    liveNextStepAr = "",
+                    liveWaitingForUserAr = "",
+                    lastSpokenReply = reply,
+                    uiState = CommandsUiState.Idle,
+                    appMapOpenAction = closest.firstOrNull()?.let {
+                        AppMapOpenAction(
+                            entryId = it.id,
+                            labelAr = "افتح «${it.titleAr}»"
+                        )
+                    }
+                )
+            }
+            speakIfEnabled(reply)
+            return true
+        }
+        // موصّل مسمّى: تحقق ضد موصّلات علي الفعلية بالاسم
+        // فقط — لا رمز ولا عنوان يخرج في الرد.
+        var highlightAr = plan.appMapHighlightAr.trim()
+        if (entry?.id == "connectors" && highlightAr.isNotBlank()) {
+            val names = runCatching {
+                com.example.connectors.ConnectorStore(appContext)
+                    .configs().map { it.nameAr }
+            }.getOrDefault(emptyList())
+            val resolved = com.example.appmap.AppMap
+                .resolveConnectorName(highlightAr, names)
+            if (resolved == null) {
+                val reply = if (names.isEmpty()) {
+                    "لا موصّل باسم «$highlightAr» — ما عندك " +
+                        "موصّلات بعد أصلًا. افتح «الموصّلات» " +
+                        "لإضافة واحد."
+                } else {
+                    "لا موصّل باسم «$highlightAr» عندك. " +
+                        "موصّلاتك: " +
+                        names.joinToString("، ") { "«$it»" } +
+                        ". قل «أظهر موصّل» واسمه كما هو."
+                }
+                recordConversationTurn(command, reply)
+                chatHistoryRepository.addAgentMessage(
+                    reply, ChatMessageType.TEXT
+                )
+                _state.update {
+                    it.copy(
+                        isBusyWorking = false,
+                        statusNoticeAr = "",
+                        liveDoingNowAr = "",
+                        liveNextStepAr = "",
+                        liveWaitingForUserAr = "",
+                        lastSpokenReply = reply,
+                        uiState = CommandsUiState.Idle,
+                        appMapOpenAction = AppMapOpenAction(
+                            entryId = "connectors",
+                            labelAr = "افتح «الموصّلات»"
+                        )
+                    )
+                }
+                speakIfEnabled(reply)
+                return true
+            }
+            highlightAr = resolved
+        }
+        val reply = plan.spokenReplyAr.trim().ifBlank {
+            when {
+                entry == null -> com.example.appmap.AppMap
+                    .capabilitiesSummaryAr()
+                kind == com.example.appmap.AppMapKind.WHERE ->
+                    "«${entry.titleAr}» بتلاقيها: " +
+                        "${entry.locationAr}. " +
+                        entry.descriptionAr
+                highlightAr.isNotBlank() ->
+                    "هي «$highlightAr» في «${entry.titleAr}» — " +
+                        "فتحتها وبرّزتها لك."
+                else -> "فتحت «${entry.titleAr}» — " +
+                    entry.descriptionAr
+            }
+        }
+        val action = entry?.let {
+            AppMapOpenAction(
+                entryId = it.id,
+                labelAr = "افتح «${it.titleAr}»",
+                highlightAr = highlightAr
+            )
+        }
+        actionLogRepository.logAction(
+            title = if (kind ==
+                com.example.appmap.AppMapKind.SHOW
+            ) {
+                "فتح من خريطة التطبيق: " +
+                    (entry?.titleAr ?: "قدرات الوكيل")
+            } else {
+                "جواب من خريطة التطبيق: " +
+                    (entry?.titleAr ?: "قدرات الوكيل")
+            },
+            details = "الأمر: " + com.example.security
+                .SensitiveDataScrubber.scrub(command) +
+                (entry?.let { " — الوجهة: ${it.locationAr}" }
+                    ?: ""),
+            status = ActionStatus.SUCCESS,
+            actionType = "APP_MAP"
+        )
+        recordConversationTurn(command, reply)
+        chatHistoryRepository.addAgentMessage(
+            reply, ChatMessageType.TEXT
+        )
+        _state.update {
+            it.copy(
+                isBusyWorking = false,
+                statusNoticeAr = "",
+                liveDoingNowAr = "",
+                liveNextStepAr = "",
+                liveWaitingForUserAr = "",
+                lastSpokenReply = reply,
+                uiState = CommandsUiState.Idle,
+                appMapOpenAction = if (kind ==
+                    com.example.appmap.AppMapKind.SHOW
+                ) {
+                    null
+                } else {
+                    action
+                },
+                appMapNavigationRequest = if (kind ==
+                    com.example.appmap.AppMapKind.SHOW
+                ) {
+                    action
+                } else {
+                    null
+                }
+            )
+        }
+        speakIfEnabled(reply)
+        return true
+    }
+
     // Plan presentation lives in CommandsTaskCoordinator; thin wrapper,
     // same signature and behavior.
     private suspend fun presentPlan(
@@ -1802,7 +2001,26 @@ class CommandsViewModel(
                 }
             }
 
-            when (val route = ChatIntentRouter.classifyIntent(command, appLabels)) {
+            // 1.0.89 خريطة التطبيق: بوابة الحقن فقط — أمر
+            // عن Agent ai نفسه يذهب لمخطط النموذج مع الخريطة
+            // المضغوطة والنموذج يختار الوجهة؛ مسار محلي
+            // محدد قائم (عرض تطبيقات/فتح تطبيق) لا يُسرق،
+            // وأمر خارجي عادي بلا حقن ولا كلفة.
+            val appMapKind = com.example.appmap.AppMap
+                .classify(command, appLabels)
+            val classifiedRoute = ChatIntentRouter
+                .classifyIntent(command, appLabels)
+            val route = if (appMapKind != null &&
+                (classifiedRoute is
+                    ChatRouteIntent.ConversationalChat ||
+                    classifiedRoute is
+                    ChatRouteIntent.ExecuteCommandPlan)
+            ) {
+                ChatRouteIntent.ExecuteCommandPlan(command)
+            } else {
+                classifiedRoute
+            }
+            when (route) {
                 is ChatRouteIntent.ExecuteCommandPlan -> {
                     val currentTier = networkConnectivityMonitor.refreshNow()
                     if (currentTier == NetworkTier.OFFLINE && allowQueueWhenOffline) {
@@ -1916,7 +2134,11 @@ class CommandsViewModel(
                         },
                         appReportText = targetReportText,
                         allowClarification = !clarificationAlreadyAsked,
-                        followUpContextAr = followUpSnapshot?.promptAr()
+                        followUpContextAr = followUpSnapshot?.promptAr(),
+                        appMapContextAr = appMapKind?.let {
+                            com.example.appmap.AppMap
+                                .promptContextAr(it)
+                        }
                     )
                     stopGeminiProgressTimer()
                     recordModelRouteUsage(planMeta, command)
@@ -2014,6 +2236,29 @@ class CommandsViewModel(
                                 )
                             }
                         }
+                    }
+                    // 1.0.89: خطة داخلية صافية (وجهة خريطة
+                    // بلا خطوات تنفيذ خارجية) تُعالج هنا
+                    // بتنقّل/جواب/زر — خطة مختلطة بخطوات
+                    // حقيقية تسلك عرض الخطة المعتاد وموافقاتها.
+                    if (appMapKind != null &&
+                        leanPlan.steps.all {
+                            it.actionType ==
+                                com.example.model.StepActionType
+                                    .SPEAK_ANSWER
+                        } &&
+                        (leanPlan.appMapEntryId.isNotBlank() ||
+                            appMapKind ==
+                            com.example.appmap.AppMapKind
+                                .CAPABILITIES ||
+                            appMapKind ==
+                            com.example.appmap.AppMapKind.WHERE ||
+                            appMapKind ==
+                            com.example.appmap.AppMapKind.SHOW)
+                    ) {
+                        return handleAppMapPlan(
+                            command, appMapKind, leanPlan
+                        )
                     }
                     return presentPlan(leanPlan, installed, command, planSourceAr = "Gemini")
                 }

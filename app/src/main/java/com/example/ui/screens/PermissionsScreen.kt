@@ -4,6 +4,7 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.rounded.AssignmentTurnedIn
@@ -72,6 +73,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import com.example.update.ManualUpdateStatus
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -154,7 +156,10 @@ fun PermissionsScreen(
     onOpenGuidedSetup: () -> Unit = {},
     // مركز الإعدادات والأدوات (1.0.73): أقسام «حول» تُفتح
     // بقفزة لقسمها (lock/quiet/backup/retention/problem).
-    onOpenAboutSection: (String) -> Unit = {}
+    onOpenAboutSection: (String) -> Unit = {},
+    // 1.0.89 خريطة التطبيق: بطاقة بعينها تُصفّى ببحث
+    // الإعدادات القائم وتُبرز (سماح دائم/اقتراحات لك).
+    appMapHighlightId: String? = null
 ) {
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val memories by viewModel.memories.collectAsStateWithLifecycle()
@@ -183,6 +188,12 @@ fun PermissionsScreen(
 
     // بحث الأقسام (1.0.56): الشاشة ١٥ قسمًا — حقل يصفّيها بكلماتها.
     var settingsQuery by remember { mutableStateOf("") }
+    LaunchedEffect(appMapHighlightId) {
+        when (appMapHighlightId) {
+            "permanent-allow" -> settingsQuery = "سماح دائم"
+            "suggestions" -> settingsQuery = "اقتراحات لك"
+        }
+    }
     fun showSection(keywords: String): Boolean =
         matchesSettingsQuery(settingsQuery, keywords)
 
@@ -818,12 +829,29 @@ fun PermissionsScreen(
             // v1.0.29 (161): إدارة المنح — قائمة منح التدرّج مع إبطال لكل منحة.
             if (showSection("سماح دائم منح موافقة دائما تدرج إلغاء أمان")) {
             item {
+              Box(
+                modifier = if (
+                    appMapHighlightId == "permanent-allow"
+                ) {
+                    Modifier
+                        .border(
+                            width = 2.dp,
+                            color = MaterialTheme
+                                .colorScheme.primary,
+                            shape = MaterialTheme.shapes.large
+                        )
+                        .testTag("permanent_allow_highlighted")
+                } else {
+                    Modifier
+                }
+              ) {
                 GrantsManagementCard(
                     grants = grants,
                     grantDisplayName = { viewModel.grantDisplayName(it) },
                     onRevokeGrant = { viewModel.revokeGrant(it) },
                     onRevokeAllGrants = { viewModel.revokeAllGrants() }
                 )
+              }
             }
             }
 
@@ -943,6 +971,22 @@ fun PermissionsScreen(
                 showSection("اقتراحات لك موصلات مزود قفل عادات")
             ) {
                 item {
+                  Box(
+                    modifier = if (
+                        appMapHighlightId == "suggestions"
+                    ) {
+                        Modifier
+                            .border(
+                                width = 2.dp,
+                                color = MaterialTheme
+                                    .colorScheme.primary,
+                                shape = MaterialTheme.shapes.large
+                            )
+                            .testTag("suggestions_highlighted")
+                    } else {
+                        Modifier
+                    }
+                  ) {
                     com.example.ui.components.SuggestionsCard(
                         suggestions = suggestions,
                         onOpen = { action ->
@@ -960,6 +1004,7 @@ fun PermissionsScreen(
                             }
                         }
                     )
+                  }
                 }
             }
 

@@ -44,6 +44,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -141,14 +142,14 @@ sealed class AgentDestination(
     }
 
     data object Commands : AgentDestination(
-        route = "commands",
+        route = com.example.appmap.AppRoutes.COMMANDS,
         labelRes = R.string.nav_commands,
         selectedIcon = Icons.Rounded.Mic,
         unselectedIcon = Icons.Outlined.Mic
     )
 
     data object Apps : AgentDestination(
-        route = "apps",
+        route = com.example.appmap.AppRoutes.APPS,
         labelRes = R.string.nav_apps,
         selectedIcon = Icons.Rounded.Apps,
         unselectedIcon = Icons.Outlined.Apps
@@ -156,14 +157,14 @@ sealed class AgentDestination(
 
     /** تبويب حلقة «اختبر وبلّغ» (v1.0.16). */
     data object TestLoop : AgentDestination(
-        route = "testloop",
+        route = com.example.appmap.AppRoutes.TEST_LOOP,
         labelRes = R.string.nav_testloop,
         selectedIcon = Icons.Rounded.BugReport,
         unselectedIcon = Icons.Outlined.BugReport
     )
 
     data object Logs : AgentDestination(
-        route = "logs",
+        route = com.example.appmap.AppRoutes.LOGS,
         labelRes = R.string.nav_logs,
         selectedIcon = Icons.Rounded.History,
         unselectedIcon = Icons.Outlined.History
@@ -171,14 +172,14 @@ sealed class AgentDestination(
 
     /** تبويب «الثيمات»: منتقي مكتبة ثيمات علي (معاينة قبل التثبيت). */
     data object Themes : AgentDestination(
-        route = "themes",
+        route = com.example.appmap.AppRoutes.THEMES,
         labelRes = R.string.nav_themes,
         selectedIcon = Icons.Rounded.Palette,
         unselectedIcon = Icons.Outlined.Palette
     )
 
     data object Permissions : AgentDestination(
-        route = "permissions",
+        route = com.example.appmap.AppRoutes.SETTINGS,
         labelRes = R.string.nav_permissions,
         selectedIcon = Icons.Rounded.Shield,
         unselectedIcon = Icons.Outlined.Shield
@@ -292,6 +293,28 @@ fun PhoneAgentApp(
             launchSingleTop = true
             restoreState = true
         }
+    }
+
+    // 1.0.89 خريطة التطبيق: إبراز مؤقت لعنصر داخل الشاشة
+    // الوجهة (موصّل بعينه/بطاقة سماح دائم/اقتراحات/جلب
+    // مفتاح) — يختفي وحده بعد ثوانٍ فلا يبقى وسم دائم.
+    var appMapHighlight by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf<
+            com.example.ui.viewmodel.AppMapOpenAction?>(null)
+    }
+    LaunchedEffect(appMapHighlight) {
+        if (appMapHighlight != null) {
+            kotlinx.coroutines.delay(8_000L)
+            appMapHighlight = null
+        }
+    }
+    fun navigateAppMap(
+        action: com.example.ui.viewmodel.AppMapOpenAction
+    ) {
+        val entry = com.example.appmap.AppMap.byId(action.entryId)
+            ?: return
+        appMapHighlight = action
+        navigateTo(entry.route)
     }
 
     // v1.0.30: فتح من اختصار شاشة رئيسية لإجراء متعلَّم — يُستهلك
@@ -424,7 +447,10 @@ fun PhoneAgentApp(
                                     onOpenPermissionsTab = { navigateTo(AgentDestination.Permissions.route) },
                                     appContainer = appContainer,
                                     onOpenGuidedSetup = {
-                                        navigateTo("guided-setup")
+                                        navigateTo(com.example.appmap.AppRoutes.GUIDED_SETUP)
+                                    },
+                                    onNavigateAppMap = { action ->
+                                        navigateAppMap(action)
                                     }
                                 )
                             }
@@ -461,60 +487,67 @@ fun PhoneAgentApp(
                                 PermissionsScreen(
                                     viewModel = permissionsViewModel,
                                     onOpenTestLoop = { navigateTo(AgentDestination.TestLoop.route) },
-                                    onOpenBenchmark = { navigateTo("benchmark") },
-                                    onOpenDiagnostics = { navigateTo("diagnostics") },
-                                    onOpenWakeEnrollment = { navigateTo("wake-enroll") },
-                                    onOpenAbout = { navigateTo("about") },
-                                    onOpenUsage = { navigateTo("usage") },
-                                    onOpenGuide = { navigateTo("guide") },
-                                    onOpenLearned = { navigateTo("learned") },
+                                    onOpenBenchmark = { navigateTo(com.example.appmap.AppRoutes.BENCHMARK) },
+                                    onOpenDiagnostics = { navigateTo(com.example.appmap.AppRoutes.DIAGNOSTICS) },
+                                    onOpenWakeEnrollment = { navigateTo(com.example.appmap.AppRoutes.WAKE_ENROLL) },
+                                    onOpenAbout = { navigateTo(com.example.appmap.AppRoutes.ABOUT) },
+                                    onOpenUsage = { navigateTo(com.example.appmap.AppRoutes.USAGE) },
+                                    onOpenGuide = { navigateTo(com.example.appmap.AppRoutes.GUIDE) },
+                                    onOpenLearned = { navigateTo(com.example.appmap.AppRoutes.LEARNED) },
                                     onOpenReliability = {
-                                        navigateTo("reliability")
+                                        navigateTo(com.example.appmap.AppRoutes.RELIABILITY)
                                     },
                                     onOpenPending = {
-                                        navigateTo("pending")
+                                        navigateTo(com.example.appmap.AppRoutes.PENDING)
                                     },
                                     onOpenGlobalSearch = {
-                                        navigateTo("global-search")
+                                        navigateTo(com.example.appmap.AppRoutes.GLOBAL_SEARCH)
                                     },
                                     onOpenWeeklySummary = {
-                                        navigateTo("weekly-summary")
+                                        navigateTo(com.example.appmap.AppRoutes.WEEKLY_SUMMARY)
                                     },
                                     onOpenProviders = {
-                                        navigateTo("providers")
+                                        navigateTo(com.example.appmap.AppRoutes.PROVIDERS)
                                     },
                                     onOpenConnectors = {
-                                        navigateTo("connectors")
+                                        navigateTo(com.example.appmap.AppRoutes.CONNECTORS)
                                     },
                                     onOpenHealth = {
-                                        navigateTo("health")
+                                        navigateTo(com.example.appmap.AppRoutes.HEALTH)
                                     },
                                     onOpenGuidedSetup = {
-                                        navigateTo("guided-setup")
+                                        navigateTo(com.example.appmap.AppRoutes.GUIDED_SETUP)
                                     },
                                     onOpenAboutSection = { section ->
                                         navigateTo(
-                                            "about?section=$section"
+                                            com.example.appmap.AppRoutes.aboutSection(section)
                                         )
-                                    }
+                                    },
+                                    appMapHighlightId =
+                                        appMapHighlight?.takeIf {
+                                            it.entryId ==
+                                                "permanent-allow" ||
+                                                it.entryId ==
+                                                "suggestions"
+                                        }?.entryId
                                 )
                             }
                             // أدوات احترافية متقدمة (ليست تبويبات يومية):
                             // قياس مرجعي، تشخيص/أعطال، عينات كلمة التنبيه.
-                            composable("benchmark") {
+                            composable(com.example.appmap.AppRoutes.BENCHMARK) {
                                 BenchmarkScreen(onRunTask = { task ->
                                     navigateTo(AgentDestination.Commands.route)
                                     commandsViewModel.analyzeAndPlanCommand(task.commandAr)
                                 })
                             }
-                            composable("diagnostics") { DiagnosticsScreen() }
-                            composable("wake-enroll") { WakeEnrollmentScreen() }
+                            composable(com.example.appmap.AppRoutes.DIAGNOSTICS) { DiagnosticsScreen() }
+                            composable(com.example.appmap.AppRoutes.WAKE_ENROLL) { WakeEnrollmentScreen() }
                             // «حول» بقسم اختياري (1.0.73): مركز
                             // الإعدادات يقفز لقسمه (قفل/هدوء/نسخ/
                             // احتفاظ/تقرير) وبلا قسم يفتح من أعلاه
                             // كما كان — كل مسار «about» قائم يعمل.
                             composable(
-                                "about?section={section}",
+                                com.example.appmap.AppRoutes.ABOUT + "?section={section}",
                                 arguments = listOf(
                                     androidx.navigation.navArgument(
                                         "section"
@@ -533,10 +566,10 @@ fun PhoneAgentApp(
                                         ?.getString("section")
                                 )
                             }
-                            composable("guide") {
+                            composable(com.example.appmap.AppRoutes.GUIDE) {
                                 com.example.ui.screens.GuideScreen()
                             }
-                            composable("usage") {
+                            composable(com.example.appmap.AppRoutes.USAGE) {
                                 com.example.ui.screens.UsageScreen(
                                     modelUsageCounter = appContainer.modelUsageCounter,
                                     actionLogRepository = appContainer.actionLogRepository,
@@ -545,14 +578,14 @@ fun PhoneAgentApp(
                                         .providerStore.uiStates()
                                 )
                             }
-                            composable("reliability") {
+                            composable(com.example.appmap.AppRoutes.RELIABILITY) {
                                 com.example.ui.screens.ReliabilityScreen(
                                     onOpenAbout = {
-                                        navigateTo("about")
+                                        navigateTo(com.example.appmap.AppRoutes.ABOUT)
                                     }
                                 )
                             }
-                            composable("pending") {
+                            composable(com.example.appmap.AppRoutes.PENDING) {
                                 com.example.ui.screens.PendingCommandsScreen(
                                     queuedCommandDao =
                                         appContainer.queuedCommandDao,
@@ -571,7 +604,7 @@ fun PhoneAgentApp(
                                     }
                                 )
                             }
-                            composable("global-search") {
+                            composable(com.example.appmap.AppRoutes.GLOBAL_SEARCH) {
                                 com.example.ui.screens.GlobalSearchScreen(
                                     // مسودة فقط كإعادة المهمة:
                                     // حقل الإدخال + تركيز، بلا تنفيذ
@@ -587,29 +620,42 @@ fun PhoneAgentApp(
                                             .value++
                                     },
                                     onOpenLearned = {
-                                        navigateTo("learned")
+                                        navigateTo(com.example.appmap.AppRoutes.LEARNED)
                                     },
                                     onOpenDestination = { route ->
                                         navigateTo(route)
                                     }
                                 )
                             }
-                            composable("weekly-summary") {
+                            composable(com.example.appmap.AppRoutes.WEEKLY_SUMMARY) {
                                 com.example.ui.screens
                                     .WeeklySummaryScreen()
                             }
-                            composable("providers") {
+                            composable(com.example.appmap.AppRoutes.PROVIDERS) {
                                 com.example.ui.screens.ProvidersScreen(
                                     store = appContainer.providerStore,
-                                    router = appContainer.providerRouter
+                                    router = appContainer.providerRouter,
+                                    appMapHighlightId =
+                                        appMapHighlight?.takeIf {
+                                            it.entryId ==
+                                                "guided-key-fetch"
+                                        }?.entryId,
+                                    appMapHighlightNameAr =
+                                        appMapHighlight?.takeIf {
+                                            it.entryId == "providers"
+                                        }?.highlightAr.orEmpty()
                                 )
                             }
-                            composable("connectors") {
+                            composable(com.example.appmap.AppRoutes.CONNECTORS) {
                                 com.example.ui.screens.ConnectorsScreen(
-                                    store = appContainer.connectorStore
+                                    store = appContainer.connectorStore,
+                                    highlightNameAr =
+                                        appMapHighlight?.takeIf {
+                                            it.entryId == "connectors"
+                                        }?.highlightAr.orEmpty()
                                 )
                             }
-                            composable("health") {
+                            composable(com.example.appmap.AppRoutes.HEALTH) {
                                 com.example.ui.screens.HealthScreen(
                                     onOpenRoute = { route ->
                                         navigateTo(route)
@@ -620,13 +666,13 @@ fun PhoneAgentApp(
                             // سبع خطوات بحالات مقاسة، تخطي
                             // ولاحقًا محفوظان، وأول أمر مسودة
                             // فقط بلا تنفيذ قبل إرسال علي.
-                            composable("guided-setup") {
+                            composable(com.example.appmap.AppRoutes.GUIDED_SETUP) {
                                 com.example.ui.screens
                                     .GuidedSetupScreen(
                                         themeController =
                                             themeController,
                                         onOpenProviders = {
-                                            navigateTo("providers")
+                                            navigateTo(com.example.appmap.AppRoutes.PROVIDERS)
                                         },
                                         onDraftCommand = { command ->
                                             navigateTo(
@@ -689,7 +735,7 @@ fun PhoneAgentApp(
                                         }
                                     )
                             }
-                            composable("learned") {
+                            composable(com.example.appmap.AppRoutes.LEARNED) {
                                 com.example.ui.screens.LearnedDataScreen(
                                     userMemoryRepository =
                                         appContainer.userMemoryRepository,

@@ -162,7 +162,7 @@ object GlobalSearch {
             "حول التطبيق",
             "الإصدار وسجل التغييرات وسجل الأعطال",
             "حول إصدار نسخة ما الجديد تغييرات",
-            "about"
+            com.example.appmap.AppRoutes.ABOUT
         ),
         // أقسام «حول» بوجهات قفز حقيقية (1.0.73): المركز
         // والبحث الشامل يصلان لقسمهما مباشرة بلا تمرير.
@@ -170,127 +170,127 @@ object GlobalSearch {
             "قفل التطبيق",
             "بصمة أو اعتماد جهاز عند الفتح",
             "قفل بصمة حماية رمز خصوصية",
-            "about?section=lock"
+            com.example.appmap.AppRoutes.aboutSection("lock")
         ),
         settingsItem(
             "ساعات الهدوء",
             "كتم السرد وإشعار الاكتمال ليلًا",
             "هدوء ساعات ليل كتم صمت",
-            "about?section=quiet"
+            com.example.appmap.AppRoutes.aboutSection("quiet")
         ),
         settingsItem(
             "النسخ الاحتياطي",
             "تصدير واستيراد ونسخ تلقائي محلي",
             "نسخ احتياطي تصدير استيراد تلقائي استعادة",
-            "about?section=backup"
+            com.example.appmap.AppRoutes.aboutSection("backup")
         ),
         settingsItem(
             "الاحتفاظ بالبيانات",
             "حذف السجلات الأقدم من حد تختاره",
             "احتفاظ حذف قديم سجلات تنظيف",
-            "about?section=retention"
+            com.example.appmap.AppRoutes.aboutSection("retention")
         ),
         settingsItem(
             "إرسال تقرير مشكلة",
             "نص واحد بمعاينة حرفية قبل المشاركة",
             "تقرير مشكلة عطل بلاغ",
-            "about?section=problem"
+            com.example.appmap.AppRoutes.aboutSection("problem")
         ),
         settingsItem(
             "صحة الوكيل",
             "فحص شامل بضغطة واحدة: أذونات ومزوّدات ونسخ وأوامر معلقة وأعطال",
             "صحة الوكيل فحص صحة نظرة شاملة حالة الوكيل تشخيص شامل",
-            "health"
+            com.example.appmap.AppRoutes.HEALTH
         ),
         settingsItem(
             "الاستهلاك",
             "نداءات النموذج والتوكنات ومتوسط خطوات المهمة",
             "استهلاك توكنات نداءات نموذج تكلفة إحصاء",
-            "usage"
+            com.example.appmap.AppRoutes.USAGE
         ),
         settingsItem(
             "ملخص آخر ٧ أيام",
             "حصاد الوكيل: مهام واستهلاك وما تعلّمه جديدًا",
             "ملخص أسبوعي حصاد أسبوع مهام نتائج إحصاء",
-            "weekly-summary"
+            com.example.appmap.AppRoutes.WEEKLY_SUMMARY
         ),
         settingsItem(
             "المزوّدات المجانية",
             "احتياطي نصي بمفتاحك عند نفاد حصة Gemini وحالة كل مزوّد",
             "مزوّدات مجانية مفتاح حصة احتياطي Groq OpenRouter نموذج بديل تبديل",
-            "providers"
+            com.example.appmap.AppRoutes.PROVIDERS
         ),
         settingsItem(
             "الموصّلات",
             "خوادم MCP خارجية بأدوات تفعّلها وموافقة قبل كل نداء",
             "موصلات موصّل MCP خادم أدوات خارجية رمز اتصال",
-            "connectors"
+            com.example.appmap.AppRoutes.CONNECTORS
         ),
         settingsItem(
             "موثوقية الخلفية",
             "بطارية وتشغيل تلقائي وحالات مقاسة من الجهاز",
             "موثوقية خلفية بطارية البطارية تشغيل تلقائي إعفاء",
-            "reliability"
+            com.example.appmap.AppRoutes.RELIABILITY
         ),
         settingsItem(
             "الأوامر المعلقة",
             "ما ينتظر التنفيذ وحالته وعمره",
             "معلقة طابور انتظار شبكة أوامر تنتظر",
-            "pending"
+            com.example.appmap.AppRoutes.PENDING
         ),
         settingsItem(
             "ما تعلّمه الوكيل",
             "حقائق وعادات وإجراءات وذاكرة ألعاب وإدارتها",
             "ذاكرة حقائق عادات إجراءات ألعاب تعلمه حذف",
-            "learned"
+            com.example.appmap.AppRoutes.LEARNED
         ),
         settingsItem(
             "إعداد أول تشغيل موجَّه",
             "سبع خطوات بحالات مقاسة وتخطي واستئناف من حيث توقفت",
             "إعداد أول تشغيل موجه بداية ترحيب خطوات تهيئة جديد",
-            "guided-setup"
+            com.example.appmap.AppRoutes.GUIDED_SETUP
         ),
         settingsItem(
             "دليل الاستخدام",
             "شرح قصير صادق لما يفعله التطبيق",
             "دليل استخدام شرح مساعدة كيف",
-            "guide"
+            com.example.appmap.AppRoutes.GUIDE
         ),
         settingsItem(
             "الثيمات",
             "معاينة الأنماط وتثبيتها على التطبيق كاملًا",
             "ثيمات نمط مظهر ألوان هوية",
-            "themes"
+            com.example.appmap.AppRoutes.THEMES
         ),
         settingsItem(
             "الإعدادات والأذونات",
             "أذونات الوكيل ومركز إعداداته وأدواته",
             "أذونات إعدادات صلاحيات إمكانية وصول إشعارات مركز أدوات",
-            "permissions"
+            com.example.appmap.AppRoutes.SETTINGS
         ),
         settingsItem(
             "سجل المهام والأفعال",
             "مهام سابقة بخطواتها ونتائجها وسلة المهملات",
             "سجل مهام أفعال تاريخ نتائج سلة",
-            "logs"
+            com.example.appmap.AppRoutes.LOGS
         ),
         settingsItem(
             "قياس الأداء المرجعي",
             "١٢ مهمة قياس بحكم آلي ويدوي",
             "قياس أداء مرجعي اختبار مهام",
-            "benchmark"
+            com.example.appmap.AppRoutes.BENCHMARK
         ),
         settingsItem(
             "التشخيص",
             "قياس الإقلاع وسجل الأعطال المنقّى",
             "تشخيص أعطال كراش إقلاع أخطاء",
-            "diagnostics"
+            com.example.appmap.AppRoutes.DIAGNOSTICS
         ),
         settingsItem(
             "عينات كلمة التنبيه «يا وكيل»",
             "تسجيل عينات صوتك لتدريب كلمة التنبيه",
             "كلمة تنبيه يا وكيل عينات صوت تدريب",
-            "wake-enroll"
+            com.example.appmap.AppRoutes.WAKE_ENROLL
         )
     )
 

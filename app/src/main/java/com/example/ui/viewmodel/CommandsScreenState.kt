@@ -77,6 +77,12 @@ data class CommandsScreenState(
     // 1.0.85: تنبيه مراجعة العين الجديدة للخطة المعقدة/
     // الحساسة — الخطة لا تتغير تلقائيًا والقرار لعلي.
     val planReviewNoticeAr: String? = null,
+    // 1.0.89: زر فتح وجهة خريطة التطبيق بعد جواب «وين
+    // بلاقي كذا؟» — ضغطة علي تنقّل، وبلا ضغطة لا تنقّل.
+    val appMapOpenAction: AppMapOpenAction? = null,
+    // 1.0.89: طلب تنقّل داخلي فوري («أظهر كذا») تستهلكه
+    // شاشة الأوامر مرة واحدة عبر مسارات التطبيق القائمة.
+    val appMapNavigationRequest: AppMapOpenAction? = null,
     val isExecuting: Boolean = false,
     val isBusyWorking: Boolean = false,
     val isGameplayRunning: Boolean = false,
@@ -160,6 +166,16 @@ sealed interface VerifiedPlayResult {
     data class LoopStopped(val reasonAr: String) : VerifiedPlayResult
 }
 
+
+/**
+ * وجهة خريطة تطبيق اختارها النموذج (1.0.89): معرف مدخل
+ * الخريطة وعنصر داخل شاشته يُبرز إن سمّاه علي (موصّل بعينه).
+ */
+data class AppMapOpenAction(
+    val entryId: String,
+    val labelAr: String,
+    val highlightAr: String = ""
+)
 
 /** مهمة أصلية + سؤال النموذج التوضيحي وخياراته (1.0.83). */
 data class PendingClarification(

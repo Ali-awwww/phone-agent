@@ -91,7 +91,10 @@ fun ProvidersScreen(
     store: ProviderStore? = null,
     router: ProviderRouter? = null,
     seededStates: List<ProviderUiState>? = null,
-    seededGeminiCooldownUntilMs: Long = 0L
+    seededGeminiCooldownUntilMs: Long = 0L,
+    // 1.0.89 خريطة التطبيق: إبراز جلب المفتاح أو مزوّد مسمّى.
+    appMapHighlightId: String? = null,
+    appMapHighlightNameAr: String = ""
 ) {
     val context = LocalContext.current
     val realStore = remember(store) { store ?: ProviderStore(context) }
@@ -191,6 +194,17 @@ fun ProvidersScreen(
                 states.forEach { uiState ->
                     GroupDivider()
                     ProviderRow(
+                        highlighted =
+                            appMapHighlightId ==
+                                "guided-key-fetch" &&
+                                uiState.config.preset ||
+                                (appMapHighlightNameAr
+                                    .isNotBlank() &&
+                                    uiState.config.nameAr
+                                        .contains(
+                                            appMapHighlightNameAr,
+                                            ignoreCase = true
+                                        )),
                         uiState = uiState,
                         busy = busyId == uiState.config.id,
                         onToggleEnabled = { enabled ->
@@ -429,6 +443,7 @@ fun ProvidersScreen(
 @Composable
 private fun ProviderRow(
     uiState: ProviderUiState,
+    highlighted: Boolean = false,
     busy: Boolean,
     onToggleEnabled: (Boolean) -> Unit,
     onEnterKey: () -> Unit,
@@ -440,6 +455,17 @@ private fun ProviderRow(
 ) {
     val config = uiState.config
     val state = uiState.state
+    if (highlighted) {
+        Text(
+            text = "مبرز من خريطة التطبيق: " + config.nameAr,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .testTag("provider_highlighted")
+        )
+    }
     SettingSwitchRow(
         title = config.nameAr +
             if (config.preset) " (احتياطي جاهز)" else " (مخصص)",
