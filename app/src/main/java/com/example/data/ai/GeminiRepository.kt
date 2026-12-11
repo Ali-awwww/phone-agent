@@ -1416,18 +1416,46 @@ class GeminiRepository internal constructor(
                 appendLine("استدعِ أداة واحدة فقط تنقل الهدف إلى الأمام من الشاشة الحية كما هي الآن. لا تستدعِ أداة شراء/اشتراك/دفع أبداً. إن تحقق الهدف أو لم تعد هناك خطوة ممكنة، استدعِ finish_task.")
                 appendLine("قاعدة الإحداثيات: tap_at/drag_at فقط إن أُرفقت لقطة شاشة والهدف بلا رقم في الشجرة (لعبة/أيقونة/واجهة بلا تسميات)؛ إن كان للهدف رقم فاستخدم tap_element حصراً. الإحداثيات نسبة مئوية من عرض/ارتفاع الشاشة كما تراها في اللقطة.")
             }
-            val (effectiveTier, chain) = resolveEffectiveTierAndChain(ModelRouteTier.FLASH)
-            val candidates = listOf(
-                ModelCallCandidate(chain[0]) {
-                    modelClient.generateToolCallJson(prompt, screenshot, connectorDecls)
-                },
-                ModelCallCandidate(chain[1]) {
-                    modelClient.generateToolCallJsonFallback(prompt, screenshot, connectorDecls)
-                },
-                ModelCallCandidate(chain[2]) {
-                    modelClient.generateToolCallJsonThird(prompt, screenshot, connectorDecls)
-                }
+            // 1.0.81 سرعة القرار: قرار بسيط على شاشة موسومة
+            // بلا لقطة/موصّلات يذهب للطبقة الخفيفة أولًا،
+            // والمعقد يبقى على الكبيرة — النموذج صاحب القرار
+            // دائمًا، والتصعيد عند غياب قرار صالح هو إعادة
+            // المحاولة الباردة على الكبير أدناه. ترتيب
+            // المرشحين يطابق السلسلة فعليًا (قبلها كانت
+            // تسمية الشبكة الضعيفة Lite والنداء على الكبير).
+            val requestedTier = DecisionSpeed.tierForDecision(
+                hasScreenshot = screenshot != null,
+                connectorToolCount = connectorDecls.size,
+                completedStepCount = completedStepsAr.size,
+                screenChars = effectiveScreen.length,
+                goalChars = goal.length
             )
+            val (effectiveTier, chain) = resolveEffectiveTierAndChain(requestedTier)
+            val candidates = if (effectiveTier == ModelRouteTier.LITE) {
+                listOf(
+                    ModelCallCandidate(chain[0]) {
+                        modelClient.generateToolCallJsonFallback(prompt, screenshot, connectorDecls)
+                    },
+                    ModelCallCandidate(chain[1]) {
+                        modelClient.generateToolCallJson(prompt, screenshot, connectorDecls)
+                    },
+                    ModelCallCandidate(chain[2]) {
+                        modelClient.generateToolCallJsonThird(prompt, screenshot, connectorDecls)
+                    }
+                )
+            } else {
+                listOf(
+                    ModelCallCandidate(chain[0]) {
+                        modelClient.generateToolCallJson(prompt, screenshot, connectorDecls)
+                    },
+                    ModelCallCandidate(chain[1]) {
+                        modelClient.generateToolCallJsonFallback(prompt, screenshot, connectorDecls)
+                    },
+                    ModelCallCandidate(chain[2]) {
+                        modelClient.generateToolCallJsonThird(prompt, screenshot, connectorDecls)
+                    }
+                )
+            }
             // رؤية (لقطة) تبقى على Gemini حصرًا: الاحتياطي
             // النصي لا يرى الشاشة، فلا يمر نداؤها من هنا.
             val result = if (screenshot == null) {

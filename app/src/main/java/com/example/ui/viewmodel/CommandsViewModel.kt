@@ -89,6 +89,7 @@ import com.example.service.ScreenStateBridge
 import com.example.verifier.ScreenVerifier
 import com.example.voice.VoiceAssistantManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -3727,8 +3728,17 @@ class CommandsViewModel(
         // analyzeMiniChatDirective calls twice for one logical request
         // (first attempt + strict-JSON retry, GeminiRepository.kt:1347
         // + :1361), so a choke-point counter would double-count it.
+        // 1.0.81: قرار الخطوة يُعلن طبقته صراحة في
+        // الاستهلاك (خفيف/كبير) لا بتسمية عامة.
+        val tierLabel = if (meta.purpose ==
+            com.example.data.ai.ModelCallPurpose.DECISION
+        ) {
+            com.example.data.ai.DecisionSpeed.tierLabelAr(meta.tier)
+        } else {
+            meta.tier.labelAr
+        }
         modelUsageCounter.recordCall(
-            meta.modelUsed, meta.tier.labelAr, meta.usedFallback,
+            meta.modelUsed, tierLabel, meta.usedFallback,
             purpose = meta.purpose, tokens = meta.tokens
         )
         val fallbackNote = if (meta.usedFallback) " (تحويل احتياطي من ${meta.intendedModel})" else ""
@@ -4364,6 +4374,23 @@ class CommandsViewModel(
         } else {
             observation
         }
+        // 1.0.81 تجهيز متوازٍ: اللقطة (إن لزمت) تُطلب فورًا
+        // بالتوازي مع بناء ملخص الشاشة النصي بدل بعده —
+        // أقرب زمنيًا للملاحظة نفسها وبلا تغيير سلوك.
+        val isGameEarly = isGameForeground(effectiveObservation, appReportText)
+        val statsEarly = buildScreenshotTreeStats(effectiveObservation, isGameEarly)
+        val screenshotDeferred = if (
+            shouldCaptureScreenshot(
+                statsEarly, screenshotsUsed,
+                lastStepFailedVerification = !primaryDecision
+            )
+        ) {
+            kotlinx.coroutines.CoroutineScope(
+                kotlinx.coroutines.currentCoroutineContext()
+            ).async { service.captureScreenshotForModel() }
+        } else {
+            null
+        }
         val indexedText = effectiveObservation.toIndexedPromptText()
         val liveSummary = buildString {
             if (isOwnOverlay) {
@@ -4384,14 +4411,10 @@ class CommandsViewModel(
         // GameAccessGate (CATEGORY_GAME is the catcher for games the
         // keyword list misses), or a tree with zero named nodes, or a
         // stored report that already recorded an EMPTY_TREE screen.
-        val isGame = isGameForeground(effectiveObservation, appReportText)
-        val stats = buildScreenshotTreeStats(effectiveObservation, isGame)
+        val isGame = isGameEarly
+        val stats = statsEarly
         var used = screenshotsUsed
-        val screenshot = if (shouldCaptureScreenshot(stats, used, lastStepFailedVerification = !primaryDecision)) {
-            service.captureScreenshotForModel()?.also { used++ }
-        } else {
-            null
-        }
+        val screenshot = screenshotDeferred?.await()?.also { used++ }
         // v1.0.31 (P0-4): when the screenshot was taken because the tree
         // is empty or the foreground is a game, the pixels ARE the
         // screen — the model must not defer to the (empty) tree.

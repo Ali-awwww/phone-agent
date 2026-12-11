@@ -1471,9 +1471,18 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
     ): Boolean {
         var last = screenFingerprint()
         var elapsed = 0L
+        var attempt = 0
         while (elapsed < timeoutMs) {
-            delay(pollMs)
-            elapsed += pollMs
+            // 1.0.81: فحص أول سريع يلتقط المستقرة أصلًا،
+            // ثم الإيقاع السابق نفسه — نفس شرط التطابق.
+            val waitMs = if (pollMs == 150L) {
+                com.example.data.ai.DecisionSpeed.stabilityPollMs(attempt)
+            } else {
+                pollMs
+            }
+            delay(waitMs)
+            elapsed += waitMs
+            attempt++
             val now = screenFingerprint()
             if (now.isNotEmpty() && now == last) return true
             last = now
