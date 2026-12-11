@@ -132,7 +132,7 @@ enum class FloatingOverlayMode {
 }
 
 /**
- * سطح التحكم العائم بنمط iPhone (يُعرض فقط عندما يكون التطبيق المستهدف خارج حزمة وكيل الهاتف):
+ * سطح التحكم العائم بنمط iPhone (يُعرض فقط عندما يكون التطبيق المستهدف خارج حزمة Agent ai):
  * 1) وضع الحبّة (Pill): كبسولة أفقية واحدة مستديرة داكنة شبه شفافة (~72% + تمويه Blur على أندرويد 12+)
  *    تحتوي باتجاه RTL على نص الحالة الأبيض مع نقاط متحركة، ثم 3 أزرار دائرية 40dp
  *    (إيقاف مؤقت رمادي داكن، إيقاف أحمر مصمت، يد/تسليم رمادي داكن).
@@ -588,7 +588,7 @@ class AgentFloatingControlManager(private val context: Context) {
             }
 
             val titleTv = TextView(context).apply {
-                text = "وكيل الهاتف"
+                setText(R.string.app_name)
                 setTextColor("#AEAEB2".toColorInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(typeface, android.graphics.Typeface.BOLD)

@@ -12,7 +12,7 @@ import com.example.data.local.PhoneAgentDatabase
 import com.example.executor.ReminderReceiver
 
 /**
- * وكيل الهاتف v1.0.22 — الدفعة 2: منفّذ إعادة الجدولة المشترك.
+ * Agent ai v1.0.22 — الدفعة 2: منفّذ إعادة الجدولة المشترك.
  *
  * مستخرج من BootCompletedReceiver في v1.0.21 (كان المنطق كله فيه) ليعمل
  * مساران بالتنفيذ نفسه دون نسختين: الإقلاع، وفحص 03:00 الليلي. القرارات

@@ -14,7 +14,7 @@ import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
 
 /**
- * وكيل الهاتف v1.0.29 (36): جدولة حديث اليوم — طبقتان حرفياً على
+ * Agent ai v1.0.29 (36): جدولة حديث اليوم — طبقتان حرفياً على
  * نمط NightScheduler (v1.0.22)، لأن WorkManager وحده لا يضمن وقتاً
  * دقيقاً تحت Doze، وXOS يقتل الخلفية بقوة:
  * 1. منبه دقيق واحد في ساعة الصباح عبر setExactAndAllowWhileIdle —

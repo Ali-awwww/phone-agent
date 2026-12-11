@@ -12,7 +12,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * وكيل الهاتف v1.0.29 (36): مستقبِل منبه حديث اليوم الصباحي.
+ * Agent ai v1.0.29 (36): مستقبِل منبه حديث اليوم الصباحي.
  *
  * يُطلق عبر PendingIntent صريح فقط من منبه دقيق واحد
  * (HadithScheduler) — لا WorkManager هنا، لأن Doze يؤجل العمل

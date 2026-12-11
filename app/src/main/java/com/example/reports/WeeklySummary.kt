@@ -201,7 +201,7 @@ object WeeklySummary {
         val sb = StringBuilder()
         // «سبعة» بالحروف: منقّي الأسرار يحوّل الأرقام العربية
         // للاتينية فيتغير العنوان تحت عين علي.
-        sb.appendLine("ملخص آخر سبعة أيام — وكيل الهاتف")
+        sb.appendLine("ملخص آخر سبعة أيام — Agent ai")
         sb.appendLine(
             "الفترة: من ${formatDate(summary.windowStartMs)} " +
                 "إلى ${formatDate(summary.generatedAtMs)}"

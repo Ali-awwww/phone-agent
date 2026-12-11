@@ -12,7 +12,7 @@ import com.example.update.AppUpdateManager
 import kotlinx.coroutines.flow.first
 
 /**
- * وكيل الهاتف v1.0.22 — الدفعة 2 (الوكيل الليلي): العمل الليلي الدوري.
+ * Agent ai v1.0.22 — الدفعة 2 (الوكيل الليلي): العمل الليلي الدوري.
  *
  * CoroutineWorker من WorkManager ينفذ المهام القابلة للتأجيل فقط (الخطة
  * §6 — المهام الحساسة للوقت لها منبه 03:00 الدقيق، لا هذا العامل):

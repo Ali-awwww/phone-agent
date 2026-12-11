@@ -315,14 +315,15 @@ class AppUpdateManager(private val context: Context) {
         /**
          * يحلّل ردّ `/api/latest` — دالة خالصة (في companion لتُختبر
          * بلا Context)؛ يرمي JSONException على الحمولة التالفة، ويعيد
-         * null إن كانت الحمولة سليمة لكن بلا إدخال لوكيل الهاتف.
+         * null إن كانت الحمولة سليمة لكن بلا إدخال لـ Agent ai.
          *
          * إصلاح B1 في جولة إصلاح v1.0.22: الردّ كائن JSON
          * `{ok, source, ..., apps:[...]}` لا مصفوفة — وكان
          * `new JSONArray(...)` يرمي JSONException على كل فحص، فيبتلعه
          * الفحص الصامت ويُبلَّغ «لا يوجد تحديث» كذباً. يُقرأ الآن
          * `apps[]` من الكائن ويُطابَق `repo == "phone-agent"`
-         * (أو الاسم «وكيل الهاتف» احتياطاً).
+         * (أو الاسم «Agent ai» — أو «وكيل الهاتف» قبل إعادة التسمية
+         * في 1.0.82 إن تأخر المعرض — احتياطاً).
          */
         fun parseShowcaseResponse(jsonString: String): AppUpdateInfo? {
             val root = JSONObject(jsonString)
@@ -331,7 +332,7 @@ class AppUpdateManager(private val context: Context) {
                 val item = apps.optJSONObject(i) ?: continue
                 val repo = item.optString("repo")
                 val name = item.optString("name")
-                if (repo == "phone-agent" || name == "وكيل الهاتف") {
+                if (repo == "phone-agent" || name == "Agent ai" || name == "وكيل الهاتف") {
                     val tag = item.optString("tag")
                     val apkUrl = item.optString("apkUrl").ifBlank {
                         PermissionHelper.OUR_APPS_SHOWCASE_URL

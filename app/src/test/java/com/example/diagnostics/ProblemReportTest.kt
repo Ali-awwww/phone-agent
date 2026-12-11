@@ -58,7 +58,7 @@ class ProblemReportTest {
     @Test
     fun `report gathers version device theme permissions startup usage crashes`() {
         val report = ProblemReport.build(data()) { "وقت-$it" }
-        assertTrue(report.contains("تقرير مشكلة — وكيل الهاتف"))
+        assertTrue(report.contains("تقرير مشكلة — Agent ai"))
         assertTrue(report.contains("الإصدار: 1.0.58 (بناء 59)"))
         assertTrue(report.contains("أندرويد: 14 (API 34)"))
         assertTrue(report.contains("SM-S918B"))

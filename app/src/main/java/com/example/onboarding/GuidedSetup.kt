@@ -35,7 +35,7 @@ enum class GuidedSetupStep(
     /** خطوة اختيارية صراحة: تخطيها لا ينقص شيئًا أساسيًا. */
     val optional: Boolean
 ) {
-    WELCOME("أهلًا بك في وكيل الهاتف", false),
+    WELCOME("أهلًا بك في Agent ai", false),
     ACCESSIBILITY("خدمة إمكانية الوصول", false),
     NOTIFICATIONS("الإشعارات", false),
     BATTERY("استثناء تحسين البطارية", false),

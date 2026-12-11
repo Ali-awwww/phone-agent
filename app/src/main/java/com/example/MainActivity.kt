@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
         lockAuthInFlight = true
         AppLockAuthenticator.authenticate(
             activity = this,
-            titleAr = "فتح وكيل الهاتف",
+            titleAr = "فتح Agent ai",
             subtitleAr = "بصمتك أو رمز جهازك",
             onSuccess = {
                 lockAuthInFlight = false
@@ -190,7 +190,7 @@ class MainActivity : ComponentActivity() {
                             var showSplash by rememberSaveable { mutableStateOf(true) }
                             if (showSplash && !appLocked.value) {
                                 AliSplash(
-                                    appName = "وكيل الهاتف",
+                                    appName = "Agent ai",
                                     onFinished = { showSplash = false },
                                     durationMs = 500,
                                 )

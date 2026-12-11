@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * وكيل الهاتف v1.0.22 — الدفعة 2 (الوكيل الليلي): سجل آخر تشغيل ليلي.
+ * Agent ai v1.0.22 — الدفعة 2 (الوكيل الليلي): سجل آخر تشغيل ليلي.
  *
  * بلا ترقية لقاعدة البيانات لهذا السجل نفسه (يبقى SharedPreferences خاصة
  * بالتطبيق، على نمط MemoryAndHabitPreferences نفسه: ملف خاص MODE_PRIVATE

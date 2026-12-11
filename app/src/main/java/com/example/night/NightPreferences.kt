@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * وكيل الهاتف v1.0.22 — الدفعة 2 (الوكيل الليلي): مفتاح تفعيل الوكيل الليلي.
+ * Agent ai v1.0.22 — الدفعة 2 (الوكيل الليلي): مفتاح تفعيل الوكيل الليلي.
  *
  * متوقف افتراضياً حتى يفعّله علي بنفسه (الخطة §4 — لا عمل ليلي دون
  * موافقة). SharedPreferences خاصة بالتطبيق على نمط

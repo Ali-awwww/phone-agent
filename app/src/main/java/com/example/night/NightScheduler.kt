@@ -12,7 +12,7 @@ import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
 
 /**
- * وكيل الهاتف v1.0.22 — الدفعة 2 (الوكيل الليلي): جدولة العمل الليلي.
+ * Agent ai v1.0.22 — الدفعة 2 (الوكيل الليلي): جدولة العمل الليلي.
  *
  * طبقتان كما في الخطة §6 (لأن WorkManager وحده لا يضمن وقتاً دقيقاً تحت
  * Doze، وXOS يقتل الخلفية بقوة):

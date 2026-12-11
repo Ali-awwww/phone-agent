@@ -287,7 +287,7 @@ class ScreenVerifier(
                     PreExecutionCheck(
                         allowed = false,
                         verificationStatus = StepVerificationStatus.VERIFICATION_FAILED,
-                        reasonAr = "إذن «تعديل إعدادات النظام» غير ممنوح — افتح الإعدادات ← التطبيقات ← وصول خاص ← تعديل إعدادات النظام وفعّله لوكيل الهاتف."
+                        reasonAr = "إذن «تعديل إعدادات النظام» غير ممنوح — افتح الإعدادات ← التطبيقات ← وصول خاص ← تعديل إعدادات النظام وفعّله لـ Agent ai."
                     )
                 } else {
                     PreExecutionCheck(

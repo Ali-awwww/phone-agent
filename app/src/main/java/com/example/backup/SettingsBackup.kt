@@ -171,7 +171,7 @@ object SettingsBackupCodec {
             return err("الملف يحمل حقولًا غير معروفة (${unknownTop.joinToString("، ")}) — رُفض حفاظًا على بياناتك.")
         }
         if (root.optString("format") != FORMAT) {
-            return err("هذا ليس ملف نسخ احتياطي من «وكيل الهاتف» (علامة الصيغة غير مطابقة).")
+            return err("هذا ليس ملف نسخ احتياطي من «Agent ai» (علامة الصيغة غير مطابقة).")
         }
         val version = root.opt("version")
         if (version !is Number || version.toDouble() != version.toLong().toDouble()) {

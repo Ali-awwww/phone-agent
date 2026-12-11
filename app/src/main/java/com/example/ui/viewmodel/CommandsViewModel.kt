@@ -1728,14 +1728,14 @@ class CommandsViewModel(
                         // v1.0.31 (P0-4): the captured tree is the agent's
                         // own overlay — never send its labels to Gemini
                         // as "the screen".
-                        "الشاشة الحالية هي شاشة وكيل الهاتف نفسه — لا عناصر تطبيق آخر ظاهرة."
+                        "الشاشة الحالية هي شاشة Agent ai نفسه — لا عناصر تطبيق آخر ظاهرة."
                     } else if (privacyPreferences.isPrivacyModeEnabled()) {
                         ScreenStateBridge.getService()?.captureCurrentScreen()?.toMinimalPrivacyPromptText()
                             ?: "سياق مقتضب (وضع الخصوصية مفعّل)"
                     } else {
                         ScreenStateBridge.getService()?.captureCurrentScreen()
                             ?.toCompactPromptText()
-                            ?: "داخل تطبيق وكيل الهاتف (خدمة إمكانية الوصول غير مفعلة حالياً)"
+                            ?: "داخل تطبيق Agent ai (خدمة إمكانية الوصول غير مفعلة حالياً)"
                     }
 
                     val memoryContext = if (privacyPreferences.isPrivacyModeEnabled()) {
@@ -2161,9 +2161,9 @@ class CommandsViewModel(
             }
             val opened = runCatching { appContext.startActivity(grantIntent) }.isSuccess
             val reply = if (opened) {
-                "لضبط السطوع مباشرة أحتاج إذن «تعديل إعدادات النظام». فتحت لك شاشة منحه — فعّله لوكيل الهاتف ثم أعد الأمر."
+                "لضبط السطوع مباشرة أحتاج إذن «تعديل إعدادات النظام». فتحت لك شاشة منحه — فعّله لـ Agent ai ثم أعد الأمر."
             } else {
-                "لضبط السطوع مباشرة أحتاج إذن «تعديل إعدادات النظام» — افتح الإعدادات ← التطبيقات ← وصول خاص ← تعديل إعدادات النظام، وفعّله لوكيل الهاتف ثم أعد الأمر."
+                "لضبط السطوع مباشرة أحتاج إذن «تعديل إعدادات النظام» — افتح الإعدادات ← التطبيقات ← وصول خاص ← تعديل إعدادات النظام، وفعّله لـ Agent ai ثم أعد الأمر."
             }
             actionLogRepository.logAction(
                 title = "ضبط السطوع محلياً — الإذن غير ممنوح",
@@ -4394,7 +4394,7 @@ class CommandsViewModel(
         val indexedText = effectiveObservation.toIndexedPromptText()
         val liveSummary = buildString {
             if (isOwnOverlay) {
-                appendLine("الشاشة الحالية هي شاشة وكيل الهاتف نفسه — لا عناصر تطبيق آخر ظاهرة.")
+                appendLine("الشاشة الحالية هي شاشة Agent ai نفسه — لا عناصر تطبيق آخر ظاهرة.")
             } else {
                 appendLine(snapshot.toCompactPromptText())
             }
@@ -5086,7 +5086,7 @@ class CommandsViewModel(
                         // v1.0.31 (P0-4): an own-package tree is the
                         // overlay, not the app — never quote its labels.
                         isOwnPackageObservation(liveSnapshot.packageName, appContext.packageName) ->
-                            "الشاشة الحالية هي شاشة وكيل الهاتف نفسه — لا عناصر تطبيق آخر ظاهرة."
+                            "الشاشة الحالية هي شاشة Agent ai نفسه — لا عناصر تطبيق آخر ظاهرة."
                         else -> liveSnapshot.toCompactPromptText()
                     }
                     val replanMeta = try {

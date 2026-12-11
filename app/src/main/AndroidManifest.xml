@@ -111,7 +111,7 @@
             android:value="true" />
         <meta-data
             android:name="com.ali.theme.APP_NAME"
-            android:value="وكيل الهاتف" />
+            android:value="Agent ai" />
 
         <activity
             android:name=".MainActivity"
@@ -186,7 +186,7 @@
             </intent-filter>
         </service>
 
-        <!-- خدمة إمكانية الوصول لوكيل الهاتف -->
+        <!-- خدمة إمكانية الوصول لـ Agent ai -->
         <service
             android:name=".service.PhoneAgentAccessibilityService"
             android:exported="false"

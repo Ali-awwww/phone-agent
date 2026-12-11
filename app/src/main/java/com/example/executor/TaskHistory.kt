@@ -123,7 +123,7 @@ object TaskHistory {
      */
     fun reportAr(entry: TaskHistoryEntry, formatTime: (Long) -> String): String {
         val sb = StringBuilder()
-        sb.appendLine("تقرير مهمة — وكيل الهاتف")
+        sb.appendLine("تقرير مهمة — Agent ai")
         sb.appendLine(
             "الأمر: " + SensitiveDataScrubber.scrub(
                 entry.commandAr ?: "غير مسجل (مهمة قبل 1.0.57)"

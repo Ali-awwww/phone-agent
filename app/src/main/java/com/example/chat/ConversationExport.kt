@@ -55,7 +55,7 @@ object ConversationExport {
         val sorted = messages.sortedBy { it.createdAtMs }
         if (sorted.isEmpty()) {
             val text = buildString {
-                appendLine("محادثة وكيل الهاتف")
+                appendLine("محادثة Agent ai")
                 appendLine("تاريخ التصدير: ${formatTime(exportedAtMs)}")
                 appendLine("لا رسائل في المحادثة بعد — لا شيء لتصديره.")
             }.trimEnd()
@@ -109,7 +109,7 @@ object ConversationExport {
         exportedAtMs: Long,
         formatTime: (Long) -> String
     ): String = buildString {
-        appendLine("محادثة وكيل الهاتف")
+        appendLine("محادثة Agent ai")
         appendLine("تاريخ التصدير: ${formatTime(exportedAtMs)}")
         appendLine(
             "الرسائل المصدَّرة: ${included.size} من $loadedCount رسالة محمّلة"

@@ -78,7 +78,7 @@ class TaskExecutionService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("وكيل الهاتف يعمل")
+            .setContentTitle("Agent ai يعمل")
             .setContentText(title)
             .setContentIntent(pending)
             .setOngoing(true)

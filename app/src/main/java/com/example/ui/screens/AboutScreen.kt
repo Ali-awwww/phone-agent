@@ -1,4 +1,4 @@
-// شاشة «حول وكيل الهاتف»: الإصدار، سجل تغييرات بلغة بسيطة،
+// شاشة «حول Agent ai»: الإصدار، سجل تغييرات بلغة بسيطة،
 // تصدير سجل الأعطال (منقّى من الأسرار) للمشاركة، وتصدير/استيراد
 // نسخة احتياطية واحدة JSON (ثيم + تفضيلات + حقائق + إجراءات
 // متعلَّمة). لا جمع بيانات جديد: كل شيء محلي ويخرج فقط بفعل صريح.
@@ -87,6 +87,13 @@ import com.example.ui.components.DialogDangerAction
 private data class ChangelogEntry(val version: String, val textAr: String)
 
 private val CHANGELOG = listOf(
+    ChangelogEntry(
+        "1.0.82",
+        "اسم جديد: صار اسم التطبيق «Agent ai» في كل " +
+            "مكان — الأيقونة والعناوين والإشعارات " +
+            "والودجت والدليل. لا شيء آخر تغيّر: بياناتك " +
+            "وإعداداتك كما هي، والتثبيت فوق الحالي."
+    ),
     ChangelogEntry(
         "1.0.81",
         "«سرعة القرار» بلا مساس بقيمة النموذج: النموذج " +
@@ -755,7 +762,7 @@ fun AboutScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 ScreenIntro(
-                    title = "حول وكيل الهاتف",
+                    title = "حول Agent ai",
                     shortLine = "مساعد يستخدم هاتفك كالإنسان بسهم " +
                         "ظاهر، وتقدر تستلم التحكم منه في أي لحظة"
                 )
@@ -898,7 +905,7 @@ fun AboutScreen(
                                     type = "text/plain"
                                     putExtra(
                                         Intent.EXTRA_SUBJECT,
-                                        "تقرير مشكلة — وكيل الهاتف"
+                                        "تقرير مشكلة — Agent ai"
                                     )
                                     putExtra(Intent.EXTRA_TEXT, preview)
                                 }
@@ -1558,7 +1565,7 @@ fun AboutScreen(
                             val records = DiagnosticsStore(context).crashes()
                             val text = buildString {
                                 appendLine(
-                                    "سجل أعطال وكيل الهاتف — الإصدار " +
+                                    "سجل أعطال Agent ai — الإصدار " +
                                         "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
                                 )
                                 records.forEach { record ->
@@ -1574,7 +1581,7 @@ fun AboutScreen(
                             }
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, "سجل أعطال وكيل الهاتف")
+                                putExtra(Intent.EXTRA_SUBJECT, "سجل أعطال Agent ai")
                                 putExtra(Intent.EXTRA_TEXT, text)
                             }
                             context.startActivity(

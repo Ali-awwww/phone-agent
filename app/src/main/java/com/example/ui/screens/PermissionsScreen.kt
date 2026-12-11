@@ -504,7 +504,7 @@ fun PermissionsScreen(
                             title = if (guidedSaved.started) {
                                 "إعداد أول تشغيل موجَّه"
                             } else {
-                                "أهلًا بك في وكيل الهاتف"
+                                "أهلًا بك في Agent ai"
                             },
                             icon = Icons.Rounded.AutoAwesome,
                             subtitle = if (guidedSaved.later) {
@@ -847,7 +847,7 @@ fun PermissionsScreen(
                         text = "1. اضغط على «تفعيل الآن» بجانب خدمة " +
                             "إمكانية الوصول.\n" +
                             "2. اختر «التطبيقات المثبتة» أو ابحث عن " +
-                            "«وكيل الهاتف - المساعد الذكي».\n" +
+                            "«Agent ai - المساعد الذكي».\n" +
                             "3. فعّل المفتاح ثم اضغط «سماح» للتأكيد.\n" +
                             "4. عد للتطبيق وستتغير الحالة تلقائيًا " +
                             "إلى «مفعّل»."

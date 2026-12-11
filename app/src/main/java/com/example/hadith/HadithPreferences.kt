@@ -13,7 +13,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * وكيل الهاتف v1.0.29 (36): تفضيلات حديث اليوم + سجل آخر إشعار.
+ * Agent ai v1.0.29 (36): تفضيلات حديث اليوم + سجل آخر إشعار.
  *
  * SharedPreferences خاصة بالتطبيق على نمط NightPreferences نفسه
  * (ملف خاص MODE_PRIVATE + StateFlow + مستمع تغييرات + كتابة

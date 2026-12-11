@@ -483,7 +483,7 @@ fun ChatMessageBubble(
     isFavoriteCommand: Boolean = false,
     onToggleFavoriteCommand: ((String) -> Unit)? = null,
     // 1.0.70: ترويسة المرسل عند تغيّر المتحدث فقط — لا تكرار
-    // «وكيل الهاتف» على كل فقاعة متتالية (تنظيف شاشة الأوامر).
+    // «Agent ai» على كل فقاعة متتالية (تنظيف شاشة الأوامر).
     showSenderHeader: Boolean = true
 ) {
     val isUser = message.sender == ChatSender.USER.name
@@ -557,7 +557,7 @@ fun ChatMessageBubble(
                                 ChatMessageType.STOPPED -> "إيقاف المهمة"
                                 ChatMessageType.SCREEN_READ -> "قراءة الشاشة الفعلية"
                                 ChatMessageType.GAME_STATUS -> "محرك اللعب العام"
-                                else -> "وكيل الهاتف"
+                                else -> "Agent ai"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,

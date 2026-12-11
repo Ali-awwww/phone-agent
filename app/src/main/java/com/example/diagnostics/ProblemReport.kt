@@ -43,7 +43,7 @@ object ProblemReport {
 
     fun build(data: ProblemReportData, formatTime: (Long) -> String): String {
         val sb = StringBuilder()
-        sb.appendLine("تقرير مشكلة — وكيل الهاتف")
+        sb.appendLine("تقرير مشكلة — Agent ai")
         sb.appendLine(
             "الإصدار: ${data.versionName} (بناء ${data.versionCode})"
         )

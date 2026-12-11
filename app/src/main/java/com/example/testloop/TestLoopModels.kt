@@ -113,7 +113,7 @@ data class TestReport(
         val seconds = aliveSeconds % 60
         val aliveText = if (minutes > 0) "$minutes د $seconds ث" else "$seconds ث"
         return buildString {
-            appendLine("تقرير اختبار تطبيق — وكيل الهاتف")
+            appendLine("تقرير اختبار تطبيق — Agent ai")
             appendLine("التطبيق: ${target.label} (${target.packageName})")
             appendLine("إصدار التطبيق: $version")
             appendLine("النتيجة: ${outcome.labelAr}")

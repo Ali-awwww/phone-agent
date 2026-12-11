@@ -103,7 +103,7 @@ object PermissionHelper {
             AgentPermissionItem(
                 type = AgentPermissionType.MICROPHONE,
                 titleAr = "الميكروفون (RECORD_AUDIO)",
-                explanationAr = "يسمح لك بالتحدث إلى «وكيل الهاتف» بالعربية وإجراء محادثات صوتية مباشرة دون الحاجة للكتابة.",
+                explanationAr = "يسمح لك بالتحدث إلى «Agent ai» بالعربية وإجراء محادثات صوتية مباشرة دون الحاجة للكتابة.",
                 isGranted = ContextCompat.checkSelfPermission(
                     context,
                     Manifest.permission.RECORD_AUDIO

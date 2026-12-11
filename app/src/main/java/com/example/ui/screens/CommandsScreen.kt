@@ -882,7 +882,7 @@ fun CommandsScreen(
                                 Text(
                                     text = "يُسقط النظام إذن الخدمة " +
                                         "تلقائياً بعد تثبيت التحديث. " +
-                                        "فعّل خدمة «وكيل الهاتف - " +
+                                        "فعّل خدمة «Agent ai - " +
                                         "المساعد الذكي» لتشغيل الوكيل " +
                                         "وقراءة الشاشة وتنفيذ الأوامر.",
                                     style = MaterialTheme.typography
@@ -1164,7 +1164,7 @@ fun CommandsScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "أهلاً بك في دردشة وكيل الهاتف",
+                                    text = "أهلاً بك في دردشة Agent ai",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = AppleTextPrimary
@@ -1745,7 +1745,7 @@ fun CommandsScreen(
                     type = "text/plain"
                     putExtra(
                         android.content.Intent.EXTRA_SUBJECT,
-                        "محادثة وكيل الهاتف"
+                        "محادثة Agent ai"
                     )
                     putExtra(android.content.Intent.EXTRA_TEXT, export.text)
                 }

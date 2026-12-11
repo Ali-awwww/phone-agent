@@ -76,7 +76,7 @@ fun AppLockScreen(
                 modifier = Modifier.size(56.dp)
             )
             Text(
-                "وكيل الهاتف مقفل",
+                "Agent ai مقفل",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = AppleTextPrimary,

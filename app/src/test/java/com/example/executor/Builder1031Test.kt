@@ -38,7 +38,7 @@ class Builder1031Test {
 
     private fun overlayObservation(): GameScreenObservation {
         val labels = listOf(
-            "وكيل الهاتف", "إيقاف مؤقت", "إيقاف", "أكمل بنفسي",
+            "Agent ai", "إيقاف مؤقت", "إيقاف", "أكمل بنفسي",
             "إغلاق شريط الدردشة", "تحدث بالصوت", "إرسال"
         )
         return GameScreenObservation(
@@ -164,11 +164,11 @@ class Builder1031Test {
     // as "the screen": its text is stripped, never quoted.
     @Test
     fun `R5 own-package observation is detected and its text never reaches a prompt`() {
-        val summary = "التطبيق الحالي: $ownPackage\nالنصوص الظاهرة: وكيل الهاتف | إرسال\nالأزرار القابلة للنقر: إيقاف مؤقت | إيقاف"
+        val summary = "التطبيق الحالي: $ownPackage\nالنصوص الظاهرة: Agent ai | إرسال\nالأزرار القابلة للنقر: إيقاف مؤقت | إيقاف"
         assertTrue(isOwnPackageObservation(ownPackage, ownPackage))
         assertFalse(isOwnPackageObservation(gamePackage, ownPackage))
         val safe = sanitizeScreenSummaryForPrompt(summary, ownPackage, ownPackage)
-        assertFalse(safe.contains("وكيل الهاتف"))
+        assertFalse(safe.contains("Agent ai"))
         assertFalse(safe.contains("إرسال"))
         assertFalse(safe.contains("إيقاف مؤقت"))
         assertEquals(summary, sanitizeScreenSummaryForPrompt(summary, gamePackage, ownPackage))

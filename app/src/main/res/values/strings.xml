@@ -1,8 +1,8 @@
 <resources>
-    <string name="app_name">وكيل الهاتف</string>
-    <string name="accessibility_service_label">وكيل الهاتف - المساعد الذكي</string>
-    <string name="accessibility_service_summary">يسمح لوكيل الهاتف بقراءة محتوى الشاشة والضغط على الأزرار نيابة عنك بموافقتك.</string>
-    <string name="accessibility_service_description">يستخدم تطبيق «وكيل الهاتف» خدمة إمكانية الوصول فقط لتنفيذ الأوامر التي تطلبها بالصوت أو النص خطوة بخطوة، والتحقق من محتوى الشاشة قبل الانتقال للخطوة التالية، وتلخيص التطبيقات الجديدة، مع طلب موافقتك قبل أي إجراء حساس. لا يتم إرسال بيانات كلمات المرور أو الدفع.</string>
+    <string name="app_name">Agent ai</string>
+    <string name="accessibility_service_label">Agent ai - المساعد الذكي</string>
+    <string name="accessibility_service_summary">يسمح لـ Agent ai بقراءة محتوى الشاشة والضغط على الأزرار نيابة عنك بموافقتك.</string>
+    <string name="accessibility_service_description">يستخدم تطبيق «Agent ai» خدمة إمكانية الوصول فقط لتنفيذ الأوامر التي تطلبها بالصوت أو النص خطوة بخطوة، والتحقق من محتوى الشاشة قبل الانتقال للخطوة التالية، وتلخيص التطبيقات الجديدة، مع طلب موافقتك قبل أي إجراء حساس. لا يتم إرسال بيانات كلمات المرور أو الدفع.</string>
 
     <!-- أسماء التبويبات -->
     <string name="nav_commands">المحادثة</string>
@@ -13,7 +13,7 @@
     <string name="nav_permissions">الأذونات</string>
 
     <!-- ودجت الشاشة الرئيسية واختصارات الأيقونة -->
-    <string name="widget_description">ودجت وكيل الهاتف: أمر سريع وأمر صوتي وحالة الوكيل</string>
+    <string name="widget_description">ودجت Agent ai: أمر سريع وأمر صوتي وحالة الوكيل</string>
     <string name="widget_status_ready">جاهز لأمرك</string>
     <string name="widget_quick">أمر سريع</string>
     <string name="widget_quick_description">أمر سريع: فتح المحادثة جاهزًا للكتابة</string>
@@ -63,7 +63,7 @@
     <!-- المساعد الافتراضي (v1.0.29، البند 32) -->
     <string name="assistant_role_title">المساعد الافتراضي</string>
     <string name="assistant_role_subtitle">الضغط المطوّل على زر الرئيسية يفتح الوكيل</string>
-    <string name="assistant_role_desc">عيّن وكيل الهاتف مساعداً افتراضياً لجهازك ليفتح بالضغط المطوّل على زر الرئيسية، دون الحاجة لفتح التطبيق أولاً.</string>
+    <string name="assistant_role_desc">عيّن Agent ai مساعداً افتراضياً لجهازك ليفتح بالضغط المطوّل على زر الرئيسية، دون الحاجة لفتح التطبيق أولاً.</string>
     <string name="assistant_role_limit_note">لا يمكن للتطبيق منح نفسه هذا الدور — تختاره أنت مرة واحدة من إعدادات النظام (الإعدادات ← التطبيقات ← التطبيقات الافتراضية ← تطبيق المساعد الرقمي).</string>
     <string name="assistant_role_set_button">تعيين كمساعد افتراضي</string>
     <string name="assistant_role_open_settings_button">فتح إعدادات التطبيقات الافتراضية</string>
@@ -158,8 +158,8 @@
     <string name="testloop_teach_cancel_run">إيقاف التشغيل</string>
 
     <!-- قناة الإشعارات -->
-    <string name="notification_channel_reminders_name">تذكيرات وكيل الهاتف</string>
-    <string name="notification_channel_reminders_desc">إشعارات التذكيرات والمواعيد التي يضبطها وكيل الهاتف</string>
+    <string name="notification_channel_reminders_name">تذكيرات Agent ai</string>
+    <string name="notification_channel_reminders_desc">إشعارات التذكيرات والمواعيد التي يضبطها Agent ai</string>
     <string name="notification_channel_hadith_name">حديث اليوم</string>
     <string name="notification_channel_hadith_desc">حديث نبوي واحد كل صباح مع مصدره</string>
 

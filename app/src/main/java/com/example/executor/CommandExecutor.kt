@@ -545,7 +545,7 @@ class CommandExecutor(
         val calendar = Calendar.getInstance()
         val hour = step.hour ?: calendar.get(Calendar.HOUR_OF_DAY)
         val minute = step.minute ?: calendar.get(Calendar.MINUTE)
-        val label = step.targetQueryOrText.ifBlank { "منبه وكيل الهاتف" }
+        val label = step.targetQueryOrText.ifBlank { "منبه Agent ai" }
 
         val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
             putExtra(AlarmClock.EXTRA_HOUR, hour)
@@ -840,7 +840,7 @@ class CommandExecutor(
             return false to "لم أفهم مستوى السطوع المطلوب (مثال: سطوع 70%)."
         }
         if (!Settings.System.canWrite(context)) {
-            return false to "لضبط السطوع مباشرة أحتاج إذن «تعديل إعدادات النظام» — افتح الإعدادات ← التطبيقات ← وصول خاص ← تعديل إعدادات النظام، وفعّله لوكيل الهاتف ثم أعد المحاولة."
+            return false to "لضبط السطوع مباشرة أحتاج إذن «تعديل إعدادات النظام» — افتح الإعدادات ← التطبيقات ← وصول خاص ← تعديل إعدادات النظام، وفعّله لـ Agent ai ثم أعد المحاولة."
         }
         val resolver = context.contentResolver
         val currentSystem = runCatching {

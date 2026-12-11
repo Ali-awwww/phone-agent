@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- ودجت وكيل الهاتف: عنوان + حالة + أمر سريع/صوتي.
+<!-- ودجت Agent ai: عنوان + حالة + أمر سريع/صوتي.
      أهداف لمس لا تقل عن 52dp، عربي RTL، وصف محتوى لكل زر. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"

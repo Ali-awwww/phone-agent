@@ -63,7 +63,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * تصوير شاشات وكيل الهاتف على JVM بلا محاكي: Robolectric بوضع الرسوم
+ * تصوير شاشات Agent ai على JVM بلا محاكي: Robolectric بوضع الرسوم
  * الأصلي (Native Graphics) يرسم Compose فعليًا ويحفظ PNG.
  *
  * لماذا لا Paparazzi؟ جُرّب في هذه الجولة (2026-12-11): 1.3.4 مبني
@@ -607,7 +607,7 @@ class PhoneAgentScreenshotsTest {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodes(
                 androidx.compose.ui.test.hasText(
-                    "تقرير مشكلة — وكيل الهاتف", substring = true
+                    "تقرير مشكلة — Agent ai", substring = true
                 )
             ).fetchSemanticsNodes().isNotEmpty()
         }

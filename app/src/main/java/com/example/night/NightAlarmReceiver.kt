@@ -10,7 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * وكيل الهاتف v1.0.22 — الدفعة 2: مستقبِل منبه 03:00 الليلي (فحص N1).
+ * Agent ai v1.0.22 — الدفعة 2: مستقبِل منبه 03:00 الليلي (فحص N1).
  *
  * يطلقه منبه دقيق واحد (NightScheduler) — لا WorkManager هنا، لأن
  * Doze يؤجل العمل الدوري ساعات، والتذكير الفائت حساس للوقت.

@@ -501,7 +501,7 @@ object AgentHealth {
         dateAr: (Long) -> String
     ): String {
         val lines = mutableListOf<String>()
-        lines += "تقرير صحة وكيل الهاتف"
+        lines += "تقرير صحة Agent ai"
         lines += "وقت الفحص: ${dateAr(report.generatedAtMs)}"
         lines += "الخلاصة: ${report.summaryLineAr()} — " +
             report.headlineAr()

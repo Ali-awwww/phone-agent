@@ -394,7 +394,7 @@ fun MiniChatBarShowcaseCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "وكيل الهاتف",
+                    text = "Agent ai",
                     style = MaterialTheme.typography.labelSmall,
                     color = AppleTextSecondary,
                     fontWeight = FontWeight.Bold,
