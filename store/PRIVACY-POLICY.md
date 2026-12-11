@@ -1,0 +1,23 @@
+# سياسة خصوصية Agent ai — مسودة (2026-12-12)
+
+مسودة من وقائع التطبيق الفعلية، تُنشر على رابط عام قبل أي تقديم متجر بقرار علي. لا ادعاءات تسويقية.
+
+## العربية
+Agent ai وكيل هاتف يعمل على جهازك. لا حسابات لدينا، ولا خوادم خاصة بنا، ولا إعلانات، ولا بيع بيانات.
+
+- **ما يبقى على جهازك**: محادثتك، سجل مهامك، ذاكرة الوكيل وعاداته، إعداداتك وثيماتك، ومفاتيح مزوّدي الذكاء التي تضيفها (محفوظة مشفرة على الجهاز). النسخ الاحتياطي السحابي للنظام مستبعد بقواعد صارمة داخل التطبيق.
+- **ما يخرج من جهازك وبطلبك**: نص أمرك وملاحظة الشاشة اللازمة لتنفيذه (نصوص عناصر ظاهرة، ولقطة عند الحاجة للقرار) تُرسل إلى مزوّد الذكاء الذي تختاره أنت (مثل Gemini عبر Firebase AI Logic، أو Groq/OpenRouter/مزوّد مخصص بمفتاحك) ليقرر الخطوة التالية. إن فعّلت موصّل MCP يختاره أنت، تُرسل وسائط النداء إلى خادمه بموافقتك. الأوامر الصوتية قد تعالجها خدمة التعرف على الكلام في جهازك/نظامك. تخضع هذه المعالجة لسياسات تلك الجهات.
+- **الأذونات**: إمكانية الوصول لقراءة الشاشة وتنفيذ ضغطاتك المطلوبة، التراكب لزر الإيقاف العائم، الميكروفون للأوامر الصوتية وكلمة التنبيه على الجهاز، الإشعارات والمنبهات لتذكيراتك، وإحصائيات الاستخدام وقائمة التطبيقات لتنظيم تطبيقاتك إن فعّلتها. كل إذن اختياري بضغطتك ويُعطَّل من إعدادات النظام متى شئت.
+- **الحذف**: احذف بيانات الأقسام من داخل التطبيق (ذاكرة/سجلات/محادثة) واضبط مدة الاحتفاظ بالسجلات، أو احذف التطبيق فيُحذف ما على الجهاز. تصدير النسخة الاحتياطية أو المحادثة لا يحدث إلا بضغطتك.
+- **الأطفال**: التطبيق أداة إنتاجية للبالغين وليس موجهًا للأطفال.
+- **التواصل**: عبر صفحة المشروع على GitHub.
+
+## English
+Agent ai is a phone agent that runs on your device. We have no accounts, no servers of our own, no ads, and we do not sell data.
+
+- **What stays on your device**: your conversation, task history, the agent's memory and habits, your settings and themes, and any AI provider keys you add (stored encrypted on-device). System cloud backup is excluded by strict in-app rules.
+- **What leaves your device, at your request**: your command text and the screen observation needed to carry it out (visible element text, and a screenshot when needed for a decision) are sent to the AI provider you choose (e.g. Gemini via Firebase AI Logic, or Groq/OpenRouter/a custom provider with your key) so it can decide the next step. If you enable an MCP connector you chose, call arguments go to its server with your approval. Voice commands may be processed by your device's speech-recognition service. That processing is governed by those providers' policies.
+- **Permissions**: Accessibility to read the screen and perform the taps you asked for, overlay for the floating stop control, microphone for voice commands and on-device wake word, notifications and alarms for your reminders, and usage stats / app list to organize your apps if you enable them. Each permission is optional, granted by you, and revocable in system settings.
+- **Deletion**: delete section data inside the app (memory/logs/conversation), set log retention, or uninstall to remove on-device data. Backup or conversation export happens only when you tap it.
+- **Children**: a productivity tool for adults, not directed at children.
+- **Contact**: via the project page on GitHub.
