@@ -608,7 +608,8 @@ class CommandsViewModel(
                 taskSurvivalStore.loadInterrupted()?.let { interrupted ->
                     _state.update { it.copy(interruptedTaskAr = interrupted.describeAr()) }
                     chatHistoryRepository.addAgentMessage(
-                        interrupted.describeAr() + " قل «أكمل المهمة» للإعادة أو «تجاهل» للإلغاء.",
+                        interrupted.describeAr() +
+                            " لن أستأنف تلقائيًا — اختر «استئناف آمن» أو «إلغاء المهمة» في البطاقة.",
                         ChatMessageType.TEXT
                     )
                 }
@@ -4977,13 +4978,17 @@ class CommandsViewModel(
         com.example.service.TaskExecutionService.start(
             appContext, "ينفّذ: ${currentState.plan.originalCommand}"
         )
+        val survivalStartedAtMs = System.currentTimeMillis()
+        val confirmedStepsAr = mutableListOf<String>()
         taskSurvivalStore.saveRunning(
             com.example.executor.InterruptedTask(
                 commandAr = currentState.plan.originalCommand,
                 stepNumber = 1,
                 totalSteps = currentState.plan.steps.size.coerceAtLeast(1),
-                startedAtMs = System.currentTimeMillis(),
-                updatedAtMs = System.currentTimeMillis()
+                startedAtMs = survivalStartedAtMs,
+                updatedAtMs = survivalStartedAtMs,
+                unconfirmedStepAr = currentState.plan.steps
+                    .firstOrNull()?.titleAr.orEmpty()
             )
         )
         executionJob = viewModelScope.launch {
@@ -5114,8 +5119,10 @@ class CommandsViewModel(
                             commandAr = plan.originalCommand,
                             stepNumber = step.stepNumber,
                             totalSteps = steps.size,
-                            startedAtMs = System.currentTimeMillis(),
-                            updatedAtMs = System.currentTimeMillis()
+                            startedAtMs = survivalStartedAtMs,
+                            updatedAtMs = System.currentTimeMillis(),
+                            confirmedStepsAr = confirmedStepsAr.toList(),
+                            unconfirmedStepAr = step.titleAr
                         )
                     )
                     // 1.0.66: ساعات الهدوء تكتم سرد الخطوات
@@ -5342,6 +5349,40 @@ class CommandsViewModel(
                     )
                     _state.update { it.copy(uiState = CommandsUiState.PlanActive(plan)) }
 
+                    // 1.0.90 استئناف آمن: المؤكد فقط ما نجح
+                    // وتحقّق؛ غيره يبقى غير مؤكد في اللقطة حتى
+                    // لا يُكرَّر حساس مؤكد ولا يُفترض معلّق.
+                    if (outcome.success && outcome.verification.verified) {
+                        val confirmedTitle = if (
+                            step.requiresApproval || stepApprovalToken != null
+                        ) {
+                            "حساسة مؤكدة: ${step.titleAr}"
+                        } else {
+                            step.titleAr
+                        }
+                        if (confirmedTitle !in confirmedStepsAr) {
+                            confirmedStepsAr.add(confirmedTitle)
+                        }
+                    }
+                    taskSurvivalStore.saveRunning(
+                        com.example.executor.InterruptedTask(
+                            commandAr = plan.originalCommand,
+                            stepNumber = step.stepNumber,
+                            totalSteps = steps.size,
+                            startedAtMs = survivalStartedAtMs,
+                            updatedAtMs = System.currentTimeMillis(),
+                            confirmedStepsAr = confirmedStepsAr.toList(),
+                            unconfirmedStepAr = if (
+                                outcome.success && outcome.verification.verified
+                            ) {
+                                steps.drop(index + 1).firstOrNull {
+                                    it.status == StepStatus.PENDING
+                                }?.titleAr.orEmpty()
+                            } else {
+                                step.titleAr
+                            }
+                        )
+                    )
                     when {
                         outcome.success -> {
                             succeededList.add("الخطوة ${step.stepNumber} (${step.titleAr}): ${outcome.messageAr}")
@@ -5661,19 +5702,53 @@ class CommandsViewModel(
         _state.update { it.copy(narrationEnabled = next) }
     }
 
-    /** Slice 3: resume = honest re-run of the interrupted command. */
+    /**
+     * 1.0.90: استئناف آمن باختيار علي فقط — أمر للنموذج يعيد
+     * ملاحظة الشاشة الحالية ويكمل المتبقي دون تكرار المؤكد،
+     * لا إعادة تنفيذ من البداية. اللقطة تبقى حتى يُقبل الأمر
+     * فلو ماتت العملية أثناء التخطيط عادت البطاقة.
+     */
     fun resumeInterruptedTask() {
         val interrupted = taskSurvivalStore.loadInterrupted() ?: return
-        taskSurvivalStore.clear()
         _state.update { it.copy(interruptedTaskAr = null) }
         viewModelScope.launch {
-            executeCommandInternal(interrupted.commandAr, addUserBubble = false)
+            actionLogRepository.logAction(
+                title = "استئناف آمن لمهمة منقطعة: ${interrupted.commandAr}",
+                details = interrupted.describeAr(),
+                status = ActionStatus.PENDING_APPROVAL,
+                actionType = "TASK_RESUME_REQUESTED"
+            )
+            executeCommandInternal(
+                interrupted.resumeCommandAr(), addUserBubble = false
+            )
+            // تنفيذ جديد يكتب لقطته بنفسه؛ إن لم يبدأ تنفيذ
+            // (الهدف متحقق/رفض) لا تبقَ بطاقة قديمة.
+            if (!_state.value.isExecuting &&
+                _state.value.uiState !is CommandsUiState.PlanActive
+            ) {
+                taskSurvivalStore.clear()
+            }
         }
     }
 
     fun dismissInterruptedTask() {
+        val interrupted = taskSurvivalStore.loadInterrupted()
         taskSurvivalStore.clear()
         _state.update { it.copy(interruptedTaskAr = null) }
+        if (interrupted != null) {
+            viewModelScope.launch {
+                actionLogRepository.logAction(
+                    title = "إلغاء مهمة منقطعة: ${interrupted.commandAr}",
+                    details = interrupted.describeAr(),
+                    status = ActionStatus.CANCELLED,
+                    actionType = "TASK_INTERRUPTED_DISMISSED"
+                )
+                chatHistoryRepository.addAgentMessage(
+                    "أُلغيت المهمة المنقطعة «${interrupted.commandAr}» وسُجّل الإلغاء. لم يُستأنف أي إجراء.",
+                    ChatMessageType.TEXT
+                )
+            }
+        }
     }
 
     fun togglePauseResume() {

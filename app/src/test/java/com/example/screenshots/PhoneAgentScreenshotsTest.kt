@@ -2542,6 +2542,73 @@ class PhoneAgentScreenshotsTest {
         fontScale = 1.3f
     )
 
+    // 1.0.90 استئناف آمن: بطاقة مهمة منقطعة بمؤكد وغير
+    // مؤكد — ثيمان متناقضان + خط 1.3 + وصول صفر.
+    private fun interruptedTaskShot(
+        name: String,
+        theme: AliThemeData,
+        fontScale: Float = 1f
+    ) {
+        val task = com.example.executor.InterruptedTask(
+            commandAr = "أرسل ملخص اليوم لأحمد",
+            stepNumber = 3, totalSteps = 4,
+            startedAtMs = 0, updatedAtMs = 0,
+            confirmedStepsAr = listOf(
+                "فتح واتساب", "حساسة مؤكدة: إرسال الرسالة"
+            ),
+            unconfirmedStepAr = "إرفاق الصورة"
+        )
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(2f, fontScale)
+            ) {
+                AliTheme(theme = theme) {
+                    AliScreen {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(16.dp)
+                        ) {
+                            com.example.ui.screens
+                                .InterruptedTaskCard(
+                                    textAr = task.describeAr(),
+                                    onResume = {},
+                                    onDismiss = {}
+                                )
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("interrupted_task_card")
+            .assertExists()
+        composeRule.onNodeWithTag("resume_interrupted_button")
+            .assertExists()
+        composeRule.onNodeWithTag("dismiss_interrupted_button")
+            .assertExists()
+        savePng(name)
+        assertNoA11yViolations(name)
+    }
+
+    @Test
+    fun interruptedTaskCyberpunkDark() = interruptedTaskShot(
+        "interrupted-task-cyberpunk-dark", AliThemes.cyberpunkDark
+    )
+
+    @Test
+    fun interruptedTaskIosLight() = interruptedTaskShot(
+        "interrupted-task-ios-light", AliThemes.iosLight
+    )
+
+    @Test
+    fun interruptedTaskFont130() = interruptedTaskShot(
+        "interrupted-task-font130", AliThemes.deepNight,
+        fontScale = 1.3f
+    )
+
     // 1.0.72: صحة الوكيل — نقص حرج مزروع (ليلي عميق) وكل
     // شيء جاهز (آيفون فاتح) وخط كبير، عبر التجميع النقي نفسه.
     private fun seededHealth(criticalMissing: Boolean):

@@ -19,11 +19,44 @@ data class InterruptedTask(
     val stepNumber: Int,
     val totalSteps: Int,
     val startedAtMs: Long,
-    val updatedAtMs: Long
+    val updatedAtMs: Long,
+    /** عناوين خطوات نجحت وتحققت فقط — لا نتائج ولا أسرار. */
+    val confirmedStepsAr: List<String> = emptyList(),
+    /** عنوان الخطوة التي لم يُؤكد إتمامها عند الانقطاع. */
+    val unconfirmedStepAr: String = ""
 ) {
-    fun describeAr(): String =
-        "توقفت مهمة «$commandAr» عند الخطوة $stepNumber من $totalSteps " +
-            "(ربما أُغلق التطبيق أو قتله النظام). أعيد تنفيذها من البداية؟"
+    fun describeAr(): String {
+        val confirmed = confirmedStepsAr.lastOrNull()
+            ?.let { "آخر خطوة مؤكدة: $it." }
+            ?: "لا خطوة مؤكدة بعد."
+        val unconfirmed = unconfirmedStepAr.takeIf { it.isNotBlank() }
+            ?.let { "غير المؤكد: «$it» — قد يكون تم أو لم يتم." }
+            ?: "لا خطوة معلّقة مسجلة."
+        return "انقطعت مهمة «$commandAr» عند الخطوة $stepNumber من $totalSteps " +
+            "(ربما ماتت العملية أو أُعيد تشغيل الجهاز). $confirmed $unconfirmed " +
+            "الاستئناف يعيد ملاحظة الشاشة الحالية أولًا ولا يكرر المؤكد."
+    }
+
+    /**
+     * أمر استئناف للنموذج صاحب القرار: لا إعادة من البداية ولا
+     * تنفيذ أعمى. الخطوة غير المؤكدة تُعامل كاحتمال لا كواقع،
+     * وأي خطوة حساسة باقية تمر بموافقاتها المعتادة.
+     */
+    fun resumeCommandAr(): String {
+        val confirmed = if (confirmedStepsAr.isEmpty()) {
+            "لا خطوات مؤكدة."
+        } else {
+            confirmedStepsAr.joinToString("؛ ", prefix = "خطوات مؤكدة لا تكررها أبدًا، خاصة الحساسة منها: ")
+        }
+        val unconfirmed = unconfirmedStepAr.takeIf { it.isNotBlank() }
+            ?.let { "الخطوة غير المؤكدة «$it» قد تكون تمت أو لم تتم؛ تحقق منها من الشاشة الحالية قبل أي فعل ولا تفترض نتيجتها." }
+            ?: "لا خطوة معلّقة مسجلة؛ تحقق من الشاشة الحالية أين وصل الهدف."
+        return "استأنف بأمان المهمة المنقطعة التالية دون إعادة تنفيذها من البداية. " +
+            "الهدف الأصلي: «$commandAr». $confirmed $unconfirmed " +
+            "ابدأ بإعادة ملاحظة الشاشة الحالية، ثم قرر ما تبقى فقط؛ " +
+            "إن كان الهدف قد تحقق فأخبرني ولا تنفذ شيئًا. " +
+            "أي إجراء حساس باقٍ يحتاج موافقتي المعتادة، ولا تنفذ بلا ملاحظة حالية."
+    }
 }
 
 object QueuePolicy {
@@ -52,7 +85,14 @@ object NarrationPolicy {
         enabled && nowMs - lastNarratedAtMs >= MIN_GAP_MS
 }
 
-/** SharedPreferences-backed interrupted-task + narration store. */
+/**
+ * SharedPreferences-backed interrupted-task + narration store.
+ *
+ * يُحفظ فقط: الأمر الأصلي، رقم/عدد الخطوات، عناوين الخطوات
+ * المؤكدة (حتى 10، مقصوصة)، وعنوان الخطوة غير المؤكدة، والوقتان.
+ * لا تُحفظ لقطات شاشة ولا نصوص شاشة ولا نتائج موصّلات ولا مفاتيح
+ * ولا كلمات مرور/رموز في هذه اللقطة.
+ */
 class TaskSurvivalStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -64,6 +104,8 @@ class TaskSurvivalStore(context: Context) {
             putInt(KEY_TOTAL, task.totalSteps)
             putLong(KEY_STARTED, task.startedAtMs)
             putLong(KEY_UPDATED, task.updatedAtMs)
+            putString(KEY_CONFIRMED, sanitizeSteps(task.confirmedStepsAr).joinToString("\n"))
+            putString(KEY_UNCONFIRMED, sanitizeStep(task.unconfirmedStepAr))
         }
     }
 
@@ -75,7 +117,11 @@ class TaskSurvivalStore(context: Context) {
             stepNumber = prefs.getInt(KEY_STEP, 1),
             totalSteps = prefs.getInt(KEY_TOTAL, 1),
             startedAtMs = prefs.getLong(KEY_STARTED, 0L),
-            updatedAtMs = prefs.getLong(KEY_UPDATED, 0L)
+            updatedAtMs = prefs.getLong(KEY_UPDATED, 0L),
+            confirmedStepsAr = prefs.getString(KEY_CONFIRMED, null)
+                ?.lines()?.map(::sanitizeStep)?.filter { it.isNotBlank() }
+                ?.takeLast(MAX_CONFIRMED_STEPS).orEmpty(),
+            unconfirmedStepAr = sanitizeStep(prefs.getString(KEY_UNCONFIRMED, "").orEmpty())
         )
     }
 
@@ -86,6 +132,8 @@ class TaskSurvivalStore(context: Context) {
             remove(KEY_TOTAL)
             remove(KEY_STARTED)
             remove(KEY_UPDATED)
+            remove(KEY_CONFIRMED)
+            remove(KEY_UNCONFIRMED)
         }
     }
 
@@ -97,7 +145,17 @@ class TaskSurvivalStore(context: Context) {
         }
     }
 
+    private fun sanitizeSteps(steps: List<String>): List<String> =
+        steps.map(::sanitizeStep).filter { it.isNotBlank() }
+            .takeLast(MAX_CONFIRMED_STEPS)
+
+    private fun sanitizeStep(step: String): String =
+        step.replace(Regex("[\\p{Cc}\\n\\r]"), " ")
+            .replace(Regex("\\s+"), " ").trim().take(MAX_STEP_CHARS)
+
     private companion object {
+        const val MAX_CONFIRMED_STEPS = 10
+        const val MAX_STEP_CHARS = 120
         const val PREFS = "task_survival"
         const val KEY_COMMAND = "command"
         const val KEY_STEP = "step"
@@ -105,5 +163,7 @@ class TaskSurvivalStore(context: Context) {
         const val KEY_STARTED = "started"
         const val KEY_UPDATED = "updated"
         const val KEY_NARRATION = "narration_enabled"
+        const val KEY_CONFIRMED = "confirmed_steps"
+        const val KEY_UNCONFIRMED = "unconfirmed_step"
     }
 }

@@ -52,5 +52,45 @@ class TaskSurvivalTest {
         val task = InterruptedTask("افتح واتساب", 3, 5, 0, 0)
         assertTrue(task.describeAr().contains("3"))
         assertTrue(task.describeAr().contains("5"))
+        assertTrue(task.describeAr().contains("لا خطوة مؤكدة"))
+    }
+
+    @Test fun interruptedCardShowsConfirmedAndUnconfirmed() {
+        val task = InterruptedTask(
+            commandAr = "أرسل ملخص اليوم لأحمد",
+            stepNumber = 3, totalSteps = 4, startedAtMs = 0, updatedAtMs = 0,
+            confirmedStepsAr = listOf(
+                "فتح واتساب", "حساسة مؤكدة: إرسال الرسالة"
+            ),
+            unconfirmedStepAr = "إرفاق الصورة"
+        )
+        val card = task.describeAr()
+        assertTrue(card.contains("آخر خطوة مؤكدة: حساسة مؤكدة: إرسال الرسالة"))
+        assertTrue(card.contains("غير المؤكد: «إرفاق الصورة»"))
+        assertTrue(card.contains("قد يكون تم أو لم يتم"))
+    }
+
+    @Test fun resumeCommandReobservesAndNeverRepeatsConfirmed() {
+        val task = InterruptedTask(
+            commandAr = "أرسل ملخص اليوم لأحمد",
+            stepNumber = 3, totalSteps = 4, startedAtMs = 0, updatedAtMs = 0,
+            confirmedStepsAr = listOf("حساسة مؤكدة: إرسال الرسالة"),
+            unconfirmedStepAr = "إرفاق الصورة"
+        )
+        val cmd = task.resumeCommandAr()
+        assertTrue(cmd.contains("دون إعادة تنفيذها من البداية"))
+        assertTrue(cmd.contains("لا تكررها أبدًا، خاصة الحساسة"))
+        assertTrue(cmd.contains("حساسة مؤكدة: إرسال الرسالة"))
+        assertTrue(cmd.contains("قد تكون تمت أو لم تتم"))
+        assertTrue(cmd.contains("إعادة ملاحظة الشاشة الحالية"))
+        assertTrue(cmd.contains("موافقتي المعتادة"))
+        assertTrue(cmd.contains("إن كان الهدف قد تحقق فأخبرني ولا تنفذ شيئًا"))
+    }
+
+    @Test fun resumeCommandWithoutConfirmedOrPendingIsHonest() {
+        val cmd = InterruptedTask("افتح واتساب", 1, 2, 0, 0).resumeCommandAr()
+        assertTrue(cmd.contains("لا خطوات مؤكدة"))
+        assertTrue(cmd.contains("لا خطوة معلّقة مسجلة"))
+        assertTrue(cmd.contains("إعادة ملاحظة الشاشة الحالية"))
     }
 }

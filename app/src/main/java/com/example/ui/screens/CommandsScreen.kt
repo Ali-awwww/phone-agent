@@ -973,27 +973,14 @@ fun CommandsScreen(
                     queuedCommandsCount = state.queuedCommandsCount
                 )
 
-                // Slice 3: interrupted-task resume banner.
+                // 1.0.90: بطاقة استئناف آمن بعد انقطاع —
+                // لا استئناف تلقائي، والقرار لعلي.
                 state.interruptedTaskAr?.let { interruptedAr ->
-                    Surface(
-                        shape = aliPersonalityShape(16.dp),
-                        color = AppleCardSecondary,
-                        border = aliCardBorderStroke()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(interruptedAr, color = AppleTextPrimary)
-                            Row {
-                                DialogPrimaryAction(
-                                    onClick = { viewModel.resumeInterruptedTask() },
-                                    modifier = Modifier.testTag("resume_interrupted_button")
-                                ) { Text("أكمل المهمة") }
-                                DialogSecondaryAction(
-                                    onClick = { viewModel.dismissInterruptedTask() },
-                                    modifier = Modifier.testTag("dismiss_interrupted_button")
-                                ) { Text("تجاهل") }
-                            }
-                        }
-                    }
+                    InterruptedTaskCard(
+                        textAr = interruptedAr,
+                        onResume = { viewModel.resumeInterruptedTask() },
+                        onDismiss = { viewModel.dismissInterruptedTask() }
+                    )
                 }
 
                 val activeError = state.activeError
@@ -3082,6 +3069,53 @@ private fun NightRunLogRow(
                         color = StatusPending
                     )
                 }
+            }
+        }
+    }
+}
+
+
+/** 1.0.90 بطاقة مهمة منقطعة: مؤكد/غير مؤكد وخيارا علي. */
+@Composable
+internal fun InterruptedTaskCard(
+    textAr: String,
+    onResume: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Surface(
+        shape = aliPersonalityShape(16.dp),
+        color = AppleCardSecondary,
+        border = aliCardBorderStroke(),
+        modifier = Modifier.fillMaxWidth().testTag("interrupted_task_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "مهمة انقطعت — قرارك",
+                style = MaterialTheme.typography.titleMedium,
+                color = AppleTextPrimary
+            )
+            Text(textAr, color = AppleTextPrimary)
+            Text(
+                "لن أستأنف تلقائيًا. الاستئناف الآمن يعيد ملاحظة " +
+                    "الشاشة الحالية ويكمل المتبقي فقط، وأي خطوة " +
+                    "حساسة باقية بموافقتك المعتادة.",
+                style = MaterialTheme.typography.bodySmall,
+                color = AppleTextSecondary
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DialogPrimaryAction(
+                    onClick = onResume,
+                    modifier = Modifier.weight(1f)
+                        .testTag("resume_interrupted_button")
+                ) { Text("استئناف آمن") }
+                DialogSecondaryAction(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f)
+                        .testTag("dismiss_interrupted_button")
+                ) { Text("إلغاء المهمة") }
             }
         }
     }
