@@ -189,7 +189,9 @@ fun CommandsScreen(
     onOpenPermissionsTab: () -> Unit,
     modifier: Modifier = Modifier,
     // v1.0.29 (146): طلب وكيل وارد يستهلكه تبويب المحادثة مرة واحدة.
-    appContainer: com.example.di.AppContainer? = null
+    appContainer: com.example.di.AppContainer? = null,
+    // 1.0.80: مدخل «أول خمس دقائق» من بطاقة الترحيب.
+    onOpenGuidedSetup: () -> Unit = {}
 ) {
     // v1.0.29 (146): طلب وارد (رابط عميق / مشاركة نص) — يُستهلك مرة
     // واحدة عند أول تركيب، ثم تُمسح الخانة فلا يُعاد تنفيذه.
@@ -263,6 +265,39 @@ fun CommandsScreen(
     // المحفوظ مرة واحدة عند التركيب، ويُحفظ عند الإغلاق فلا تعود البطاقة.
     val chatUiPreferences = remember(context) { com.example.ui.ChatUiPreferences(context) }
     var playPromoDismissed by remember { mutableStateOf(chatUiPreferences.isPlayPromoDismissed()) }
+
+    // 1.0.80 «أول خمس دقائق»: تنبيه موت خدمة مهذب مرة
+    // باليوم وبطاقة صباح مرة باليوم — قرارهما في منطق
+    // FirstMinutes النقي، والفحص من موثوقية الخلفية
+    // القائمة عند التركيب والعودة من إعدادات النظام.
+    val firstMinutesStore = remember(context) {
+        com.example.onboarding.FirstMinutesStore(context)
+    }
+    var reliabilityInput by remember {
+        mutableStateOf(
+            com.example.diagnostics
+                .BackgroundReliabilityProbe.probe(context)
+        )
+    }
+    var firstMinutesTick by remember { mutableStateOf(0) }
+    val lifecycleOwner =
+        androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver {
+                _, event ->
+            if (event ==
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME
+            ) {
+                reliabilityInput = com.example.diagnostics
+                    .BackgroundReliabilityProbe.probe(context)
+                firstMinutesTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     // 1.0.61: أوامر مفضلة مثبّتة + بحث في المحادثة.
     // المفضلة تُقرأ مرة عند التركيب وتُحفظ عند كل تغيير؛ النقر على
@@ -995,6 +1030,96 @@ fun CommandsScreen(
 
 
 
+            // 1.0.80: تنبيه موت الخدمة وبطاقة الصباح —
+            // فوق المحادثة حتى لا يضيعا بالتمرير، وكلاهما
+            // مرة باليوم كحد أقصى بقرار المنطق النقي.
+            run {
+                val tick = firstMinutesTick
+                check(tick >= 0)
+                val reliabilitySummary = com.example.diagnostics
+                    .BackgroundReliability.summarize(
+                        com.example.diagnostics
+                            .BackgroundReliability
+                            .evaluate(reliabilityInput)
+                    )
+                val agentWasWorking = messages.isNotEmpty() ||
+                    activeTasks.isNotEmpty() ||
+                    state.morningRoutineApproved
+                val serviceAlert = com.example.onboarding
+                    .ServiceAlertPolicy.decide(
+                        criticalMissing =
+                            reliabilitySummary.criticalMissing,
+                        agentWasWorking = agentWasWorking,
+                        optedOut =
+                            firstMinutesStore.alertOptedOut(),
+                        lastAlertDayKey =
+                            firstMinutesStore.lastAlertDayKey(),
+                        todayKey = com.example.onboarding
+                            .DayKey.today()
+                    )
+                if (serviceAlert != null) {
+                    com.example.ui.components.ServiceAlertBanner(
+                        alert = serviceAlert,
+                        onFix = {
+                            firstMinutesStore
+                                .markAlertShownToday()
+                            com.example.diagnostics
+                                .BackgroundReliabilityProbe
+                                .openSettings(
+                                    context,
+                                    serviceAlert.fixTarget
+                                )
+                            firstMinutesTick++
+                        },
+                        onDismissToday = {
+                            firstMinutesStore
+                                .markAlertShownToday()
+                            firstMinutesTick++
+                        },
+                        onOptOut = {
+                            firstMinutesStore.setAlertOptedOut()
+                            firstMinutesTick++
+                        }
+                    )
+                }
+                val showMorning = com.example.onboarding
+                    .MorningCardPolicy.shouldShow(
+                        routineEnabledByUser =
+                            state.morningRoutineApproved,
+                        hourOfDay = com.example.onboarding
+                            .DayKey.hourNow(),
+                        dismissedDayKey = firstMinutesStore
+                            .morningDismissedDayKey(),
+                        todayKey = com.example.onboarding
+                            .DayKey.today()
+                    )
+                if (showMorning) {
+                    com.example.ui.components.MorningBriefCard(
+                        brief = com.example.onboarding
+                            .MorningCardPolicy.brief(
+                                pendingTaskTitles = activeTasks
+                                    .filter {
+                                        !it.isCompleted &&
+                                            !it.isCancelled
+                                    }
+                                    .map { it.title },
+                                agentReady = reliabilitySummary
+                                    .criticalMissing.isEmpty()
+                            ),
+                        onRunRoutineDraft = {
+                            viewModel.updateInputText(
+                                "الروتين الصباحي"
+                            )
+                        },
+                        onDismissToday = {
+                            firstMinutesStore
+                                .dismissMorningToday()
+                            firstMinutesTick++
+                        }
+                    )
+                }
+            }
+
             // 4) منطقة فقاعات الدردشة + الخطة النشطة + فقاعة التنفيذ الحي ضمن التدفق الطبيعي
             LazyColumn(
                 state = listState,
@@ -1050,6 +1175,15 @@ fun CommandsScreen(
                                     color = AppleTextSecondary,
                                     softWrap = true
                                 )
+                                // 1.0.80: أول خمس دقائق —
+                                // جرّب فهمه وخطته قبل أي إذن.
+                                com.example.ui.components
+                                    .PrimaryAction(
+                                        text = "جرّب أول خمس دقائق",
+                                        onClick = onOpenGuidedSetup,
+                                        testTag =
+                                            "welcome_first_minutes"
+                                    )
                             }
                         }
                     }

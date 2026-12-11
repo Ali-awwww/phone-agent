@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,6 +26,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.ali.theme.AliBottomBar
 import com.ali.theme.AliBottomBarItem
@@ -2458,6 +2462,114 @@ class PhoneAgentScreenshotsTest {
         ),
         fontScale = 1.3f
     )
+
+    // 1.0.80 «أول خمس دقائق»: إبهار بخطة النموذج في
+    // الترحيب، وبطاقات الثقة/التنبيه/الصباح بثيمين
+    // متناقضين + خط 1.3، وتدقيق وصول صفر مخالفات.
+    private fun seededWowPreview() =
+        com.example.onboarding.WowPlanPreview(
+            command = "افتح يوتيوب وابحث عن دروس خط عربي",
+            understandingAr = "فتح يوتيوب والبحث عن دروس خط عربي",
+            steps = listOf(
+                com.example.onboarding.WowPlanStep(
+                    "فتح يوتيوب", false
+                ),
+                com.example.onboarding.WowPlanStep(
+                    "البحث عن «دروس خط عربي»", false
+                ),
+                com.example.onboarding.WowPlanStep(
+                    "عرض أول نتيجة عليك قبل فتحها", true
+                )
+            )
+        )
+
+    @Test
+    fun firstMinutesWowDeepNight() {
+        guidedShot(
+            "first-minutes-wow-deep-night",
+            AliThemes.deepNight,
+            guidedSeed(
+                com.example.onboarding.GuidedSetupStep.WELCOME,
+                com.example.onboarding.GuidedSetupMeasured(
+                    accessibilityEnabled = false,
+                    notificationsEnabled = false,
+                    batteryExempt = false,
+                    backupProviderKeyPresent = false
+                ),
+                com.example.onboarding.GuidedSetupSaved()
+            ).copy(wowPreview = seededWowPreview())
+        )
+        composeRule.onNodeWithTag("wow_plan_card")
+            .assertExists()
+        composeRule.onNodeWithTag("wow_next_permission")
+            .assertExists()
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun FirstMinutesCardsSeeded() {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement =
+                androidx.compose.foundation.layout
+                    .Arrangement.spacedBy(12.dp)
+        ) {
+            com.example.ui.components.MorningBriefCard(
+                brief = com.example.onboarding
+                    .MorningCardPolicy.brief(
+                        pendingTaskTitles = listOf(
+                            "اتصال بأمي", "دواء الصباح"
+                        ),
+                        agentReady = true
+                    ),
+                onRunRoutineDraft = {},
+                onDismissToday = {}
+            )
+            com.example.ui.components.ServiceAlertBanner(
+                alert = com.example.onboarding.ServiceAlert(
+                    fixTarget = com.example.diagnostics
+                        .ReliabilityItemId.ACCESSIBILITY,
+                    messageAr = "خدمة إمكانية الوصول مطفأة — " +
+                        "قد تُقتل مهامه بلا صوت."
+                ),
+                onFix = {},
+                onDismissToday = {},
+                onOptOut = {}
+            )
+            com.example.ui.components.TrustVisibilityCard()
+        }
+    }
+
+    @Test
+    fun firstMinutesCardsIosLight() = directShot(
+        "first-minutes-cards-ios-light",
+        AliThemes.iosLight
+    ) { FirstMinutesCardsSeeded() }
+
+    @Test
+    fun firstMinutesCardsFont130() = directShot(
+        "first-minutes-cards-font130",
+        AliThemes.deepNight,
+        fontScale = 1.3f
+    ) { FirstMinutesCardsSeeded() }
+
+    @Test
+    fun accessibilityAuditFirstMinutes() {
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(2f, 1f)
+            ) {
+                AliTheme(theme = AliThemes.deepNight) {
+                    AliScreen { FirstMinutesCardsSeeded() }
+                }
+            }
+        }
+        assertNoA11yViolations("first-minutes")
+    }
 
     @Test
     fun accessibilityAuditGuidedSetup() {

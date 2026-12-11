@@ -422,7 +422,10 @@ fun PhoneAgentApp(
                                 CommandsScreen(
                                     viewModel = commandsViewModel,
                                     onOpenPermissionsTab = { navigateTo(AgentDestination.Permissions.route) },
-                                    appContainer = appContainer
+                                    appContainer = appContainer,
+                                    onOpenGuidedSetup = {
+                                        navigateTo("guided-setup")
+                                    }
                                 )
                             }
                             composable(AgentDestination.Apps.route) {
@@ -647,6 +650,42 @@ fun PhoneAgentApp(
                                                 AgentDestination
                                                     .Permissions.route
                                             )
+                                        },
+                                        // لحظة الإبهار (1.0.80):
+                                        // النموذج نفسه يفهم
+                                        // ويخطط قبل أي إذن —
+                                        // معاينة بلا تنفيذ،
+                                        // ولا مهمة بلا نموذج.
+                                        onWowPlan = { command ->
+                                            val apps = runCatching {
+                                                appContainer
+                                                    .appOrganizer
+                                                    .loadInstalledApps(
+                                                        emptyMap()
+                                                    )
+                                                    .map { it.label }
+                                            }.getOrDefault(
+                                                emptyList()
+                                            )
+                                            val plan = appContainer
+                                                .geminiRepository
+                                                .generateCommandPlan(
+                                                    userCommand =
+                                                        command,
+                                                    installedAppNames =
+                                                        apps,
+                                                    currentScreenSummary =
+                                                        "شاشة الإعداد " +
+                                                            "الموجَّه " +
+                                                            "لأول تشغيل " +
+                                                            "— لم تُمنح " +
+                                                            "أذونات بعد، " +
+                                                            "خطة معاينة " +
+                                                            "فقط بلا تنفيذ"
+                                                )
+                                            com.example.onboarding
+                                                .WowPolicy
+                                                .previewFromPlan(plan)
                                         }
                                     )
                             }

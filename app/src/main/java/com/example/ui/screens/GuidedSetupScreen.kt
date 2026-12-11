@@ -86,6 +86,7 @@ import com.example.ui.theme.StatusPending
 import com.example.ui.theme.StatusPendingContainer
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusSuccessContainer
+import kotlinx.coroutines.launch
 
 /**
  * حالة مزروعة للقطات/التدقيق فقط؛ في التطبيق null فتُقاس
@@ -95,7 +96,10 @@ import com.example.ui.theme.StatusSuccessContainer
 data class GuidedSetupSeed(
     val measured: GuidedSetupMeasured,
     val saved: GuidedSetupSaved,
-    val step: GuidedSetupStep
+    val step: GuidedSetupStep,
+    /** معاينة خطة مزروعة للقطات لحظة الإبهار فقط. */
+    val wowPreview:
+        com.example.onboarding.WowPlanPreview? = null
 )
 
 private fun guidedStepIcon(step: GuidedSetupStep): ImageVector =
@@ -147,6 +151,13 @@ fun GuidedSetupScreen(
     onDraftCommand: (String) -> Unit = {},
     onFinish: () -> Unit = {},
     onLater: () -> Unit = {},
+    /**
+     * لحظة الإبهار (1.0.80): النموذج نفسه يفهم الأمر
+     * ويخطط — معاينة فقط بلا تنفيذ وبلا إذن ثقيل قبلها.
+     * null في اللقطات/المعاينات فلا نداء شبكة أبدًا.
+     */
+    onWowPlan: (suspend (String) ->
+        com.example.onboarding.WowPlanPreview)? = null,
     seeded: GuidedSetupSeed? = null
 ) {
     val context = LocalContext.current
@@ -169,6 +180,17 @@ fun GuidedSetupScreen(
             )
         )
     }
+
+    // لحظة الإبهار: أمر يكتبه المستخدم فيفهمه النموذج
+    // ويعرض خطته قبل أي إذن — فشلها لا يحجب شيئًا أبدًا.
+    var wowCommand by remember { mutableStateOf("") }
+    var wowLoading by remember { mutableStateOf(false) }
+    var wowPreview by remember {
+        mutableStateOf(seeded?.wowPreview)
+    }
+    var wowError by remember { mutableStateOf<String?>(null) }
+    val wowScope =
+        androidx.compose.runtime.rememberCoroutineScope()
 
     fun refresh() {
         if (seeded != null) return
@@ -243,7 +265,17 @@ fun GuidedSetupScreen(
     val resolved = GuidedSetupPolicy.resolvedCount(states)
     val allResolved = GuidedSetupPolicy.allResolved(states)
 
+    val guidedListState =
+        androidx.compose.foundation.lazy.rememberLazyListState()
+    // لحظة الإبهار: عند وصول خطة النموذج نمرّر لبطاقة
+    // الخطوة حتى يراها المستخدم فورًا لا تحت الطيّة.
+    androidx.compose.runtime.LaunchedEffect(wowPreview) {
+        if (wowPreview != null) {
+            guidedListState.animateScrollToItem(2)
+        }
+    }
     LazyColumn(
+        state = guidedListState,
         modifier = Modifier
             .fillMaxSize()
             .testTag("guided_setup_screen"),
@@ -405,22 +437,144 @@ fun GuidedSetupScreen(
                     when (currentStep) {
                         GuidedSetupStep.WELCOME -> {
                             GuidedBody(
-                                "وكيل الهاتف ينفّذ أوامرك داخل " +
-                                    "تطبيقات هاتفك: يقرأ الشاشة، " +
-                                    "يخطط خطوات، ينفّذ خطوة خطوة " +
-                                    "ويتحقق بعد كل خطوة، ويخبرك " +
-                                    "بما نجح وما لم ينجح بصدق. " +
-                                    "الأفعال الحساسة (إرسال، ما يمس " +
-                                    "حسابًا أو مالًا) تتوقف لموافقتك " +
-                                    "دائمًا، ولا شراء ولا صرف أبدًا. " +
-                                    "حدوده بصدق: إيقاعه ثوانٍ لكل " +
-                                    "حركة فلا يناسب ألعاب ردة الفعل، " +
-                                    "وقد يخطئ فيحتاج تصحيحك، " +
-                                    "والأذونات تمنحها أنت من نظام " +
-                                    "هاتفك وتسحبها متى شئت."
+                                "جرّبني الآن قبل أي إذن: اكتب أمرًا " +
+                                    "وسأفهمه وأعرض خطتي خطوة خطوة — " +
+                                    "بلا تنفيذ أي شيء. إن أعجبتك " +
+                                    "الخطة نطلب الأذونات واحدة واحدة " +
+                                    "مع سببها عند حاجتها فقط."
                             )
+                            androidx.compose.material3
+                                .OutlinedTextField(
+                                    value = wowCommand,
+                                    onValueChange = {
+                                        wowCommand = it
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 56.dp)
+                                        .testTag("wow_command_input")
+                                        .semantics {
+                                            contentDescription =
+                                                "اكتب أمرًا لتجربة " +
+                                                    "فهم الوكيل وخطته"
+                                        },
+                                    label = {
+                                        Text("مثال: افتح يوتيوب وابحث عن دروس خط عربي")
+                                    },
+                                    singleLine = false,
+                                    shape = aliButtonShape()
+                                )
                             GuidedPrimaryButton(
-                                text = "ابدأ الإعداد",
+                                text = if (wowLoading) {
+                                    "النموذج يفهم ويخطط…"
+                                } else {
+                                    "خلّيه يفهم ويخطط"
+                                },
+                                testTag = "wow_plan_button"
+                            ) {
+                                val planFn = onWowPlan
+                                if (planFn != null &&
+                                    com.example.onboarding
+                                        .WowPolicy.canRequest(
+                                            wowCommand, wowLoading
+                                        )
+                                ) {
+                                    wowLoading = true
+                                    wowError = null
+                                    val command =
+                                        wowCommand.trim()
+                                    wowScope.launch {
+                                        try {
+                                            wowPreview =
+                                                planFn(command)
+                                        } catch (
+                                            e: kotlinx.coroutines
+                                                .CancellationException
+                                        ) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            // فشل النموذج لا
+                                            // يحجب الإعداد
+                                            // ولا التطبيق أبدًا.
+                                            wowError =
+                                                "تعذّرت الخطة الآن " +
+                                                    "(شبكة أو حصة " +
+                                                    "النموذج) — أكمل " +
+                                                    "الإعداد وجرّب " +
+                                                    "أمرك من تبويب " +
+                                                    "الأوامر متى شئت، " +
+                                                    "لا شيء محجوب."
+                                        } finally {
+                                            wowLoading = false
+                                        }
+                                    }
+                                }
+                            }
+                            wowError?.let { error ->
+                                GuidedBody(error)
+                            }
+                            wowPreview?.let { preview ->
+                                com.example.ui.components
+                                    .WowPlanCard(preview)
+                                val needed = com.example
+                                    .onboarding.WowPolicy
+                                    .nextNeeded(measured)
+                                if (needed != null) {
+                                    GuidedBody(needed.reasonAr)
+                                    GuidedPrimaryButton(
+                                        text = "يلا: " +
+                                            needed.step.titleAr,
+                                        testTag =
+                                            "wow_next_permission"
+                                    ) {
+                                        markDone(
+                                            GuidedSetupStep.WELCOME
+                                        )
+                                        goTo(needed.step)
+                                    }
+                                } else {
+                                    GuidedBody(
+                                        "كل ما يلزم للتنفيذ جاهز — " +
+                                            "ضع أمرك مسودة وأرسله " +
+                                            "بنفسك متى شئت."
+                                    )
+                                    GuidedPrimaryButton(
+                                        text = "ضع الأمر مسودة في الأوامر",
+                                        testTag = "wow_draft_button"
+                                    ) {
+                                        if (seeded == null) {
+                                            store.markDone(
+                                                GuidedSetupStep
+                                                    .WELCOME
+                                            )
+                                            saved = store.saved()
+                                        }
+                                        onDraftCommand(
+                                            preview.command
+                                        )
+                                    }
+                                }
+                            }
+                            com.example.ui.components.WhyExpander(
+                                text = "وكيل الهاتف ينفّذ أوامرك " +
+                                    "داخل تطبيقات هاتفك: يقرأ " +
+                                    "الشاشة، يخطط خطوات، ينفّذ " +
+                                    "خطوة خطوة ويتحقق بعد كل " +
+                                    "خطوة، ويخبرك بما نجح وما " +
+                                    "لم ينجح بصدق. الأفعال " +
+                                    "الحساسة (إرسال، ما يمس " +
+                                    "حسابًا أو مالًا) تتوقف " +
+                                    "لموافقتك دائمًا، ولا شراء " +
+                                    "ولا صرف أبدًا. حدوده بصدق: " +
+                                    "إيقاعه ثوانٍ لكل حركة فلا " +
+                                    "يناسب ألعاب ردة الفعل، وقد " +
+                                    "يخطئ فيحتاج تصحيحك، " +
+                                    "والأذونات تمنحها أنت من " +
+                                    "نظام هاتفك وتسحبها متى شئت.",
+                                label = "لماذا؟ حدوده بصدق"
+                            )
+                            GuidedSecondaryButton(
+                                text = "ابدأ الإعداد بلا تجربة",
                                 testTag = "guided_welcome_start"
                             ) { markDone(GuidedSetupStep.WELCOME) }
                         }
@@ -720,6 +874,12 @@ fun GuidedSetupScreen(
                     }
                 }
             }
+        }
+
+        // ثقة مرئية (1.0.80): «شو بشوف وشو ما بشوف»
+        // بلغة بسيطة داخل الإعداد نفسه — إبراز لا إعادة بناء.
+        item {
+            com.example.ui.components.TrustVisibilityCard()
         }
 
         item {

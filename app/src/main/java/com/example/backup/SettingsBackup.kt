@@ -67,7 +67,7 @@ object SettingsBackupCodec {
      * task_survival (حالة عابرة + أعطال)، wakeel_night_run_log
      * وbenchmark_history (سجلات)، learned_game_memory (ذاكرة لعب
      * ليست إعدادًا)، wakeel_app_lock وwakeel_auto_backup
-     * وwakeel_quiet_hours وwakeel_guided_setup (قرارات حالية
+     * وwakeel_quiet_hours وwakeel_guided_setup وwakeel_first_minutes (قرارات حالية
      * لعلي لا يبدّلها استيراد نسخة قديمة)، wakeel_free_providers
      * (مفاتيح مزوّدات علي
      * المشفرة — لا تخرج في نسخة أبدًا)، wakeel_mcp_connectors

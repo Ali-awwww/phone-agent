@@ -463,7 +463,8 @@ fun PermissionsScreen(
                 com.example.ui.SettingsCenterCatalog
                     .filter(settingsQuery).isEmpty() &&
                 !showSection("تطبيقاتنا معرض") &&
-                !showSection("تحديث إصدار نسخة")
+                !showSection("تحديث إصدار نسخة") &&
+                !showSection("ثقة خصوصية شو بشوف ما بشوف")
             ) {
                 item {
                     com.example.ui.components.EmptyState(
@@ -862,6 +863,19 @@ fun PermissionsScreen(
             // ووصف وحالة مختصرة حقيقية إن رخيصة، داخل هذه
             // الشاشة نفسها لأن بحث الإعدادات أعلاها أصلًا —
             // نقل وتجميع فقط، لا قدرة حُذفت وكل مسار كما هو.
+            // ثقة مرئية (1.0.80): «شو بشوف وشو ما بشوف»
+            // ظاهرة أعلى مركز الإعدادات — إبراز للقائم
+            // (السجل وزر الإيقاف) لا إعادة بناء.
+            if (showSection(
+                    "ثقة خصوصية شو بشوف ما بشوف سجل إيقاف"
+                )
+            ) {
+                item {
+                    com.example.ui.components
+                        .TrustVisibilityCard()
+                }
+            }
+
             val centerGroups =
                 com.example.ui.SettingsCenterCatalog.filter(settingsQuery)
             if (centerGroups.isNotEmpty()) {
