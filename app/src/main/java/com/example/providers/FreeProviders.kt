@@ -173,6 +173,19 @@ object FreeProviders {
         )
     )
 
+    /**
+     * صفحة إنشاء المفتاح الرسمية للمزوّدات الجاهزة فقط
+     * (1.0.86، زر «احصل على مفتاح») — روابط رسمية متحقق
+     * منها، والمخصص بلا صفحة معروفة فيعيد null فلا زر.
+     * الزر يفتح المتصفح فقط؛ لا يُرسل أي مفتاح لأي مكان.
+     */
+    fun keyPageUrl(config: FreeProviderConfig): String? =
+        when (config.id) {
+            GROQ_ID -> "https://console.groq.com/keys"
+            OPENROUTER_ID -> "https://openrouter.ai/keys"
+            else -> null
+        }
+
     /** حدود صادقة تُعرض في الشاشة والدليل كما هي. */
     const val LIMITS_AR =
         "حصص المجاني تتغير وتُخنق بلا إشعار (Groq نحو 30 طلبًا " +

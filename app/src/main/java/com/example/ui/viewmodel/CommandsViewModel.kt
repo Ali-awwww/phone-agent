@@ -278,7 +278,7 @@ class CommandsViewModel(
 
     // v1.0.29 (36): حوار حديث اليوم — يُفتح من إشعار الصباح (عبر
     // AppContainer.pendingShowHadith) أو من بطاقة حديث اليوم في
-    // تبويب الأذونات (عبر PermissionsViewModel). null = مغلق.
+    // تبويب الإعدادات (عبر PermissionsViewModel). null = مغلق.
     private val _hadithDialog = MutableStateFlow<com.example.hadith.HadithOfDay?>(null)
     val hadithDialog: StateFlow<com.example.hadith.HadithOfDay?> = _hadithDialog.asStateFlow()
 
@@ -5867,7 +5867,7 @@ class CommandsViewModel(
         ) == PackageManager.PERMISSION_GRANTED
         if (!granted) {
             viewModelScope.launch {
-                floatingControlManager.showMiniChatReply("فعّل إذن الميكروفون من تبويب الأذونات أولاً.")
+                floatingControlManager.showMiniChatReply("فعّل إذن الميكروفون من تبويب الإعدادات أولاً.")
             }
             return
         }

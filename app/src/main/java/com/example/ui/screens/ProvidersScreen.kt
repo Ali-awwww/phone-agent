@@ -458,6 +458,31 @@ private fun ProviderRow(
                 ""
             }
     )
+    // زر «احصل على مفتاح» (1.0.86): يفتح صفحة إنشاء
+    // المفتاح الرسمية للمزوّد الجاهز في المتصفح فقط —
+    // علي ينشئ المفتاح هناك ويلصقه هنا، ولا يُرسل أي
+    // مفتاح لأي مكان. المخصص بلا صفحة معروفة فلا زر.
+    val keyPageUrl = FreeProviders.keyPageUrl(config)
+    if (keyPageUrl != null) {
+        val rowContext = LocalContext.current
+        GroupButtons {
+            SecondaryAction(
+                text = "احصل على مفتاح",
+                onClick = {
+                    com.example.permissions.PermissionHelper
+                        .openExternalBrowser(rowContext, keyPageUrl)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "provider_get_key_${config.id}"
+            )
+            Text(
+                "أنشئ المفتاح في صفحة ${config.nameAr} الرسمية " +
+                    "ثم الصقه هنا — ولا تشاركه مع أحد.",
+                style = MaterialTheme.typography.bodySmall,
+                color = AppleTextSecondary
+            )
+        }
+    }
     GroupButtons {
         Row(
             modifier = Modifier.fillMaxWidth(),

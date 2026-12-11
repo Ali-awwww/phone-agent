@@ -690,4 +690,50 @@ class FreeProvidersTest {
         }
         assertTrue(client.calledIds.isEmpty())
     }
+
+    @Test
+    fun `get key button opens official key page per preset`() {
+        // 1.0.86: زر «احصل على مفتاح» — صفحة رسمية متحقق
+        // منها لكل جاهز، والمخصص بلا زر (null).
+        val groq = FreeProviders.PRESETS
+            .first { it.id == FreeProviders.GROQ_ID }
+        val openRouter = FreeProviders.PRESETS
+            .first { it.id == FreeProviders.OPENROUTER_ID }
+        assertEquals(
+            "https://console.groq.com/keys",
+            FreeProviders.keyPageUrl(groq)
+        )
+        assertEquals(
+            "https://openrouter.ai/keys",
+            FreeProviders.keyPageUrl(openRouter)
+        )
+        assertNull(
+            FreeProviders.keyPageUrl(
+                groq.copy(id = "custom-1", preset = false)
+            )
+        )
+    }
+
+    @Test
+    fun `settings tab renamed and search still finds items`() {
+        // 1.0.86: التبويب «الإعدادات» لا «الأذونات»، وبحث
+        // الإعدادات ما زال يجد الأذونات وبنود المركز.
+        val nav = context.getString(
+            com.example.R.string.nav_permissions
+        )
+        val title = context.getString(
+            com.example.R.string.permissions_title
+        )
+        assertEquals("الإعدادات", nav)
+        assertEquals("الإعدادات", title)
+        assertTrue(
+            com.example.ui.screens.matchesSettingsQuery(
+                "أذونات", "أذونات إذن خدمة إمكانية الوصول"
+            )
+        )
+        assertTrue(
+            com.example.ui.SettingsCenterCatalog
+                .filter("مفتاح").isNotEmpty()
+        )
+    }
 }

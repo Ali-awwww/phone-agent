@@ -162,7 +162,7 @@ class TestLoopViewModel(
         val service = ScreenStateBridge.getService()
         if (service == null) {
             _state.update {
-                it.copy(teachStatusAr = "فعّل خدمة الوصول (إمكانية الوصول) أولاً — من تبويب الأذونات.")
+                it.copy(teachStatusAr = "فعّل خدمة الوصول (إمكانية الوصول) أولاً — من تبويب الإعدادات.")
             }
             return
         }
@@ -351,7 +351,7 @@ class TestLoopViewModel(
             val service = ScreenStateBridge.getService()
             if (service == null) {
                 _state.update {
-                    it.copy(teachStatusAr = "فعّل خدمة الوصول (إمكانية الوصول) أولاً — من تبويب الأذونات.")
+                    it.copy(teachStatusAr = "فعّل خدمة الوصول (إمكانية الوصول) أولاً — من تبويب الإعدادات.")
                 }
                 return@launch
             }
@@ -505,7 +505,7 @@ class TestLoopViewModel(
             val service = ScreenStateBridge.getService()
             if (service == null) {
                 _state.update {
-                    it.copy(teachStatusAr = "فعّل خدمة الوصول (إمكانية الوصول) أولاً — من تبويب الأذونات.")
+                    it.copy(teachStatusAr = "فعّل خدمة الوصول (إمكانية الوصول) أولاً — من تبويب الإعدادات.")
                 }
                 return@launch
             }

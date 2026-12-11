@@ -600,7 +600,7 @@ fun PlayFeatureInfoDialog(
                         shape = aliButtonShape(),
                         border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleTeal.copy(alpha = 0.6f)))
                     ) {
-                        Text("الأذونات", color = AppleTeal)
+                        Text("الإعدادات", color = AppleTeal)
                     }
                 }
                 DialogSecondaryAction(
@@ -704,7 +704,7 @@ fun GameAccessibilityGateDialog(
                     shape = aliButtonShape(),
                     border = aliAccentBorder() ?: (BorderStroke(1.dp, AppleTeal.copy(alpha = 0.6f)))
                 ) {
-                    Text("تبويب الأذونات", color = AppleTeal)
+                    Text("تبويب الإعدادات", color = AppleTeal)
                 }
                 DialogSecondaryAction(
                     onClick = onDismiss,

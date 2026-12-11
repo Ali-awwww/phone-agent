@@ -86,7 +86,7 @@ class TestLoopRunner(
                     outcome = TestOutcome.LAUNCH_FAILED,
                     aliveMs = 0L,
                     watchedMs = watchDurationMs,
-                    noteAr = "خدمة إمكانية الوصول غير مفعّلة — فعّلها من شاشة الأذونات أولاً."
+                    noteAr = "خدمة إمكانية الوصول غير مفعّلة — فعّلها من شاشة الإعدادات أولاً."
                 )
             )
         }

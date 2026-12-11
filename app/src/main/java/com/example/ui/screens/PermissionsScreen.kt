@@ -531,7 +531,35 @@ fun PermissionsScreen(
                     val resume = policy.resumeStep(
                         guidedStates, guidedSaved
                     )
-                    GroupedContainer(
+                    // بطاقة مضغوطة (1.0.86): إن أُنجزت الخطوات
+                    // الأساسية المقاسة (وصول/إشعارات/بطارية) لا
+                    // تهيمن البطاقة على الشاشة — صف واحد يفتح
+                    // الإعداد، و«سأكمل لاحقًا» داخل شاشته كما هو.
+                    val basicsDone =
+                        guidedMeasured.accessibilityEnabled &&
+                            guidedMeasured.notificationsEnabled &&
+                            guidedMeasured.batteryExempt
+                    if (basicsDone) {
+                        GroupedContainer(
+                            modifier = Modifier
+                                .testTag("onboarding_card")
+                        ) {
+                            SettingRow(
+                                title = "إعداد أول تشغيل موجَّه",
+                                icon = Icons.Rounded.AutoAwesome,
+                                subtitle = policy.statusLineAr(
+                                    guidedStates, guidedSaved
+                                ) + " — الأساسيات جاهزة",
+                                showChevron = true,
+                                testTag = "onboarding_next_button",
+                                onClick = {
+                                    guidedStore.markStarted(resume)
+                                    guidedSaved = guidedStore.saved()
+                                    onOpenGuidedSetup()
+                                }
+                            )
+                        }
+                    } else GroupedContainer(
                         modifier = Modifier.testTag("onboarding_card")
                     ) {
                         SettingRow(
@@ -1140,22 +1168,28 @@ private fun PermissionItemRow(
         },
         statusKind = if (item.isGranted) StatusKind.OK else StatusKind.WARN
     )
-    GroupButtons {
-        if (!item.isGranted) {
-            PrimaryAction(
-                text = stringResource(R.string.permission_enable_button),
-                onClick = onEnableClick,
-                icon = Icons.Rounded.Settings,
-                testTag = "enable_perm_${item.type.name}"
-            )
-        } else {
-            SecondaryAction(
-                text = stringResource(R.string.permission_settings_button),
-                onClick = onEnableClick,
-                modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
-                testTag = "settings_perm_${item.type.name}"
-            )
-        }
+    // زر إعدادات صغير بجانب العنوان (1.0.86): كان زرًا
+    // عريضًا كاملًا لكل إذن فيطول القسم — الآن مضغوط
+    // بمحاذاة بداية الصف وارتفاعه ≥48dp كما هو.
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+    ) {
+        SecondaryAction(
+            text = if (!item.isGranted) {
+                stringResource(R.string.permission_enable_button)
+            } else {
+                stringResource(R.string.permission_settings_button)
+            },
+            onClick = onEnableClick,
+            icon = Icons.Rounded.Settings,
+            testTag = if (!item.isGranted) {
+                "enable_perm_${item.type.name}"
+            } else {
+                "settings_perm_${item.type.name}"
+            }
+        )
     }
 }
 
