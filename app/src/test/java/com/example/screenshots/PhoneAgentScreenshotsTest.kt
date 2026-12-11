@@ -2342,6 +2342,51 @@ class PhoneAgentScreenshotsTest {
         noKeys = false, fontScale = 1.3f
     )
 
+    // 1.0.88: بطاقة خطوات جلب المفتاح الموجَّه — تفتح من
+    // زر «اجلب مفتاحي بمساعدتي» في بطاقة Groq، بثيمين
+    // متناقضين وخط كبير، وتدقيق وصول ضمنها.
+    private fun guidedKeyShot(
+        name: String,
+        theme: AliThemeData,
+        fontScale: Float = 1f
+    ) {
+        // الحوار نافذة منفصلة لا يلتقطها رسم decorView،
+        // فتُصوَّر بطاقة الخطوات نفسها مباشرة في حاوية.
+        directShot(name, theme, fontScale) {
+            androidx.compose.foundation.layout.Column(
+                modifier = androidx.compose.ui.Modifier
+                    .padding(16.dp)
+            ) {
+                com.example.ui.components.GroupedContainer(
+                    title = "اجلب مفتاح Groq بمساعدتي"
+                ) {
+                    com.example.ui.screens.GuidedKeyFetchCard(
+                        com.example.providers.FreeProviders.PRESETS[0]
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithTag("guided_key_fetch_card")
+            .assertExists()
+        assertNoA11yViolations(name)
+    }
+
+    @Test
+    fun guidedKeyCyberpunkDark() = guidedKeyShot(
+        "guided-key-cyberpunk-dark", AliThemes.cyberpunkDark
+    )
+
+    @Test
+    fun guidedKeyIosLight() = guidedKeyShot(
+        "guided-key-ios-light", AliThemes.iosLight
+    )
+
+    @Test
+    fun guidedKeyFont130() = guidedKeyShot(
+        "guided-key-font130", AliThemes.deepNight,
+        fontScale = 1.3f
+    )
+
     // 1.0.79: الموصّلات — موصّل بأدوات مفعّلة ومعطّلة
     // ورمز محجوب، وحالة فارغة، بثيمين متناقضين وخط كبير.
     private fun seededConnectors(empty: Boolean):

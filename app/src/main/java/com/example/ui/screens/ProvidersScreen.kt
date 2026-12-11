@@ -42,8 +42,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.ali.theme.aliAccentBorder
 import com.ali.theme.aliButtonShape
+import com.example.overlay.AgentFloatingControlManager
+import com.example.overlay.FloatingControlCallbacks
 import com.example.providers.FreeProviderConfig
 import com.example.providers.FreeProviders
+import com.example.providers.GuidedKeyFetch
 import com.example.providers.ProviderCallException
 import com.example.providers.ProviderRouter
 import com.example.providers.ProviderStatus
@@ -113,6 +116,9 @@ fun ProvidersScreen(
     val now = System.currentTimeMillis()
 
     var keyDialogFor by remember {
+        mutableStateOf<FreeProviderConfig?>(null)
+    }
+    var guidedFetchFor by remember {
         mutableStateOf<FreeProviderConfig?>(null)
     }
     var editDialogFor by remember {
@@ -196,6 +202,9 @@ fun ProvidersScreen(
                             }
                         },
                         onEnterKey = { keyDialogFor = uiState.config },
+                        onGuidedFetch = {
+                            guidedFetchFor = uiState.config
+                        },
                         onEdit = { editDialogFor = uiState.config },
                         onTest = {
                             if (seededStates == null) {
@@ -255,6 +264,20 @@ fun ProvidersScreen(
                 )
             }
         }
+    }
+
+    guidedFetchFor?.let { config ->
+        GuidedKeyFetchDialog(
+            config = config,
+            onDismiss = { guidedFetchFor = null },
+            onStarted = {
+                guidedFetchFor = null
+                messageAr = "بدأ جلب مفتاح ${config.nameAr} " +
+                    "بمساعدتي: سجّل وأنشئ وانسخ بنفسك في " +
+                    "المتصفح، ثم ارجع والصقه هنا — الوكيل لا " +
+                    "يقرأ شاشتك ولا مفتاحك أبدًا."
+            }
+        )
     }
 
     keyDialogFor?.let { config ->
@@ -409,6 +432,7 @@ private fun ProviderRow(
     busy: Boolean,
     onToggleEnabled: (Boolean) -> Unit,
     onEnterKey: () -> Unit,
+    onGuidedFetch: () -> Unit,
     onEdit: () -> Unit,
     onTest: () -> Unit,
     onDeleteKey: () -> Unit,
@@ -467,6 +491,12 @@ private fun ProviderRow(
         val rowContext = LocalContext.current
         GroupButtons {
             SecondaryAction(
+                text = "اجلب مفتاحي بمساعدتي",
+                onClick = onGuidedFetch,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "provider_guided_key_${config.id}"
+            )
+            SecondaryAction(
                 text = "احصل على مفتاح",
                 onClick = {
                     com.example.permissions.PermissionHelper
@@ -477,7 +507,9 @@ private fun ProviderRow(
             )
             Text(
                 "أنشئ المفتاح في صفحة ${config.nameAr} الرسمية " +
-                    "ثم الصقه هنا — ولا تشاركه مع أحد.",
+                    "ثم الصقه هنا — ولا تشاركه مع أحد. " +
+                    "بالمساعدة يرافقك الوكيل بخطوات وشريط عائم، " +
+                    "ولا يقرأ شاشتك ولا مفتاحك أبدًا.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AppleTextSecondary
             )
@@ -533,6 +565,108 @@ private fun ProviderRow(
                 testTag = "provider_delete_${config.id}"
             )
         }
+    }
+}
+
+/**
+ * بطاقة خطوات جلب المفتاح الموجَّه (1.0.88): تعرض الخطوات
+ * الأربع قبل فتح المتصفح، والبدء يفتح الصفحة الرسمية فقط
+ * مع الشريط العائم القائم مرافقًا (إيقافه يلغي الإرشاد في
+ * أي لحظة). لا قراءة لشاشة المتصفح في هذا المسار أصلًا —
+ * علي يسجّل وينشئ وينسخ بنفسه ويلصق في الحقل المشفر.
+ */
+@Composable
+private fun GuidedKeyFetchDialog(
+    config: FreeProviderConfig,
+    onDismiss: () -> Unit,
+    onStarted: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val session = remember(config.id) {
+        GuidedKeyFetch.Session(config.id)
+    }
+    AlertDialog(
+        onDismissRequest = {
+            session.cancel()
+            onDismiss()
+        },
+        title = { Text("اجلب مفتاح ${config.nameAr} بمساعدتي") },
+        text = { GuidedKeyFetchCard(config) },
+        confirmButton = {
+            DialogPrimaryAction(
+                onClick = {
+                    val url = GuidedKeyFetch.officialUrl(config)
+                    if (url != null && session.active) {
+                        val floating = AgentFloatingControlManager(
+                            context.applicationContext
+                        )
+                        scope.launch {
+                            floating.show(
+                                GuidedKeyFetch.floatingStatusAr(
+                                    config.nameAr
+                                ),
+                                isPaused = false,
+                                callbacks =
+                                object : FloatingControlCallbacks {
+                                    override fun onStopImmediately() {
+                                        session.cancel()
+                                        scope.launch { floating.dismiss() }
+                                    }
+
+                                    override fun onTogglePause() {}
+
+                                    override fun onTakeOverByUser() {
+                                        session.cancel()
+                                        scope.launch { floating.dismiss() }
+                                    }
+                                }
+                            )
+                        }
+                        com.example.permissions.PermissionHelper
+                            .openExternalBrowser(context, url)
+                        onStarted()
+                    }
+                },
+                modifier = Modifier.heightIn(min = 48.dp)
+                    .testTag("guided_key_fetch_start")
+            ) { Text("افتح الصفحة الرسمية وابدأ") }
+        },
+        dismissButton = {
+            DialogSecondaryAction(
+                onClick = {
+                    session.cancel()
+                    onDismiss()
+                },
+                modifier = Modifier.heightIn(min = 48.dp)
+                    .testTag("guided_key_fetch_cancel")
+            ) { Text("إلغاء") }
+        }
+    )
+}
+
+/** بطاقة خطوات الجلب الموجَّه — تُعرض في الحوار وتُصوَّر مباشرة. */
+@Composable
+internal fun GuidedKeyFetchCard(config: FreeProviderConfig) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(horizontal = 12.dp)
+            .testTag("guided_key_fetch_card")
+    ) {
+        GuidedKeyFetch.steps(config.nameAr)
+            .forEachIndexed { index, step ->
+                Text(
+                    uiNumber(index + 1) + ". " + step.titleAr,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = AppleTextPrimary
+                )
+                Text(
+                    step.detailAr,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppleTextSecondary
+                )
+            }
     }
 }
 
