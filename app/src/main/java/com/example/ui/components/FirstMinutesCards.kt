@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.onboarding.FirstSuccessPolicy
 import com.example.onboarding.MorningBrief
 import com.example.onboarding.ServiceAlert
 import com.example.onboarding.TrustVisibility
@@ -256,6 +257,49 @@ fun MorningBriefCard(
                 text = "الروتين الصباحي كمسودة",
                 onClick = onRunRoutineDraft,
                 testTag = "morning_brief_routine"
+            )
+        }
+    }
+}
+
+/**
+ * احتفال أول نجاح (1.0.95): تأكيد أن أول مهمة نجحت فعلًا
+ * مع اقتراح تالٍ واحد يملأ حقل الإدخال مسودة فقط — لا
+ * تنفيذ تلقائي، والإغلاق يحسم البطاقة نهائيًا (مرة واحدة
+ * يقررها منطق FirstSuccessPolicy والمخزن).
+ */
+@Composable
+fun FirstSuccessCard(
+    onNextSuggestionDraft: (String) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    GroupedContainer(
+        modifier = modifier.testTag("first_success_card"),
+        title = "أول مهمة نجحت — أحسنت"
+    ) {
+        SettingRow(
+            title = "الوكيل فهم أمرك ونفّذه وتحقّق منه",
+            subtitle = "أمر منك، خطة من النموذج، تنفيذ " +
+                "وتقرير صادق. التالي يملأ الحقل فقط.",
+            statusText = "نجاح",
+            statusKind = StatusKind.OK
+        )
+        GroupButtons {
+            PrimaryAction(
+                text = "مسودة: «" +
+                    FirstSuccessPolicy.NEXT_SUGGESTION_AR + "»",
+                onClick = {
+                    onNextSuggestionDraft(
+                        FirstSuccessPolicy.NEXT_SUGGESTION_AR
+                    )
+                },
+                testTag = "first_success_next"
+            )
+            SecondaryAction(
+                text = "تمام، أغلق",
+                onClick = onDismiss,
+                testTag = "first_success_dismiss"
             )
         }
     }

@@ -34,11 +34,11 @@ class GuidedSetupTest {
             listOf(
                 GuidedSetupStep.WELCOME,
                 GuidedSetupStep.ACCESSIBILITY,
+                GuidedSetupStep.FIRST_COMMAND,
                 GuidedSetupStep.NOTIFICATIONS,
                 GuidedSetupStep.BATTERY,
-                GuidedSetupStep.THEME,
                 GuidedSetupStep.PROVIDER,
-                GuidedSetupStep.FIRST_COMMAND
+                GuidedSetupStep.THEME
             ),
             GuidedSetupPolicy.steps
         )
@@ -124,12 +124,13 @@ class GuidedSetupTest {
             GuidedSetupStep.BATTERY,
             GuidedSetupPolicy.resumeStep(states, saved)
         )
-        // المحفوظة حُسمت بالقياس أثناء الغياب: أول لاحقًا.
+        // المحفوظة حُسمت بالقياس أثناء الغياب: أول لاحقًا
+        // بترتيب 1.0.95 هو أول أمر ناجح قبل الاختياري.
         val resolvedSaved = GuidedSetupPolicy.states(
             allMeasured, saved
         )
         assertEquals(
-            GuidedSetupStep.THEME,
+            GuidedSetupStep.FIRST_COMMAND,
             GuidedSetupPolicy.resumeStep(resolvedSaved, saved)
         )
         // إعادة فتح بعد الإكمال للمراجعة تبدأ من الأولى.
@@ -150,9 +151,15 @@ class GuidedSetupTest {
             )
         )
         assertEquals(
-            "خطوة ٧ من ٧",
+            "خطوة ٣ من ٧",
             GuidedSetupPolicy.progressLineAr(
                 GuidedSetupStep.FIRST_COMMAND
+            )
+        )
+        assertEquals(
+            "خطوة ٧ من ٧",
+            GuidedSetupPolicy.progressLineAr(
+                GuidedSetupStep.THEME
             )
         )
         val saved = GuidedSetupSaved(

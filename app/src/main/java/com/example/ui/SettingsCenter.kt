@@ -225,8 +225,8 @@ object SettingsCenterCatalog {
                 SettingsCenterItem(
                     SettingsCenterAction.GUIDED_SETUP,
                     "إعداد أول تشغيل موجَّه",
-                    "سبع خطوات بحالات مقاسة وتخطي واستئناف",
-                    "إعداد أول تشغيل موجه بداية ترحيب خطوات تهيئة جديد",
+                    "سبع خطوات بالأهمية: أساسي ثم أول أمر ناجح ثم اختياري",
+                    "إعداد أول تشغيل موجه بداية ترحيب خطوات تهيئة جديد أول أمر نجاح أمثلة",
                     "open_guided_setup_button"
                 ),
                 SettingsCenterItem(

@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -698,5 +699,111 @@ class InteractionFlowsTest {
         ).performClick()
         composeRule.waitForIdle()
         assertEquals(1, consents)
+    }
+
+    // 9) أول خمس دقائق أنجح (1.0.95): مثال الترحيب يملأ
+    // الحقل فقط بلا طلب خطة، ومسودة أول أمر تصل رد النداء
+    // بلا تنفيذ، والتخطي يتقدم للإشعارات.
+    @Test
+    fun guidedExampleFillsFieldWithoutPlanning() {
+        var planCalls = 0
+        val controller = AliThemeController(context)
+        controller.applyTheme(AliThemes.deepNight)
+        setThemedContent {
+            com.example.ui.screens.GuidedSetupScreen(
+                themeController = controller,
+                onWowPlan = {
+                    planCalls++
+                    com.example.onboarding.WowPlanPreview(
+                        it, "فهم", emptyList()
+                    )
+                },
+                seeded = com.example.ui.screens.GuidedSetupSeed(
+                    measured = com.example.onboarding
+                        .GuidedSetupMeasured(
+                            accessibilityEnabled = false,
+                            notificationsEnabled = false,
+                            batteryExempt = false,
+                            backupProviderKeyPresent = false
+                        ),
+                    saved = com.example.onboarding
+                        .GuidedSetupSaved(),
+                    step = com.example.onboarding
+                        .GuidedSetupStep.WELCOME
+                )
+            )
+        }
+        composeRule.onNodeWithTag("wow_example_1")
+            .performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("wow_command_input")
+            .assertTextContains("افتح تطبيق الساعة")
+        assertEquals(0, planCalls)
+    }
+
+    @Test
+    fun guidedFirstCommandDraftAndSafeSkip() {
+        var drafted: String? = null
+        val controller = AliThemeController(context)
+        controller.applyTheme(AliThemes.deepNight)
+        setThemedContent {
+            com.example.ui.screens.GuidedSetupScreen(
+                themeController = controller,
+                onDraftCommand = { drafted = it },
+                seeded = com.example.ui.screens.GuidedSetupSeed(
+                    measured = com.example.onboarding
+                        .GuidedSetupMeasured(
+                            accessibilityEnabled = true,
+                            notificationsEnabled = false,
+                            batteryExempt = false,
+                            backupProviderKeyPresent = false
+                        ),
+                    saved = com.example.onboarding
+                        .GuidedSetupSaved(
+                            started = true,
+                            doneSteps = setOf(
+                                com.example.onboarding
+                                    .GuidedSetupStep.WELCOME
+                            )
+                        ),
+                    step = com.example.onboarding
+                        .GuidedSetupStep.FIRST_COMMAND
+                )
+            )
+        }
+        composeRule.onNodeWithText(
+            "خطوة 3 من 7", substring = true
+        ).assertExists()
+        composeRule.onNodeWithTag("guided_draft_0")
+            .performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals("شو فيك تعمل؟", drafted)
+    }
+
+    @Test
+    fun firstSuccessCardNextFillsDraftAndDismiss() {
+        var drafted: String? = null
+        var dismissed = false
+        setThemedContent {
+            com.example.ui.components.FirstSuccessCard(
+                onNextSuggestionDraft = { drafted = it },
+                onDismiss = { dismissed = true }
+            )
+        }
+        composeRule.onNodeWithText(
+            "أول مهمة نجحت", substring = true
+        ).assertExists()
+        composeRule.onNodeWithTag("first_success_next")
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            com.example.onboarding.FirstSuccessPolicy
+                .NEXT_SUGGESTION_AR,
+            drafted
+        )
+        composeRule.onNodeWithTag("first_success_dismiss")
+            .performClick()
+        composeRule.waitForIdle()
+        assertTrue(dismissed)
     }
 }

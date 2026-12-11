@@ -370,11 +370,24 @@ class FirstMinutesStore(context: Context) {
         }
     }
 
+    // 1.0.95: احتفال أول نجاح مرة واحدة — إغلاقه أو أخذ
+    // اقتراحه يحسمه نهائيًا فلا يعود.
+    fun firstSuccessCelebrationDismissed(): Boolean =
+        prefs.getBoolean(KEY_FIRST_SUCCESS_DISMISSED, false)
+
+    fun dismissFirstSuccessCelebration() {
+        prefs.edit {
+            putBoolean(KEY_FIRST_SUCCESS_DISMISSED, true)
+        }
+    }
+
     companion object {
         const val PREFS_FILE = "wakeel_first_minutes"
         private const val KEY_ALERT_OPT_OUT = "alert_opt_out"
         private const val KEY_LAST_ALERT_DAY = "last_alert_day"
         private const val KEY_MORNING_DISMISSED_DAY =
             "morning_dismissed_day"
+        private const val KEY_FIRST_SUCCESS_DISMISSED =
+            "first_success_dismissed"
     }
 }

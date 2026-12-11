@@ -300,7 +300,9 @@ fun GuidedSetupScreen(
                         resolved.toString() +
                         " من " +
                         GuidedSetupPolicy.steps.size.toString() +
-                        ". تخطَّ أي خطوة أو أكمل لاحقًا " +
+                        ". الترتيب بالأهمية: الأساسي، ثم أول " +
+                        "أمر ناجح، ثم الموثوقية، والاختياري " +
+                        "أخيرًا. تخطَّ أي خطوة أو أكمل لاحقًا " +
                         "بلا حجب لاستعمال التطبيق.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = AppleTextSecondary
@@ -468,6 +470,25 @@ fun GuidedSetupScreen(
                                     singleLine = false,
                                     shape = aliButtonShape()
                                 )
+                            // 1.0.95: أمثلة بضغطة تملأ الحقل
+                            // فقط — لا خطة ولا تنفيذ حتى يضغط
+                            // المستخدم زر الخطة بنفسه.
+                            GuidedBody(
+                                "أو المس مثالًا ليملأ الحقل:"
+                            )
+                            com.example.onboarding
+                                .FirstSuccessPolicy.examples
+                                .forEachIndexed { index, example ->
+                                    GuidedSecondaryButton(
+                                        text = "«" +
+                                            example.commandAr + "»",
+                                        testTag =
+                                            "wow_example_$index"
+                                    ) {
+                                        wowCommand =
+                                            example.commandAr
+                                    }
+                                }
                             GuidedPrimaryButton(
                                 text = if (wowLoading) {
                                     "النموذج يفهم ويخطط…"
@@ -818,28 +839,59 @@ fun GuidedSetupScreen(
 
                         GuidedSetupStep.FIRST_COMMAND -> {
                             GuidedBody(
-                                "جرّب أمرًا آمنًا: النقر يضعه مسودة " +
-                                    "في حقل الإدخال بتبويب الأوامر " +
-                                    "ولا ينفّذ شيئًا حتى تضغط إرسال " +
-                                    "بنفسك — راجع النص وعدّله كما " +
-                                    "تشاء أولًا."
+                                "لحظة القيمة: جرّب أمرًا آمنًا " +
+                                    "يُظهر عمل الوكيل فعلًا. النقر " +
+                                    "يضعه مسودة في حقل الإدخال " +
+                                    "بتبويب الأوامر ولا ينفّذ شيئًا " +
+                                    "حتى تضغط إرسال بنفسك — راجع " +
+                                    "النص وعدّله كما تشاء أولًا. " +
+                                    "الإشعارات والبطارية والمزوّد " +
+                                    "والثيم تأتي بعد أول نجاح، " +
+                                    "لا قبله."
                             )
-                            QUICK_PRESET_COMMANDS.forEach { command ->
+                            if (!measured.accessibilityEnabled) {
+                                GuidedBody(
+                                    "تنبيه صادق: إمكانية الوصول " +
+                                        "غير مفعّلة بعد، فأمر يفتح " +
+                                        "تطبيقًا آخر لن يكتمل حتى " +
+                                        "تفعّلها — «شو فيك تعمل؟» " +
+                                        "و«اعرض مهامي» يعملان " +
+                                        "بدونها."
+                                )
                                 GuidedSecondaryButton(
-                                    text = "مسودة: «$command»",
-                                    testTag = "guided_draft_" +
-                                        command.hashCode()
+                                    text = "إلى خطوة إمكانية الوصول",
+                                    testTag =
+                                        "guided_first_to_accessibility"
                                 ) {
-                                    if (seeded == null) {
-                                        store.markDone(
-                                            GuidedSetupStep
-                                                .FIRST_COMMAND
-                                        )
-                                        saved = store.saved()
-                                    }
-                                    onDraftCommand(command)
+                                    goTo(
+                                        GuidedSetupStep
+                                            .ACCESSIBILITY
+                                    )
                                 }
                             }
+                            com.example.onboarding
+                                .FirstSuccessPolicy.examples
+                                .forEachIndexed { index, example ->
+                                    GuidedSecondaryButton(
+                                        text = "مسودة: «" +
+                                            example.commandAr +
+                                            "» — " +
+                                            example.whySafeAr,
+                                        testTag =
+                                            "guided_draft_$index"
+                                    ) {
+                                        if (seeded == null) {
+                                            store.markDone(
+                                                GuidedSetupStep
+                                                    .FIRST_COMMAND
+                                            )
+                                            saved = store.saved()
+                                        }
+                                        onDraftCommand(
+                                            example.commandAr
+                                        )
+                                    }
+                                }
                         }
                     }
 
@@ -916,7 +968,7 @@ fun GuidedSetupScreen(
                                 } + ". تستطيع إعادة فتح " +
                                     "الإعداد متى شئت من مركز " +
                                     "الإعدادات والأدوات في تبويب " +
-                                    "الأذونات (مجموعة المساعدة).",
+                                    "الإعدادات (مجموعة المساعدة).",
                                 style = MaterialTheme
                                     .typography.bodyMedium,
                                 color = AppleTextSecondary

@@ -3034,6 +3034,93 @@ class PhoneAgentScreenshotsTest {
         ).assertExists()
     }
 
+    // 1.0.95: أول أمر ناجح خطوة ثالثة قبل الموثوقية
+    // والاختياري — بثيمين متناقضين وخط 1.3، وبطاقة أول نجاح.
+    private fun firstCommandSeed() = guidedSeed(
+        com.example.onboarding.GuidedSetupStep.FIRST_COMMAND,
+        com.example.onboarding.GuidedSetupMeasured(
+            accessibilityEnabled = true,
+            notificationsEnabled = false,
+            batteryExempt = false,
+            backupProviderKeyPresent = false
+        ),
+        com.example.onboarding.GuidedSetupSaved(
+            started = true,
+            currentStep = com.example.onboarding
+                .GuidedSetupStep.FIRST_COMMAND,
+            doneSteps = setOf(
+                com.example.onboarding.GuidedSetupStep.WELCOME
+            )
+        )
+    )
+
+    @Test
+    fun guidedFirstCommandCyberpunkDark() {
+        guidedShot(
+            "guided-first-command-cyberpunk-dark",
+            AliThemes.cyberpunkDark,
+            firstCommandSeed()
+        )
+        composeRule.onNodeWithText(
+            "خطوة 3 من 7", substring = true
+        ).assertExists()
+        assertNoA11yViolations("guided-first-command")
+    }
+
+    @Test
+    fun guidedFirstCommandIosLight() = guidedShot(
+        "guided-first-command-ios-light",
+        AliThemes.iosLight,
+        firstCommandSeed()
+    )
+
+    @Test
+    fun guidedFirstCommandFont130() = guidedShot(
+        "guided-first-command-font130",
+        AliThemes.deepNight,
+        firstCommandSeed(),
+        fontScale = 1.3f
+    )
+
+    @Test
+    fun firstSuccessCyberpunkDark() {
+        directShot(
+            "first-success-cyberpunk-dark",
+            AliThemes.cyberpunkDark
+        ) {
+            com.example.ui.components.FirstSuccessCard(
+                onNextSuggestionDraft = {},
+                onDismiss = {}
+            )
+        }
+        composeRule.onNodeWithTag("first_success_card")
+            .assertExists()
+        assertNoA11yViolations("first-success")
+    }
+
+    @Test
+    fun firstSuccessIosLight() = directShot(
+        "first-success-ios-light",
+        AliThemes.iosLight
+    ) {
+        com.example.ui.components.FirstSuccessCard(
+            onNextSuggestionDraft = {},
+            onDismiss = {}
+        )
+    }
+
+    @Test
+    fun firstSuccessFont130() = directShot(
+        "first-success-font130",
+        AliThemes.deepNight,
+        fontScale = 1.3f
+    ) {
+        com.example.ui.components.FirstSuccessCard(
+            onNextSuggestionDraft = {},
+            onDismiss = {}
+        )
+    }
+
     @Test
     fun guidedSetupFont130() = guidedShot(
         "guided-setup-font130",

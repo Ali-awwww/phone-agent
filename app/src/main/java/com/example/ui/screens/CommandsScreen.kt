@@ -1138,6 +1138,38 @@ fun CommandsScreen(
                         }
                     )
                 }
+                // 1.0.95: احتفال أول نجاح فعلي مرة واحدة
+                // مع اقتراح تالٍ يملأ الحقل فقط — لمستخدم
+                // لم يُكمل الإعداد بعد، لا احتفال متأخر.
+                val guidedSaved = remember(firstMinutesTick) {
+                    com.example.onboarding
+                        .GuidedSetupStore(context).saved()
+                }
+                if (com.example.onboarding.FirstSuccessPolicy
+                        .shouldCelebrate(
+                            reportAr =
+                                state.executionTruthReportAr,
+                            guidedSetupCompleted =
+                                guidedSaved.completed,
+                            celebrationDismissed =
+                                firstMinutesStore
+                                    .firstSuccessCelebrationDismissed()
+                        )
+                ) {
+                    com.example.ui.components.FirstSuccessCard(
+                        onNextSuggestionDraft = { suggestion ->
+                            firstMinutesStore
+                                .dismissFirstSuccessCelebration()
+                            viewModel.updateInputText(suggestion)
+                            firstMinutesTick++
+                        },
+                        onDismiss = {
+                            firstMinutesStore
+                                .dismissFirstSuccessCelebration()
+                            firstMinutesTick++
+                        }
+                    )
+                }
             }
 
             // 4) منطقة فقاعات الدردشة + الخطة النشطة + فقاعة التنفيذ الحي ضمن التدفق الطبيعي
