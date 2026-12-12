@@ -101,6 +101,7 @@ import com.example.ui.components.PrimaryAction
 import com.example.ui.components.ScreenIntro
 import com.example.ui.components.SecondaryAction
 import com.example.ui.components.SettingRow
+import com.example.ui.components.SettingSwitchRow
 import com.example.ui.components.StatusKind
 import com.example.ui.components.WhyExpander
 import com.example.ui.components.uiNumber
@@ -239,12 +240,26 @@ fun HealthScreen(
     onOpenRoute: (String) -> Unit = {},
     // للقطات/التدقيق فقط: تقرير مزروع؛ في التطبيق null
     // فيُفحص فعليًا عند الفتح والعودة وزر إعادة الفحص.
-    seededReport: AgentHealthReport? = null
+    seededReport: AgentHealthReport? = null,
+    // للقطات فقط: سجل أعطال مزروع وحالة مفتاحه.
+    seededCrashes: List<com.example.diagnostics.CrashRecord>? = null,
+    seededCrashLogEnabled: Boolean? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var report by remember { mutableStateOf(seededReport) }
     var checking by remember { mutableStateOf(seededReport == null) }
+    // 1.1.0: فشل الفحص نفسه يُصرَّح ولا يعلّق الشاشة على تحميل.
+    var loadFailed by remember { mutableStateOf(false) }
+    val diagnosticsStore = remember { DiagnosticsStore(context) }
+    var crashLogEnabled by remember {
+        mutableStateOf(
+            seededCrashLogEnabled ?: diagnosticsStore.crashLogEnabled()
+        )
+    }
+    var crashes by remember {
+        mutableStateOf(seededCrashes ?: diagnosticsStore.crashes())
+    }
     var previewText by remember { mutableStateOf<String?>(null) }
     var showAccessibilityDisclosure by remember {
         mutableStateOf(false)
@@ -253,8 +268,14 @@ fun HealthScreen(
     fun recheck() {
         if (seededReport != null) return
         checking = true
+        loadFailed = false
         scope.launch {
-            report = runCatching { loadAgentHealth(context) }.getOrNull()
+            val loaded = runCatching { loadAgentHealth(context) }
+            report = loaded.getOrNull()
+            loadFailed = loaded.isFailure
+            if (seededCrashes == null) {
+                crashes = diagnosticsStore.crashes()
+            }
             checking = false
         }
     }
@@ -289,7 +310,20 @@ fun HealthScreen(
             )
         }
 
-        if (data == null) {
+        if (data == null && loadFailed && !checking) {
+            item {
+                GroupedContainer(title = "تعذّر الفحص") {
+                    SettingRow(
+                        title = "لم يكتمل فحص الصحة",
+                        icon = Icons.Rounded.ErrorOutline,
+                        subtitle = "حدث خطأ محلي أثناء جمع الحالة — " +
+                            "لم يُرسل شيء لأي مكان. جرّب إعادة الفحص.",
+                        statusText = "خطأ",
+                        statusKind = StatusKind.ERROR
+                    )
+                }
+            }
+        } else if (data == null) {
             item { LoadingState("جارٍ فحص صحة الوكيل…") }
         } else {
             item {
@@ -379,6 +413,61 @@ fun HealthScreen(
             }
         }
 
+        item {
+            // 1.1.0: سجل أعطال محلي اختياري بلا محتوى حساس.
+            GroupedContainer(
+                title = "سجل الأعطال المحلي",
+                count = uiNumber(crashes.size) + " سجل"
+            ) {
+                SettingSwitchRow(
+                    title = "تسجيل الأعطال على هذا الهاتف",
+                    icon = Icons.Rounded.BugReport,
+                    subtitle = "صنف الخطأ ومواضع الكود فقط — " +
+                        "بلا رسائل ولا إرسال خارجي",
+                    checked = crashLogEnabled,
+                    testTag = "crash_log_switch",
+                    onCheckedChange = { enabled ->
+                        crashLogEnabled = enabled
+                        if (seededCrashes == null) {
+                            diagnosticsStore.setCrashLogEnabled(enabled)
+                        }
+                    }
+                )
+                if (crashes.isEmpty()) {
+                    GroupDivider()
+                    SettingRow(
+                        title = "لا أعطال مسجلة",
+                        subtitle = if (crashLogEnabled) {
+                            "إن تعطل شيء سيظهر هنا بوقته وصنفه"
+                        } else {
+                            "التسجيل مطفأ — لن يُحفظ شيء"
+                        }
+                    )
+                } else {
+                    crashes.asReversed().forEach { record ->
+                        GroupDivider()
+                        SettingRow(
+                            title = record.summary,
+                            subtitle = healthDateAr(record.atMs),
+                            statusText = "محلي",
+                            statusKind = StatusKind.NEUTRAL
+                        )
+                    }
+                    GroupDivider()
+                    SecondaryAction(
+                        text = "مسح سجل الأعطال",
+                        onClick = {
+                            if (seededCrashes == null) {
+                                diagnosticsStore.clearCrashes()
+                            }
+                            crashes = emptyList()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "crash_log_clear_button"
+                    )
+                }
+            }
+        }
         item {
             SecondaryAction(
                 text = if (checking) "جارٍ الفحص…" else "إعادة الفحص",

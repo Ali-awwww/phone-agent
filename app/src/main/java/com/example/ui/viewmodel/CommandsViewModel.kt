@@ -1311,7 +1311,8 @@ class CommandsViewModel(
                     activeError = null,
                     isErrorDetailsExpanded = false,
                     statusNoticeAr = "جارٍ تحليل التسجيل الصوتي...",
-                    executionTruthReportAr = null
+                    executionTruthReportAr = null,
+                    lastExecutionOutcome = null
                 )
             }
             try {
@@ -1855,7 +1856,8 @@ class CommandsViewModel(
                 activeError = null,
                 isErrorDetailsExpanded = false,
                 statusNoticeAr = "يفكر الوكيل ويتحقق من الشاشة الحقيقية...",
-                executionTruthReportAr = null
+                executionTruthReportAr = null,
+                    lastExecutionOutcome = null
             )
         }
 
@@ -3419,6 +3421,10 @@ class CommandsViewModel(
                     liveNextStepAr = "",
                     liveWaitingForUserAr = "",
                     executionTruthReportAr = truthReport,
+                    lastExecutionOutcome = ExecutionOutcome.fromLists(
+                        fileBatchSucceededList, fileBatchUnverifiedList,
+                        fileBatchFailedList, emptyList<String>()
+                    ),
                     lastSpokenReply = finalMsg
                 )
             }
@@ -4632,7 +4638,17 @@ class CommandsViewModel(
                 _state.update {
                     it.copy(
                         lastSpokenReply = result.summaryAr,
-                        executionTruthReportAr = truthReport
+                        executionTruthReportAr = truthReport,
+                        lastExecutionOutcome = ExecutionOutcome(
+                            succeededCount =
+                                if (result.stepsExecuted > 0) 1 else 0,
+                            unverifiedCount =
+                                if (result.stepsExecuted == 0 &&
+                                    !result.completedNaturally
+                                ) 1 else 0,
+                            failedCount = 0,
+                            rolledBackCount = 0
+                        )
                     )
                 }
                 speakIfEnabled(result.summaryAr)
@@ -4792,7 +4808,7 @@ class CommandsViewModel(
             // stored. This is the app's only "new conversation"
             // action (single call site: CommandsScreen.kt:950).
             sensitiveActionGate.clearSessionGrants()
-            _state.update { it.copy(lastSpokenReply = "", executionTruthReportAr = null) }
+            _state.update { it.copy(lastSpokenReply = "", executionTruthReportAr = null, lastExecutionOutcome = null) }
         }
     }
 
@@ -5080,7 +5096,8 @@ class CommandsViewModel(
                     liveDoingNowAr = "أجهّز تنفيذ الخطوة الأولى من الخطة...",
                     liveNextStepAr = currentState.plan.steps.firstOrNull()?.titleAr ?: "",
                     liveWaitingForUserAr = "",
-                    executionTruthReportAr = null
+                    executionTruthReportAr = null,
+                    lastExecutionOutcome = null
                 )
             }
             val succeededList = mutableListOf<String>()
@@ -5251,7 +5268,12 @@ class CommandsViewModel(
                                 liveDoingNowAr = "",
                                 liveNextStepAr = "",
                                 liveWaitingForUserAr = "",
-                                executionTruthReportAr = report
+                                executionTruthReportAr = report,
+                                lastExecutionOutcome =
+                                    ExecutionOutcome.fromLists(
+                                        succeededList, unverifiedList,
+                                        failedList, rolledBackList
+                                    )
                             )
                         }
                         speakIfEnabled(stepPolicy.reasonAr)
@@ -5310,7 +5332,12 @@ class CommandsViewModel(
                                     liveDoingNowAr = "",
                                     liveNextStepAr = "",
                                     liveWaitingForUserAr = "",
-                                    executionTruthReportAr = report
+                                    executionTruthReportAr = report,
+                                lastExecutionOutcome =
+                                    ExecutionOutcome.fromLists(
+                                        succeededList, unverifiedList,
+                                        failedList, rolledBackList
+                                    )
                                 )
                             }
                             speakIfEnabled(cancelReason)
@@ -5801,7 +5828,15 @@ class CommandsViewModel(
                     chatHistoryRepository.addAgentMessage(report, ChatMessageType.TEXT)
                     recordConversationTurn("تقرير تنفيذ: ${plan.originalCommand}", report)
                 }
-                _state.update { it.copy(executionTruthReportAr = report) }
+                _state.update {
+                    it.copy(
+                        executionTruthReportAr = report,
+                        lastExecutionOutcome = ExecutionOutcome.fromLists(
+                            succeededList, unverifiedList,
+                            failedList, rolledBackList
+                        )
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -6746,7 +6781,8 @@ class CommandsViewModel(
                 liveNextStepAr = "",
                 liveWaitingForUserAr = "",
                 geminiElapsedSeconds = 0,
-                executionTruthReportAr = null
+                executionTruthReportAr = null,
+                    lastExecutionOutcome = null
             )
         }
     }

@@ -1164,8 +1164,8 @@ fun CommandsScreen(
                 }
                 if (com.example.onboarding.FirstSuccessPolicy
                         .shouldCelebrate(
-                            reportAr =
-                                state.executionTruthReportAr,
+                            outcome =
+                                state.lastExecutionOutcome,
                             guidedSetupCompleted =
                                 guidedSaved.completed,
                             celebrationDismissed =

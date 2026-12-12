@@ -2956,6 +2956,63 @@ class PhoneAgentScreenshotsTest {
         criticalMissing = true, fontScale = 1.3f
     )
 
+    // 1.1.0: بطاقة سجل الأعطال المحلي في صحة الوكيل.
+    private fun crashLogShot(
+        name: String,
+        theme: AliThemeData,
+        fontScale: Float = 1f
+    ) {
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(2f, fontScale)
+            ) {
+                AliTheme(theme = theme) {
+                    AliScreen {
+                        com.example.ui.screens.HealthScreen(
+                            seededReport = seededHealth(false),
+                            seededCrashes = listOf(
+                                com.example.diagnostics.CrashRecord(
+                                    atMs = 1_800_000_000_000L,
+                                    summary = "accessibility-event: " +
+                                        "NullPointerException",
+                                    stack = "com.example.Foo.bar:42"
+                                ),
+                                com.example.diagnostics.CrashRecord(
+                                    atMs = 1_800_003_600_000L,
+                                    summary = "IllegalStateException",
+                                    stack = "com.example.Baz.qux:7"
+                                )
+                            ),
+                            seededCrashLogEnabled = true
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        scrollPermissionsTo("crash_log_switch", extraSwipes = 2)
+        composeRule.onNodeWithTag("crash_log_switch").assertExists()
+        composeRule.onNodeWithText(
+            "سجل الأعطال المحلي", substring = true
+        ).assertExists()
+        savePng(name)
+    }
+
+    @Test
+    fun crashLogCyberpunkDark() =
+        crashLogShot("crash-log-cyberpunk-dark", AliThemes.cyberpunkDark)
+
+    @Test
+    fun crashLogIosLight() =
+        crashLogShot("crash-log-ios-light", AliThemes.iosLight)
+
+    @Test
+    fun crashLogFont130() = crashLogShot(
+        "crash-log-font130", AliThemes.cyberpunkDark, fontScale = 1.3f
+    )
+
     @Test
     fun accessibilityAuditHealth() {
         composeRule.setContent {

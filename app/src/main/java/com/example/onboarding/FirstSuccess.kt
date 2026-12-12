@@ -1,5 +1,7 @@
 package com.example.onboarding
 
+import com.example.ui.viewmodel.ExecutionOutcome
+
 /**
  * «أول خمس دقائق أنجح» (1.0.95، خطة القمة ٣): تدقيق مسار
  * أول تشغيل وجد أكبر نقاط التسرب أن الثيم والمزوّد
@@ -51,15 +53,13 @@ object FirstSuccessPolicy {
         "ذكّرني غدًا صباحًا أراجع مهامي"
 
     /**
-     * هل تقرير التنفيذ نجاح فعلي؟ نجاح مؤكد واحد على الأقل
-     * وبلا أي فشل مصرّح — «ما نجح فعلياً» بلا «ما فشل».
-     * تقرير فيه نجاح وفشل معًا ليس لحظة احتفال صادقة.
+     * هل النتيجة نجاح فعلي؟ حدث مهيكل (1.1.0) لا كشف نصي:
+     * نجاح مؤكد واحد على الأقل وبلا فشل أو تراجع. نتيجة
+     * فيها نجاح وفشل معًا ليست لحظة احتفال صادقة، وتغيير
+     * صيغة التقرير النصي لا يكسر الكشف بعد اليوم.
      */
-    fun isSuccessfulReport(reportAr: String?): Boolean {
-        if (reportAr.isNullOrBlank()) return false
-        return reportAr.contains("ما نجح فعلياً") &&
-            !reportAr.contains("ما فشل")
-    }
+    fun isSuccessfulOutcome(outcome: ExecutionOutcome?): Boolean =
+        outcome?.isCleanSuccess == true
 
     /**
      * بطاقة أول نجاح تظهر مرة واحدة: نجاح فعلي + إعداد لم
@@ -67,11 +67,11 @@ object FirstSuccessPolicy {
      * لم تُغلق قبلًا. إغلاقها أو أخذ الاقتراح يحسمها نهائيًا.
      */
     fun shouldCelebrate(
-        reportAr: String?,
+        outcome: ExecutionOutcome?,
         guidedSetupCompleted: Boolean,
         celebrationDismissed: Boolean
     ): Boolean =
-        isSuccessfulReport(reportAr) &&
+        isSuccessfulOutcome(outcome) &&
             !guidedSetupCompleted &&
             !celebrationDismissed
 }

@@ -661,6 +661,20 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // 1.1.0 (تصليب): حدث شاذ واحد لا يُسقط خدمة الوصول
+        // كلها؛ يُسجَّل بفئته وصنفه فقط (مخنوق مرة/دقيقة)
+        // ويُتخطى هذا الحدث وحده.
+        try {
+            handleAccessibilityEvent(event)
+        } catch (e: Exception) {
+            runCatching {
+                com.example.diagnostics.DiagnosticsStore(this)
+                    .recordGuarded("accessibility-event", e)
+            }
+        }
+    }
+
+    private fun handleAccessibilityEvent(event: AccessibilityEvent?) {
         // v1.0.29 (teach): التسجيل — قبل بوابة العملية النشطة،
         // فالتعليم عملية بحد ذاته (والمُسجِّل يتجاهل أحداث تطبيقنا).
         if (::demonstrationRecorder.isInitialized) {

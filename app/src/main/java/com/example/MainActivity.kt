@@ -103,22 +103,32 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** v1.0.29 (33): يُضبط عندما يفتح التطبيق من إشعار كلمة التنبيه. */
         const val EXTRA_WAKE_WORD = "com.example.phoneagent.EXTRA_WAKE_WORD"
+
+        /** 1.1.0: معالج التعطل يُثبَّت مرة واحدة في العملية. */
+        @Volatile
+        private var crashHandlerInstalled = false
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val processStartMs = android.os.SystemClock.elapsedRealtime()
         super.onCreate(savedInstanceState)
-        // Slice 3 crash handler: record last crash (class + message)
-        // to prefs before delegating, so it can be reported honestly
-        // instead of vanishing. Never swallows the crash.
-        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            // سجل أعطال محلي (آخر 5، منقّى من الأسرار) يُعرض في
-            // «أدوات متقدمة ← التشخيص» بدل اختفاء العطل.
-            runCatching {
-                com.example.diagnostics.DiagnosticsStore(this).recordCrash(error)
+        // معالج تعطل: يسجّل محليًا (صنف الخطأ ومواضع الكود
+        // فقط، اختياري من «صحة الوكيل») ثم يفوّض الأصلي —
+        // لا يبتلع التعطل أبدًا. 1.1.0: يُثبَّت مرة واحدة في
+        // العملية؛ إعادة إنشاء النشاط كانت تكدّس معالجات
+        // فتسجّل العطل نفسه مرات.
+        if (!crashHandlerInstalled) {
+            crashHandlerInstalled = true
+            val appContext = applicationContext
+            val previousHandler =
+                Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+                runCatching {
+                    com.example.diagnostics.DiagnosticsStore(appContext)
+                        .recordCrash(error)
+                }
+                previousHandler?.uncaughtException(thread, error)
             }
-            previousHandler?.uncaughtException(thread, error)
         }
 
         // تهيئة App Check أولاً مع تمرير Intent الإطلاق قبل واجهة Compose أو ViewModels

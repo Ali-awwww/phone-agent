@@ -15,6 +15,37 @@ import com.example.security.DisconnectionCategory
 // Slice 5: screen state extracted from CommandsViewModel (same package,
 // no behavior change) so the ViewModel file holds logic, not declarations.
 
+/**
+ * 1.1.0 (تصليب ضد التعطل): حدث نتيجة تنفيذ مهيكل بأعداد
+ * فقط — بديل الكشف النصي عن أول نجاح (اختصار مصرّح سابقًا
+ * في 1.0.95). لا نص تقرير ولا محتوى مهمة هنا.
+ */
+data class ExecutionOutcome(
+    val succeededCount: Int,
+    val unverifiedCount: Int,
+    val failedCount: Int,
+    val rolledBackCount: Int
+) {
+    /** نجاح فعلي صادق: مؤكد واحد على الأقل وبلا فشل/تراجع. */
+    val isCleanSuccess: Boolean
+        get() = succeededCount > 0 && failedCount == 0 &&
+            rolledBackCount == 0
+
+    companion object {
+        fun fromLists(
+            succeeded: List<*>,
+            unverified: List<*>,
+            failed: List<*>,
+            rolledBack: List<*>
+        ): ExecutionOutcome = ExecutionOutcome(
+            succeededCount = succeeded.size,
+            unverifiedCount = unverified.size,
+            failedCount = failed.size,
+            rolledBackCount = rolledBack.size
+        )
+    }
+}
+
 enum class ErrorRetryType {
     CONNECTION_CHECK,
     COMMAND,
@@ -91,6 +122,8 @@ data class CommandsScreenState(
     val statusNoticeAr: String = "",
     val showPlayFeatureDialog: Boolean = false,
     val executionTruthReportAr: String? = null,
+    // 1.1.0: حدث النتيجة المهيكل المرافق للتقرير النصي.
+    val lastExecutionOutcome: ExecutionOutcome? = null,
     val modelConnectionStatus: ModelConnectionStatus = ModelConnectionStatus.NotChecked,
     val appCheckDebugToken: String = "",
     val activeProjectId: String = "",

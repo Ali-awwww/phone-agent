@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.example.ui.viewmodel.ExecutionOutcome
 
 /**
  * أول خمس دقائق أنجح (1.0.95): أمثلة آمنة تملأ الحقل فقط،
@@ -29,46 +30,55 @@ class FirstSuccessTest {
 
     @Test
     fun `نجاح فعلي بلا فشل فقط يستحق الاحتفال`() {
+        // حدث مهيكل (1.1.0) لا نص تقرير.
         assertTrue(
-            FirstSuccessPolicy.isSuccessfulReport(
-                "✅ ما نجح فعلياً:\n• الخطوة ١: فتح الساعة"
+            FirstSuccessPolicy.isSuccessfulOutcome(
+                ExecutionOutcome(1, 0, 0, 0)
             )
         )
         assertFalse(
-            FirstSuccessPolicy.isSuccessfulReport(
-                "✅ ما نجح فعلياً:\n• خطوة\n\n" +
-                    "❌ ما فشل ولماذا:\n• خطوة أخرى"
+            FirstSuccessPolicy.isSuccessfulOutcome(
+                ExecutionOutcome(1, 0, 1, 0)
             )
         )
         assertFalse(
-            FirstSuccessPolicy.isSuccessfulReport(
-                "❌ ما فشل ولماذا:\n• خطوة"
+            FirstSuccessPolicy.isSuccessfulOutcome(
+                ExecutionOutcome(0, 0, 1, 0)
             )
         )
-        assertFalse(FirstSuccessPolicy.isSuccessfulReport(null))
-        assertFalse(FirstSuccessPolicy.isSuccessfulReport(""))
+        assertFalse(
+            FirstSuccessPolicy.isSuccessfulOutcome(
+                ExecutionOutcome(1, 0, 0, 1)
+            )
+        )
+        assertFalse(FirstSuccessPolicy.isSuccessfulOutcome(null))
+        assertFalse(
+            FirstSuccessPolicy.isSuccessfulOutcome(
+                ExecutionOutcome(0, 1, 0, 0)
+            )
+        )
     }
 
     @Test
     fun `احتفال مرة واحدة ولا احتفال متأخر بعد الإكمال`() {
-        val report = "✅ ما نجح فعلياً:\n• خطوة"
+        val outcome = ExecutionOutcome(2, 0, 0, 0)
         assertTrue(
             FirstSuccessPolicy.shouldCelebrate(
-                report,
+                outcome,
                 guidedSetupCompleted = false,
                 celebrationDismissed = false
             )
         )
         assertFalse(
             FirstSuccessPolicy.shouldCelebrate(
-                report,
+                outcome,
                 guidedSetupCompleted = true,
                 celebrationDismissed = false
             )
         )
         assertFalse(
             FirstSuccessPolicy.shouldCelebrate(
-                report,
+                outcome,
                 guidedSetupCompleted = false,
                 celebrationDismissed = true
             )
