@@ -41,6 +41,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.game.PlaySession
 import com.example.game.PlaySubMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -162,6 +163,13 @@ class AgentFloatingControlManager(private val context: Context) {
     private var pillStopBtn: ImageButton? = null
     private var pillHandBtn: ImageButton? = null
 
+    // 1.1.3: شارة «مين ماسك التحكم» الدائمة في الحبّة + عناصر فقاعة
+    // التسليم (شارة + إيقاف فوري بجانب الاستئناف).
+    private var controlChipView: TextView? = null
+    private var bubbleControlLabel: TextView? = null
+    private var bubbleStopBtn: ImageButton? = null
+    private var miniTitleView: TextView? = null
+
     // عناصر الفقاعة
     private var bubbleImageBtn: ImageButton? = null
     private var bubbleResumeBtn: TextView? = null
@@ -212,6 +220,41 @@ class AgentFloatingControlManager(private val context: Context) {
 
     fun whoControlsLabelAr(): String =
         if (agentControls) "الوكيل يتحكم" else "أنت تتحكم"
+
+    /**
+     * 1.1.3: شارة تحكم دائمة لا يطغى عليها نص الخطوة — لونها يتبدل
+     * مع الماسك (أخضر مزرق للوكيل، كهرماني لعلي، رمادي للإيقاف)
+     * ووصفها لقارئ الشاشة يشرح كيف يبدّل أو يوقف من هذه الحالة.
+     */
+    private fun refreshControlChip() {
+        val holder = PlaySession.controlHolder(
+            handedOver = isHandedOverState || !agentControls,
+            paused = isPausedState
+        )
+        val chipAr = PlaySession.controlChipAr(holder)
+        val bgHex = when (holder) {
+            PlaySession.ControlHolder.AGENT -> "#14B8A6"
+            PlaySession.ControlHolder.USER -> "#F59E0B"
+            PlaySession.ControlHolder.PAUSED -> "#48484A"
+        }
+        controlChipView?.apply {
+            text = PlaySession.controlChipShortAr(holder)
+            contentDescription = PlaySession.controlHintAr(holder)
+            background = GradientDrawable().apply {
+                setColor(bgHex.toColorInt())
+                cornerRadius = dp(14).toFloat()
+            }
+            setTextColor(
+                if (holder == PlaySession.ControlHolder.PAUSED) Color.WHITE
+                else "#04211D".toColorInt()
+            )
+        }
+        bubbleControlLabel?.apply {
+            text = chipAr
+            contentDescription = PlaySession.controlHintAr(holder)
+        }
+        miniTitleView?.text = "${context.getString(R.string.app_name)} • $chipAr"
+    }
 
     suspend fun setWhoControls(agent: Boolean) {
         withContext(Dispatchers.Main) {
@@ -454,6 +497,30 @@ class AgentFloatingControlManager(private val context: Context) {
                 }
             )
 
+            // 1.1.3: شارة مين ماسك التحكم — دائمة، لا يغطيها نص الخطوة.
+            val controlChip = TextView(context).apply {
+                text = PlaySession.controlChipShortAr(PlaySession.ControlHolder.AGENT)
+                contentDescription = PlaySession.controlHintAr(PlaySession.ControlHolder.AGENT)
+                setTextColor("#04211D".toColorInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER
+                minHeight = dp(28)
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+                background = GradientDrawable().apply {
+                    setColor("#14B8A6".toColorInt())
+                    cornerRadius = dp(14).toFloat()
+                }
+            }
+            controlChipView = controlChip
+            addView(
+                controlChip,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) }
+            )
+
             val statusTv = TextView(context).apply {
                 text = "يفكر في الحركة التالية…"
                 setTextColor(Color.WHITE)
@@ -561,6 +628,48 @@ class AgentFloatingControlManager(private val context: Context) {
                     marginStart = dp(8)
                 }
             )
+
+            // 1.1.3: عند التسليم لا تختفي الحقيقة ولا الإيقاف — شارة
+            // «أنت تتحكم» وزر أحمر 48dp ينهي الجلسة فورًا بلا إعادة
+            // فتح الحبّة أولًا.
+            val controlLabel = TextView(context).apply {
+                text = PlaySession.controlChipAr(PlaySession.ControlHolder.USER)
+                contentDescription = PlaySession.controlHintAr(PlaySession.ControlHolder.USER)
+                setTextColor("#04211D".toColorInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER
+                minHeight = dp(48)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                background = GradientDrawable().apply {
+                    setColor("#F59E0B".toColorInt())
+                    cornerRadius = dp(22).toFloat()
+                }
+                visibility = View.GONE
+            }
+            bubbleControlLabel = controlLabel
+            addView(
+                controlLabel,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(8) }
+            )
+
+            val bubbleStop = createCircularIconButton(
+                sizeDp = 48,
+                bgColor = "#FF3B30".toColorInt(),
+                iconRes = R.drawable.ic_pill_stop,
+                contentDesc = "إيقاف الجلسة فورًا"
+            ) {
+                callbacks.onStopImmediately()
+            }
+            bubbleStop.visibility = View.GONE
+            bubbleStopBtn = bubbleStop
+            addView(
+                bubbleStop,
+                LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(8) }
+            )
         }
     }
 
@@ -596,6 +705,7 @@ class AgentFloatingControlManager(private val context: Context) {
                     switchModeInternal(FloatingOverlayMode.PILL)
                 }
             }
+            miniTitleView = titleTv
             topControlRow.addView(
                 titleTv,
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1220,6 +1330,9 @@ class AgentFloatingControlManager(private val context: Context) {
             switchModeInternal(FloatingOverlayMode.BUBBLE)
             updateButtonIconsForPause(true)
             bubbleResumeBtn?.visibility = View.VISIBLE
+            bubbleControlLabel?.visibility = View.VISIBLE
+            bubbleStopBtn?.visibility = View.VISIBLE
+            refreshControlChip()
             snapParamsToEdge()
         }
     }
@@ -1365,6 +1478,11 @@ class AgentFloatingControlManager(private val context: Context) {
                 pillHandBtn = null
                 bubbleImageBtn = null
                 bubbleResumeBtn = null
+                controlChipView = null
+                bubbleControlLabel = null
+                bubbleStopBtn = null
+                miniTitleView = null
+                agentControls = true
                 miniPauseBtn = null
                 miniStopBtn = null
                 miniHandBtn = null
@@ -1398,6 +1516,7 @@ class AgentFloatingControlManager(private val context: Context) {
         }
         statusTextView?.text = if (isPaused) baseStatusAr else "$baseStatusAr…"
         updateButtonIconsForPause(isPaused)
+        refreshControlChip()
     }
 
     private fun updateButtonIconsForPause(isPaused: Boolean) {
@@ -1430,11 +1549,12 @@ class AgentFloatingControlManager(private val context: Context) {
         bubbleRow?.visibility = if (target == FloatingOverlayMode.BUBBLE) View.VISIBLE else View.GONE
         miniChatContainer?.visibility = if (target == FloatingOverlayMode.MINI_CHAT) View.VISIBLE else View.GONE
 
-        bubbleResumeBtn?.visibility = if (target == FloatingOverlayMode.BUBBLE && isHandedOverState) {
-            View.VISIBLE
-        } else {
-            View.GONE
-        }
+        val showHandoverControls =
+            target == FloatingOverlayMode.BUBBLE && isHandedOverState
+        bubbleResumeBtn?.visibility = if (showHandoverControls) View.VISIBLE else View.GONE
+        bubbleControlLabel?.visibility = if (showHandoverControls) View.VISIBLE else View.GONE
+        bubbleStopBtn?.visibility = if (showHandoverControls) View.VISIBLE else View.GONE
+        refreshControlChip()
 
         val params = layoutParams ?: return
         val wm = windowManager ?: return

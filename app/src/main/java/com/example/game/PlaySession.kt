@@ -18,6 +18,69 @@ object PlaySession {
 
     enum class Interruption { NONE, AD, PURCHASE_OFFER, ENERGY_OUT, LOGIN, UPDATE }
 
+    /**
+     * مين ماسك التحكم الآن (1.1.3) — حالة واحدة صريحة تُعرض دائمًا
+     * في الحبّة العائمة وفقاعة التسليم، فلا يخمّن علي إن كان الوكيل
+     * سيلمس الشاشة أم لا. التسليم يغلب الإيقاف المؤقت لأنه الأوضح.
+     */
+    enum class ControlHolder { AGENT, USER, PAUSED }
+
+    fun controlHolder(handedOver: Boolean, paused: Boolean): ControlHolder = when {
+        handedOver -> ControlHolder.USER
+        paused -> ControlHolder.PAUSED
+        else -> ControlHolder.AGENT
+    }
+
+    /** شارة قصيرة دائمة الظهور في الحبّة. */
+    fun controlChipAr(holder: ControlHolder): String = when (holder) {
+        ControlHolder.AGENT -> "الوكيل يتحكم"
+        ControlHolder.USER -> "أنت تتحكم"
+        ControlHolder.PAUSED -> "متوقف مؤقتًا"
+    }
+
+    /** نسخة الحبّة الضيقة — الاسم وحده، والوصف الكامل لقارئ الشاشة. */
+    fun controlChipShortAr(holder: ControlHolder): String = when (holder) {
+        ControlHolder.AGENT -> "الوكيل"
+        ControlHolder.USER -> "أنت"
+        ControlHolder.PAUSED -> "موقوف"
+    }
+
+    /** ماذا يفعل علي من هذه الحالة — سطر واحد بلا غموض. */
+    fun controlHintAr(holder: ControlHolder): String = when (holder) {
+        ControlHolder.AGENT ->
+            "الوكيل يلمس الشاشة بسهم ظاهر — يد التسليم أو لمس الشاشة أو «أنا ألعب» يعطيك التحكم، والأحمر يوقف فورًا."
+        ControlHolder.USER ->
+            "أنت تلعب والوكيل لا يلمس شيئًا — «استئناف الوكيل» أو «كمّل أنت» يعيده، والأحمر ينهي الجلسة بملخص."
+        ControlHolder.PAUSED ->
+            "لا أحد يلمس الشاشة الآن — زر التشغيل يستأنف، ويد التسليم تعطيك التحكم، والأحمر يوقف فورًا."
+    }
+
+    /**
+     * عدّاد تسليمات صادق لملخص الجلسة: كم مرة أخذ علي التحكم وكم
+     * ثانية لعب بنفسه، فلا تُنسب مدة لعبه للوكيل. نقي بزمن مُدخل.
+     */
+    class HandoverTracker {
+        var handovers: Int = 0
+            private set
+        private var userSinceMs: Long? = null
+        private var userTotalMs: Long = 0
+
+        fun onHandedOverChanged(handedOver: Boolean, nowMs: Long) {
+            if (handedOver && userSinceMs == null) {
+                handovers++
+                userSinceMs = nowMs
+            } else if (!handedOver) {
+                userSinceMs?.let { userTotalMs += (nowMs - it).coerceAtLeast(0) }
+                userSinceMs = null
+            }
+        }
+
+        fun userControlSeconds(nowMs: Long): Long {
+            val open = userSinceMs?.let { (nowMs - it).coerceAtLeast(0) } ?: 0
+            return (userTotalMs + open) / 1000
+        }
+    }
+
     private val AD_MARKERS = listOf("إعلان", "advertisement", "skip ad", "تخطي الإعلان")
     private val OFFER_MARKERS = listOf("عرض خاص", "اشترِ", "اشتري", "buy now", "special offer", "خصم")
     private val ENERGY_MARKERS = listOf("نفدت الطاقة", "لا طاقة", "out of energy", "no lives", "انتهت المحاولات")
@@ -82,7 +145,11 @@ object PlaySession {
             appendLine(modelKnowledgeAr.trim().take(600))
         }
         appendLine("تنبيه: كثير من الألعاب تحظر الأتمتة في شروطها وقد تقيّد الحساب؛ ألعب علنًا بسهم ظاهر ولا أخفي نفسي.")
-        append("أبدأ الآن — المس الشاشة أو قل «أنا ألعب» أو زر الحبّة العائمة لتأخذ التحكم بأي لحظة، وقل «كمّل أنت» لأستأنف.")
+        append(
+            "أبدأ الآن — شارة الحبّة العائمة تقول دائمًا مين ماسك («الوكيل يتحكم»/«أنت تتحكم»). " +
+                "المس الشاشة أو قل «أنا ألعب» أو زر اليد لتأخذ التحكم بأي لحظة، و«كمّل أنت» لأستأنف، " +
+                "والزر الأحمر يوقف فورًا — وحتى عند إيقافك يصلك ملخص جلسة صادق."
+        )
     }
 
     fun sessionReportAr(
@@ -92,11 +159,19 @@ object PlaySession {
         durationSeconds: Long,
         interruptions: List<Interruption>,
         stopReasonAr: String,
-        completedNaturally: Boolean
+        completedNaturally: Boolean,
+        handovers: Int = 0,
+        userControlSeconds: Long = 0
     ): String = buildString {
         appendLine("🏁 تقرير جلسة اللعب — «$gameLabel»")
         appendLine("الهدف: $goalAr")
-        appendLine("المدة: ${durationSeconds / 60} دقيقة و${durationSeconds % 60} ثانية، الحركات المنفذة: $actionsExecuted")
+        appendLine("المدة: ${durationSeconds / 60} دقيقة و${durationSeconds % 60} ثانية، حركات الوكيل المنفذة: $actionsExecuted")
+        if (handovers > 0) {
+            appendLine(
+                "تسليمات التحكم: $handovers — أنت لعبت بنفسك " +
+                    "${userControlSeconds / 60} دقيقة و${userControlSeconds % 60} ثانية من الجلسة."
+            )
+        }
         val realInterruptions = interruptions.filter { it != Interruption.NONE }
         if (realInterruptions.isNotEmpty()) {
             appendLine("مقاطعات واجهتها: ${realInterruptions.groupingBy { it }.eachCount().entries.joinToString("، ") { "${interruptionAr(it.key)} ×${it.value}" }}")

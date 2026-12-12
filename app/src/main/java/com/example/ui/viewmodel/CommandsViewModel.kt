@@ -4638,7 +4638,15 @@ class CommandsViewModel(
                     // v1.0.31 (N6): الوضع الفرعي يُقرأ حياً في كل دورة؛
                     // والسهم مفعّل حسب تفضيل علي (افتراضياً مفعّل).
                     subModeProvider = { _state.value.playSubMode },
-                    arrowEnabledProvider = { executionArrowPreferences.isEnabled() }
+                    arrowEnabledProvider = { executionArrowPreferences.isEnabled() },
+                    // 1.1.3: ملخص الجلسة حتى عند الإيقاف الفوري.
+                    onStoppedSummary = { summary ->
+                        viewModelScope.launch {
+                            chatHistoryRepository.addAgentMessage(
+                                summary, ChatMessageType.GAME_STATUS
+                            )
+                        }
+                    }
                 )
                 val truthReport = buildTruthReport(
                     succeeded = if (result.stepsExecuted > 0) {
@@ -5953,6 +5961,9 @@ class CommandsViewModel(
     }
 
     fun togglePauseResume() {
+        // 1.1.3: استئناف من حالة تسليم يجب أن يعيد الحبّة من فقاعة
+        // «أنت تتحكم» لا أن يتركها معلّقة بينما الوكيل يعمل.
+        val wasHandedOver = _state.value.isHandedOver
         val paused = executionController.togglePaused()
         val statusText = if (paused) {
             "متوقف مؤقتاً — اضغط «استئناف» للمتابعة أو «أكمل بنفسي»"
@@ -5961,7 +5972,11 @@ class CommandsViewModel(
         }
         _state.update { it.copy(isPaused = paused, isHandedOver = false, statusNoticeAr = statusText) }
         viewModelScope.launch {
-            floatingControlManager.updateStatus(statusText, paused)
+            if (wasHandedOver && !paused) {
+                floatingControlManager.resumeFromHandOver()
+            } else {
+                floatingControlManager.updateStatus(statusText, paused)
+            }
         }
     }
 

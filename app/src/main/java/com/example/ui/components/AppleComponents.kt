@@ -305,6 +305,23 @@ fun FloatingPillShowcaseCard(
                 }
             }
 
+            // 1.1.3: شارة مين ماسك كما في الحبّة الحقيقية.
+            Surface(
+                shape = aliPersonalityShape(14.dp),
+                color = Color(0xFF14B8A6)
+            ) {
+                Text(
+                    text = com.example.game.PlaySession.controlChipShortAr(
+                        com.example.game.PlaySession.ControlHolder.AGENT
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF04211D),
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+
             Text(
                 text = statusText,
                 style = MaterialTheme.typography.labelSmall,
@@ -391,7 +408,9 @@ fun MiniChatBarShowcaseCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Agent ai",
+                    text = "Agent ai • " + com.example.game.PlaySession.controlChipAr(
+                        com.example.game.PlaySession.ControlHolder.AGENT
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = AppleTextSecondary,
                     fontWeight = FontWeight.Bold,
@@ -559,12 +578,17 @@ fun PlayFeatureInfoDialog(
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Text(
-                        text = "• الحبّة فيها 3 أزرار: إيقاف مؤقت، إيقاف أحمر، وأكمل بنفسي، وتُطوى إلى فقاعة صغيرة.",
+                        text = "• الحبّة فيها 3 أزرار: إيقاف مؤقت، إيقاف أحمر، وأكمل بنفسي، وتُطوى إلى فقاعة صغيرة. وشارتها الملوّنة تقول دائمًا مين ماسك: «الوكيل» أو «أنت» أو «موقوف».",
                         style = MaterialTheme.typography.labelSmall,
                         color = AppleTextSecondary
                     )
                     Text(
-                        text = "• الضغط على «أكمل بنفسي» يسلّمك التحكم ويطويها إلى فقاعة مع زر «استئناف الوكيل» دون إنهاء المهمة.",
+                        text = "• الضغط على «أكمل بنفسي» يسلّمك التحكم ويطويها إلى فقاعة تقول «أنت تتحكم» مع زر «استئناف الوكيل» وزر إيقاف أحمر فوري — تنهي الجلسة بضغطة دون إعادة فتح الحبّة.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AppleTextSecondary
+                    )
+                    Text(
+                        text = "• حتى عند إيقافك الفوري يصلك ملخص جلسة صادق: حركات الوكيل والمدة وكم لعبت بنفسك وصفر صرف. لا شراء ولا لعب تنافسي، وإيقاعه ثوانٍ لكل حركة فلا يناسب ألعاب ردة الفعل.",
                         style = MaterialTheme.typography.labelSmall,
                         color = AppleTextSecondary
                     )

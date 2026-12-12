@@ -862,4 +862,29 @@ class InteractionFlowsTest {
         ).assertExists()
         timingStore.clear()
     }
+
+    // 1.1.3: حوار وضع اللعب يشرح شارة مين ماسك وإيقاف فقاعة
+    // التسليم وملخص الإيقاف الفوري، وزرا البدء/الإغلاق يعملان.
+    @Test
+    fun playDialogExplainsControlChipAndButtonsWork() {
+        var started = false
+        var dismissed = false
+        setThemedContent {
+            com.example.ui.components.PlayFeatureInfoDialog(
+                onDismiss = { dismissed = true },
+                onStartGameplay = { started = true }
+            )
+        }
+        composeRule.onNodeWithText("مين ماسك", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("أنت تتحكم", substring = true)
+            .assertExists()
+        composeRule.onNodeWithText("ملخص جلسة صادق", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("start_gameplay_loop_button")
+            .performClick()
+        assertTrue(started)
+        composeRule.onNodeWithText("إغلاق").performClick()
+        assertTrue(dismissed)
+    }
 }

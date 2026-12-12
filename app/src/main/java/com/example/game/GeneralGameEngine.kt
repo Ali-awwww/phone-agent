@@ -156,7 +156,10 @@ class GeneralGameEngine(
         // v1.0.31 (N6): الوضع الفرعي الحالي (يُقرأ في كل دورة —
         // التبديل أثناء اللعب يسري من الدورة التالية).
         subModeProvider: () -> PlaySubMode = { PlaySubMode.DEFAULT },
-        arrowEnabledProvider: () -> Boolean = { true }
+        arrowEnabledProvider: () -> Boolean = { true },
+        // 1.1.3: عند الإيقاف الفوري (إلغاء) لا يعود GameLoopResult،
+        // فالملخص الصادق يصل بهذا النداء قبل إعادة رمي الإلغاء.
+        onStoppedSummary: (String) -> Unit = {}
     ): GameLoopResult = coroutineScope {
         val service = ScreenStateBridge.getService()
             ?: return@coroutineScope GameLoopResult(
@@ -228,13 +231,22 @@ class GeneralGameEngine(
         fun noteInterruption(kind: PlaySession.Interruption) {
             sessionInterruptions.add(kind)
         }
+        // 1.1.3: عدّاد تسليمات — كم مرة أخذ علي التحكم وكم لعب بنفسه.
+        val handoverTracker = PlaySession.HandoverTracker()
+        val handoverWatcherJob = launch {
+            executionController.isHandedOver.collect { handedOver ->
+                handoverTracker.onHandedOverChanged(handedOver, System.currentTimeMillis())
+            }
+        }
         fun sessionSummary(reasonAr: String, natural: Boolean): String =
             PlaySession.sessionReportAr(
                 gameLabel = "اللعبة الحالية", goalAr = goalAr,
                 actionsExecuted = executedCount,
                 durationSeconds = (System.currentTimeMillis() - sessionStartMs) / 1000,
                 interruptions = sessionInterruptions,
-                stopReasonAr = reasonAr, completedNaturally = natural
+                stopReasonAr = reasonAr, completedNaturally = natural,
+                handovers = handoverTracker.handovers,
+                userControlSeconds = handoverTracker.userControlSeconds(System.currentTimeMillis())
             )
         // v1.0.31 (N5): آخر نصيحة مدرب — لمنع التكرار المتتالي.
         var lastCoachAdvice: String? = null
@@ -587,8 +599,27 @@ class GeneralGameEngine(
             )
             return@coroutineScope GameLoopResult(true, executedCount, endSummary)
         } catch (e: CancellationException) {
+            // 1.1.3: إيقاف فوري بضغطة علي لا يعني جلسة بلا ملخص —
+            // ملخص صادق (حركات/مدة/تسليمات/صفر صرف) يُسجَّل ويُسلَّم
+            // قبل إعادة رمي الإلغاء كما يجب.
+            val stoppedSummary = sessionSummary(
+                "أوقفتَ الجلسة فورًا بزر الإيقاف — توقفت عند آخر حركة مؤكدة ولم ألمس شيئًا بعدها.",
+                false
+            )
+            runCatching { onStoppedSummary(stoppedSummary) }
+            withContext(kotlinx.coroutines.NonCancellable) {
+                runCatching {
+                    actionLogRepository.logAction(
+                        title = "جلسة لعب أُوقفت فورًا ($executedCount حركات)",
+                        details = stoppedSummary,
+                        status = ActionStatus.CANCELLED,
+                        actionType = "GAME_LOOP_STOPPED"
+                    )
+                }
+            }
             throw e
         } finally {
+            handoverWatcherJob.cancel()
             // لعب-3: حفظ الذاكرة المتعلمة مهما كان سبب الخروج.
             runCatching {
                 learnedMemory?.let { mem ->

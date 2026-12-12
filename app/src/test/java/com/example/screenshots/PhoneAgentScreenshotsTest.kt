@@ -1414,9 +1414,17 @@ class PhoneAgentScreenshotsTest {
     fun playDialogCyberpunk() =
         playDialogShot("play-dialog-cyberpunk-dark", AliThemes.cyberpunkDark)
 
+    // 1.1.3: ثيم فاتح متناقض مع سايبربانك لشارة التحكم الجديدة.
     @Test
-    fun playDialogFont130() = dialogShot("play-dialog-font130", AliThemes.deepNight, 1.3f) {
-        com.example.ui.components.PlayFeatureInfoDialog(onDismiss = {}, onStartGameplay = {})
+    fun playDialogIosLight() =
+        playDialogShot("play-dialog-ios-light", AliThemes.iosLight)
+
+    @Test
+    fun playDialogFont130() {
+        dialogShot("play-dialog-font130", AliThemes.deepNight, 1.3f) {
+            com.example.ui.components.PlayFeatureInfoDialog(onDismiss = {}, onStartGameplay = {})
+        }
+        assertNoA11yViolations("play-dialog")
     }
 
     @Test
