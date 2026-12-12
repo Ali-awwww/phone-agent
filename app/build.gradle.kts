@@ -16,18 +16,34 @@ android {
     namespace = "com.example"
     compileSdk { version = release(36) { minorApiLevel = 1 } }
 
+    // 1.0.96 (حجم الإصدار/جاهزية المتجر): تقسيم ABI يمنع بناء
+    // AAB ‏(bundleRelease يفشل بـ Multiple shrunk-resources)
+    // وPlay يحتاج AAB واحدًا يقسّمه بنفسه، ومرشح ndk.abiFilters
+    // يتعارض مع تقسيم ABI إن اجتمعا. فعند طلب مهمة bundle:
+    // لا تقسيم + مرشح arm فقط؛ ولنسخ APK المباشرة: تقسيم بلا مرشح.
+    val buildingBundle = gradle.startParameter.taskNames
+        .any { it.contains("bundle", ignoreCase = true) }
+
     defaultConfig {
         applicationId = "com.aistudio.phoneagent.wakeel"
         minSdk = 24
         targetSdk = 36
-        versionCode = 96
-        versionName = "1.0.95"
+        versionCode = 97
+        versionName = "1.0.96"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Size: the app ships Arabic + English only; strip every other
         // locale's resources pulled in by libraries.
         resConfigs("ar", "en")
+
+        // التوزيع arm64/armeabi-v7a فقط أصلًا (تقسيم ABI أدناه)،
+        // لكن AAB بلا مرشح كان يحمل مكتبات x86/x86_64 أيضًا.
+        if (buildingBundle) {
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
+        }
     }
 
     androidResources {
@@ -47,7 +63,7 @@ android {
     // APKs — we distribute via GitHub releases, not Play.
     splits {
         abi {
-            isEnable = true
+            isEnable = !buildingBundle
             reset()
             include("arm64-v8a", "armeabi-v7a")
             // No universal APK: per-ABI splits only (a universal copy
@@ -100,7 +116,11 @@ android {
 
     buildTypes {
         release {
-            isCrunchPngs = false
+            // 1.0.96 (خطة القمة ٥، حجم الإصدار): ضغط PNG في
+            // release كان معطّلًا بلا سبب موثق؛ تفعيله آمن
+            // (aapt يضغط أيقونات الإطلاق فقط) ويُقاس قبل/بعد
+            // في store/SIZE.md.
+            isCrunchPngs = true
             // Slice 5 (company-level polish): production builds are
             // minified + resource-shrunk. Debug/test builds stay
             // unminified for fast iteration; R8 is validated by
@@ -135,9 +155,26 @@ android {
 
     testOptions { unitTests { isIncludeAndroidResources = true } }
 
+    lint {
+        // 1.0.96: التوزيع arm64/armeabi-v7a معلن قصدًا (تقسيم
+        // ABI ومرشح AAB)؛ تحذير ChromeOS x86_64 معروف ومقبول
+        // حتى قرار علي بدعم x86 — انظر store/SIZE.md.
+        disable += "ChromeOsAbiSupport"
+    }
+
     dependenciesInfo {
         includeInApk = false
         includeInBundle = true
+    }
+
+    packaging {
+        resources {
+            // 1.0.96 (حجم الإصدار): ملف مجسّات تصحيح
+            // الكوروتينات لا يلزم في الإنتاج (يُستخدم فقط مع
+            // وضع تصحيح الكوروتينات) — استبعاده موثق في
+            // store/SIZE.md. ملفات التراخيص تبقى كما هي.
+            excludes += "DebugProbesKt.bin"
+        }
     }
 }
 
@@ -230,7 +267,9 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
+    // 1.0.96 (حجم الإصدار): المعاينة الوحيدة انتقلت إلى
+    // src/debug فلا تُشحن مكتبة المعاينة في release.
+    debugImplementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)

@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +50,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.update.AppUpdateManager
 import com.example.ui.theme.AppleBgNavy
@@ -64,7 +62,6 @@ import com.example.ui.theme.AppleTealSoft
 import com.example.ui.theme.AppleCardSecondary
 import com.example.ui.theme.AppleCardSurface
 import com.example.ui.theme.AppleTextSecondary
-import com.example.ui.theme.PhoneAgentTheme
 import com.example.ui.theme.StatusCancelled
 import com.example.ui.theme.StatusPending
 import com.example.ui.theme.StatusPendingContainer
@@ -717,21 +714,5 @@ fun GameAccessibilityGateDialog(
             }
         }
     )
-}
-
-@Preview(showBackground = true, backgroundColor = 0xFF05060B, locale = "ar")
-@Composable
-private fun FloatingControlsShowcasePreview() {
-    PhoneAgentTheme {
-        Column(
-            modifier = Modifier
-                .background(AppleBgNavy)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            FloatingPillShowcaseCard()
-            MiniChatBarShowcaseCard()
-        }
-    }
 }
 
