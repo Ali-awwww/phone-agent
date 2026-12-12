@@ -150,6 +150,18 @@ class VoiceAssistantManager(
         private set
     internal var lastTtsLanguageStatus: Int = TextToSpeech.LANG_NOT_SUPPORTED
         private set
+    /** هل النطق العربي متاح فعلًا؟ غيابه يُعلن لا يُخفى بلغة بديلة صامتة. */
+    internal var ttsArabicAvailable: Boolean = false
+        private set
+
+    // 1.1.15: وجهة الصوت المعلنة (بلوتوث/هاتف) وتوجيه SCO للاستماع.
+    private val audioRouter = AudioRouter(context)
+    internal var activeRoute: AudioRoute = AudioRoute.PHONE
+        private set
+
+    /** وجهة النطق الحالية معلنة للمستخدم. */
+    fun speakingRouteAr(): String =
+        AudioRouter.speakingRouteAr(audioRouter.currentRoute())
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var mediaRecorder: MediaRecorder? = null
@@ -201,11 +213,13 @@ class VoiceAssistantManager(
         }
         val arabicLocale = Locale.forLanguageTag("ar")
         val arResult = targetTts.setLanguage(arabicLocale)
-        if (arResult >= TextToSpeech.LANG_AVAILABLE) {
+        ttsArabicAvailable = arResult >= TextToSpeech.LANG_AVAILABLE
+        if (ttsArabicAvailable) {
             lastTtsLanguageStatus = arResult
             ttsReady = true
             return
         }
+        Log.w(TAG, "Arabic TTS unavailable (ar=$arResult); declaring fallback")
         val defaultResult = targetTts.setLanguage(Locale.getDefault())
         lastTtsLanguageStatus = defaultResult
         ttsReady = defaultResult >= TextToSpeech.LANG_AVAILABLE
@@ -252,7 +266,10 @@ class VoiceAssistantManager(
         lastPartialTranscript = ""
         recognizerAudioBuffer.reset()
         stopSpeaking()
-        activeOnPhase?.invoke("جارٍ تجهيز الميكروفون…")
+        activeRoute = audioRouter.beginListeningRoute()
+        activeOnPhase?.invoke(
+            "جارٍ تجهيز الميكروفون… (عبر ${activeRoute.labelAr})"
+        )
         if (isSpeechRecognitionAvailable()) {
             startSpeechRecognizer(
                 onPartialResult = onPartialResult,
@@ -310,6 +327,7 @@ class VoiceAssistantManager(
         }
         speechRecognizer = null
 
+        audioRouter.endListeningRoute()
         val buffered = drainBufferedPcmAsWav()
         if (buffered != null) {
             fallback(buffered, "audio/wav")
@@ -340,7 +358,7 @@ class VoiceAssistantManager(
         onError: (String) -> Unit
     ): RecognitionListener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
-            activeOnPhase?.invoke("أسمعك الآن — تحدث")
+            activeOnPhase?.invoke(AudioRouter.listeningPhaseAr(activeRoute))
         }
         override fun onBeginningOfSpeech() {
             activeOnPhase?.invoke("سمعت صوتًا… أكمل أمرك")
@@ -364,6 +382,9 @@ class VoiceAssistantManager(
         override fun onError(error: Int) {
             voiceTimeoutHandler.removeCallbacks(voiceTimeoutRunnable)
             isSpeechRecognizerActive = false
+            // التحويل للتسجيل الاحتياطي يبقي قناة السماعة مفتوحة؛
+            // غيره ينهيها هنا (المسارات أدناه تقرر).
+
             runCatching { speechRecognizer?.destroy() }
             speechRecognizer = null
 
@@ -371,6 +392,7 @@ class VoiceAssistantManager(
 
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                 recognizerAudioBuffer.reset()
+                audioRouter.endListeningRoute()
                 onError(message)
                 return
             }
@@ -378,6 +400,7 @@ class VoiceAssistantManager(
             // F20: تمرير البديل إلى مسار التعرّف واستدعاؤه عند onError بدل الصمت
             val bufferedWav = drainBufferedPcmAsWav()
             if (bufferedWav != null) {
+                audioRouter.endListeningRoute()
                 onAudioRecordedFallback(bufferedWav, "audio/wav")
                 return
             }
@@ -395,12 +418,14 @@ class VoiceAssistantManager(
                 }
             }
 
+            audioRouter.endListeningRoute()
             onError(message)
         }
 
         override fun onResults(results: Bundle?) {
             voiceTimeoutHandler.removeCallbacks(voiceTimeoutRunnable)
             isSpeechRecognizerActive = false
+            audioRouter.endListeningRoute()
             recognizerAudioBuffer.reset()
             val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull().orEmpty()
@@ -522,6 +547,7 @@ class VoiceAssistantManager(
             recordedFile = null
             isRecordingAudioFile = false
             purgeOrphanedVoiceFiles()
+            audioRouter.endListeningRoute()
             Log.e(TAG, "MediaRecorder start failed", e)
             val scrubbedErr = SensitiveDataScrubber.scrubLogMessage(e.localizedMessage)
             onError("تعذر بدء تسجيل الصوت: $scrubbedErr")
@@ -539,6 +565,7 @@ class VoiceAssistantManager(
             mediaRecorder?.release()
             mediaRecorder = null
             isRecordingAudioFile = false
+            audioRouter.endListeningRoute()
             val bytes = readBoundedAndDeleteFile(file, MAX_RECORDING_FILE_BYTES)
             if (bytes != null && bytes.isNotEmpty()) {
                 onAudioRecordedFallback(bytes, "audio/mp4")
@@ -546,6 +573,7 @@ class VoiceAssistantManager(
                 onError("التسجيل الصوتي فارغ.")
             }
         } catch (e: Exception) {
+            audioRouter.endListeningRoute()
             Log.e(TAG, "MediaRecorder stop failed", e)
             isRecordingAudioFile = false
             runCatching { mediaRecorder?.release() }
@@ -560,6 +588,7 @@ class VoiceAssistantManager(
     }
 
     fun release() {
+        audioRouter.endListeningRoute()
         voiceTimeoutHandler.removeCallbacks(voiceTimeoutRunnable)
         isSpeechRecognizerActive = false
         isRecordingAudioFile = false

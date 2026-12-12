@@ -64,6 +64,7 @@ class WakeWordService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                preferences.setEnabled(false)
                 stopDetector()
                 stopSelf()
                 return START_NOT_STICKY
@@ -181,11 +182,29 @@ class WakeWordService : Service() {
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        // إيقاف بلمسة واحدة من الإشعار نفسه (1.1.15) — لا حاجة
+        // لفتح التطبيق، والإشعار الدائم هو مؤشر الاستماع المرئي.
+        val stopIntent = Intent(this, WakeWordService::class.java)
+            .setAction(ACTION_STOP)
+        val stopPending = PendingIntent.getService(
+            this,
+            1,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("الوكيل يستمع لكلمة «يا وكيل»")
-            .setContentText("الكشف يعمل على جهازك فقط — لا يُرسَل أي صوت إلى أي خادم")
+            .setContentText(
+                "الكشف على جهازك فقط بلا ويدجت — لا يُرسَل أي صوت " +
+                    "إلى أي خادم. الاستماع الدائم يستهلك بطارية."
+            )
             .setContentIntent(pending)
+            .addAction(
+                android.R.drawable.ic_media_pause,
+                "إيقاف الاستماع",
+                stopPending
+            )
             .setOngoing(true)
             .build()
     }
