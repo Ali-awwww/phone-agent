@@ -1037,7 +1037,7 @@ class InteractionFlowsTest {
             }
         }
         // فتح المنتقي بزر التكرار.
-        composeRule.onNodeWithTag("chat_task_recurrence_43")
+        composeRule.onNodeWithTag("chat_task_schedule_43")
             .assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("chat_task_day_picker_43").assertExists()
@@ -1099,11 +1099,248 @@ class InteractionFlowsTest {
             }
         }
         composeRule.onNodeWithText(
-            "لا يوقظها", substring = true
+            "تغيير الأيام لا يوقظها", substring = true
         ).assertExists()
         composeRule.onNodeWithTag("chat_task_day_44_4").performClick()
         composeRule.waitForIdle()
         assertEquals("WEEKLY:2,4", recurrence)
+        composeRule.onNodeWithText(
+            "موقوف مؤقتًا", substring = true
+        ).assertExists()
+    }
+
+    // 1.1.9: منتقي ساعة بضغط فعلي — مرة واحدة: فتح، زيادة
+    // ساعة وخمس دقائق، تأكيد يصل بالساعة الجديدة ويُغلق.
+    @Test
+    fun oneTimeTaskTimePickerByTap() {
+        val dueTomorrow9 = java.util.Calendar.getInstance().apply {
+            add(java.util.Calendar.DAY_OF_YEAR, 1)
+            set(java.util.Calendar.HOUR_OF_DAY, 9)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        var due by mutableStateOf(dueTomorrow9)
+        var confirmed: Pair<Int, Int>? = null
+        setThemedContent {
+            Column(modifier = Modifier.padding(16.dp)) {
+                com.example.ui.components.ChatTaskCardRow(
+                    task = com.example.ui.components.ChatTaskCardItem(
+                        id = 45,
+                        title = "دواء",
+                        taskType = com.example.data.local.AgentTaskType.REMINDER,
+                        dueAtMillis = due,
+                        isCompleted = false
+                    ),
+                    onToggleComplete = {},
+                    onCancel = {},
+                    onTimeChange = { hour, minute ->
+                        confirmed = hour to minute
+                        due = com.example.executor.ScheduledTaskPolicy
+                            .timeEditDueMillis(
+                                null, hour, minute, due,
+                                System.currentTimeMillis()
+                            )!!.dueMillis
+                    }
+                )
+            }
+        }
+        composeRule.onNodeWithTag("chat_task_schedule_45")
+            .assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_task_time_picker_45")
+            .assertExists()
+        composeRule.onNodeWithText(
+            "إن فاتت الساعة اليوم ينتقل لغدٍ", substring = true
+        ).assertExists()
+        composeRule.onNodeWithTag("chat_task_time_hour_plus_45")
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_task_time_minute_plus5_45")
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_task_time_confirm_45")
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(10 to 5, confirmed)
+        // نفس اليوم (غدًا) بالساعة الجديدة، والمنتقي أُغلق.
+        assertEquals(dueTomorrow9 + 65 * 60_000L, due)
+        composeRule.onNodeWithTag("chat_task_time_picker_45")
+            .assertDoesNotExist()
+        composeRule.onNodeWithText("10:05", substring = true)
+            .assertExists()
+    }
+
+    // 1.1.9: متكررة — تحويل ص/م بضغط فعلي يحرّك الوقوع
+    // لأقرب يوم مختار بالساعة الجديدة، ومنتقي الأيام باقٍ.
+    @Test
+    fun recurringTaskTimePickerByTapKeepsDayPicker() {
+        val cal = java.util.Calendar.getInstance().apply {
+            add(java.util.Calendar.DAY_OF_YEAR, 1)
+            set(java.util.Calendar.HOUR_OF_DAY, 9)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val dueTomorrow9 = cal.timeInMillis
+        val tomorrowDow = cal.get(java.util.Calendar.DAY_OF_WEEK)
+        var due by mutableStateOf(dueTomorrow9)
+        setThemedContent {
+            Column(modifier = Modifier.padding(16.dp)) {
+                com.example.ui.components.ChatTaskCardRow(
+                    task = com.example.ui.components.ChatTaskCardItem(
+                        id = 46,
+                        title = "رياضة",
+                        taskType = com.example.data.local.AgentTaskType.REMINDER,
+                        dueAtMillis = due,
+                        isCompleted = false,
+                        recurrencePattern = "WEEKLY:$tomorrowDow"
+                    ),
+                    onToggleComplete = {},
+                    onCancel = {},
+                    onTimeChange = { hour, minute ->
+                        due = com.example.executor.ScheduledTaskPolicy
+                            .timeEditDueMillis(
+                                "WEEKLY:$tomorrowDow", hour, minute,
+                                due, System.currentTimeMillis()
+                            )!!.dueMillis
+                    }
+                )
+            }
+        }
+        composeRule.onNodeWithTag("chat_task_schedule_46").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(
+            "أقرب وقوع بيوم مختار", substring = true
+        ).assertExists()
+        // 9 صباحًا -> مساءً بضغط «م» ثم تأكيد.
+        composeRule.onNodeWithTag("chat_task_time_pm_46").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_task_time_confirm_46")
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(dueTomorrow9 + 12 * 3_600_000L, due)
+        // منتقي الأيام لم ينكسر: اللوحة المجمّعة نفسها
+        // تحمله تحت منتقي الساعة عند إعادة فتحها.
+        composeRule.onNodeWithTag("chat_task_schedule_46")
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_task_day_picker_46")
+            .assertExists()
+        composeRule.onNodeWithTag("chat_task_time_picker_46")
+            .assertExists()
+    }
+
+    // 1.1.9: ساعة فاتت بعد التعديل — تنتقل لغدٍ بعلم صريح،
+    // وإلغاء/تأكيد بلا تغيير لا يرسل شيئًا.
+    @Test
+    fun timeEditPastTodayMovesTomorrowAndCancelIsSilent() {
+        val cal = java.util.Calendar.getInstance().apply {
+            add(java.util.Calendar.DAY_OF_YEAR, 1)
+            set(java.util.Calendar.HOUR_OF_DAY, 9)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val dueDay9 = cal.timeInMillis
+        // «الآن» ثابت قبل الاستحقاق بساعة لنفس اليوم.
+        val fixedNow = dueDay9 - 3_600_000L
+        var result: com.example.executor.ScheduledTaskPolicy
+            .TimeEditResult? = null
+        var calls = 0
+        setThemedContent {
+            Column(modifier = Modifier.padding(16.dp)) {
+                com.example.ui.components.ChatTaskCardRow(
+                    task = com.example.ui.components.ChatTaskCardItem(
+                        id = 47,
+                        title = "اتصال",
+                        taskType = com.example.data.local.AgentTaskType.TASK,
+                        dueAtMillis = dueDay9,
+                        isCompleted = false
+                    ),
+                    onToggleComplete = {},
+                    onCancel = {},
+                    onTimeChange = { hour, minute ->
+                        calls++
+                        result = com.example.executor.ScheduledTaskPolicy
+                            .timeEditDueMillis(
+                                null, hour, minute, dueDay9, fixedNow
+                            )
+                    }
+                )
+            }
+        }
+        // تأكيد بلا تغيير: لا نداء.
+        composeRule.onNodeWithTag("chat_task_schedule_47").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_task_time_confirm_47")
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, calls)
+        // إنقاص ساعتين (9 -> 7، فاتت على «الآن» 8) ثم إلغاء: لا نداء.
+        composeRule.onNodeWithTag("chat_task_schedule_47").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_task_time_hour_minus_47")
+            .performClick()
+        composeRule.onNodeWithTag("chat_task_time_hour_minus_47")
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_task_time_cancel_47")
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, calls)
+        // نفس الإنقاص مع تأكيد: غدًا 7 بعلم النقل الصريح.
+        composeRule.onNodeWithTag("chat_task_schedule_47").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_task_time_hour_minus_47")
+            .performClick()
+        composeRule.onNodeWithTag("chat_task_time_hour_minus_47")
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_task_time_confirm_47")
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, calls)
+        assertEquals(true, result!!.movedToTomorrow)
+        assertEquals(dueDay9 + 22 * 3_600_000L, result!!.dueMillis)
+    }
+
+    // 1.1.9: تعديل ساعة موقوف لا يوقظه — المنتقي يصرّح
+    // بذلك والبطاقة تبقى موقوفة بعد التأكيد.
+    @Test
+    fun pausedTaskTimePickerDeclaresNoWake() {
+        var confirmed: Pair<Int, Int>? = null
+        setThemedContent {
+            Column(modifier = Modifier.padding(16.dp)) {
+                com.example.ui.components.ChatTaskCardRow(
+                    task = com.example.ui.components.ChatTaskCardItem(
+                        id = 48,
+                        title = "دواء",
+                        taskType = com.example.data.local.AgentTaskType.REMINDER,
+                        dueAtMillis = System.currentTimeMillis() + 3_600_000L,
+                        isCompleted = false,
+                        isPaused = true,
+                        recurrencePattern = "DAILY"
+                    ),
+                    onToggleComplete = {},
+                    onCancel = {},
+                    onTimeChange = { hour, minute ->
+                        confirmed = hour to minute
+                    },
+                    initialTimePickerOpen = true
+                )
+            }
+        }
+        composeRule.onNodeWithText(
+            "تغيير الساعة لا يوقظها", substring = true
+        ).assertExists()
+        composeRule.onNodeWithTag("chat_task_time_hour_plus_48")
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_task_time_confirm_48")
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(true, confirmed != null)
         composeRule.onNodeWithText(
             "موقوف مؤقتًا", substring = true
         ).assertExists()

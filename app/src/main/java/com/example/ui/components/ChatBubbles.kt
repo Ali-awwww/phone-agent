@@ -42,7 +42,7 @@ import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ScreenSearchDesktop
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -490,6 +490,9 @@ fun ChatMessageBubble(
     onToggleTaskPaused: (taskId: Long, paused: Boolean) -> Unit = { _, _ -> },
     /** 1.1.8: أيام التكرار المختارة من منتقي البطاقة. */
     onTaskRecurrenceDays: (taskId: Long, days: Set<Int>) -> Unit = { _, _ -> },
+    /** 1.1.9: ساعة/دقيقة جديدتان من منتقي البطاقة. */
+    onTaskTimeChange: (taskId: Long, hour: Int, minute: Int) -> Unit =
+        { _, _, _ -> },
     onTakeOverPlayClick: () -> Unit,
     onExplainFeatureClick: () -> Unit,
     // 1.0.61: تثبيت أمر علي كمفضلة من رسالته نفسها.
@@ -677,6 +680,9 @@ fun ChatMessageBubble(
                                     onTogglePaused = { onToggleTaskPaused(task.id, !task.isPaused) },
                                     onRecurrenceDaysChange = { days ->
                                         onTaskRecurrenceDays(task.id, days)
+                                    },
+                                    onTimeChange = { hour, minute ->
+                                        onTaskTimeChange(task.id, hour, minute)
                                     }
                                 )
                             }
@@ -826,10 +832,17 @@ internal fun ChatTaskCardRow(
     onCancel: () -> Unit,
     onTogglePaused: () -> Unit = {},
     onRecurrenceDaysChange: (Set<Int>) -> Unit = {},
-    initialRecurrencePickerOpen: Boolean = false
+    onTimeChange: (hour: Int, minute: Int) -> Unit = { _, _ -> },
+    initialRecurrencePickerOpen: Boolean = false,
+    initialTimePickerOpen: Boolean = false
 ) {
-    var recurrencePickerOpen by remember(task.id) {
-        mutableStateOf(initialRecurrencePickerOpen)
+    // 1.1.9: لوحة مجدولة واحدة مجمّعة (ساعة + أيام) بزر
+    // واحد — زرّان منفصلان كانا يخنقان عنوان البطاقة
+    // خصوصًا بخط كبير وداخل فقاعة المحادثة.
+    var schedulePickerOpen by remember(task.id) {
+        mutableStateOf(
+            initialRecurrencePickerOpen || initialTimePickerOpen
+        )
     }
     val selectedDays = com.example.executor.ScheduledTaskPolicy
         .daysOf(task.recurrencePattern)
@@ -894,22 +907,28 @@ internal fun ChatTaskCardRow(
             )
 
             if (task.dueAtMillis != null && !task.isCompleted) {
-                // 1.1.8: زر التكرار يفتح منتقي أيام أسبوعية
-                // داخل البطاقة (إغلاق فجوة 1.1.7 المعلنة).
+                // 1.1.8/1.1.9: زر واحد يفتح لوحة مجمّعة
+                // داخل البطاقة: منتقي ساعة/دقيقة ثم منتقي
+                // أيام أسبوعية — إغلاق فجوتي الجولتين دون
+                // خنق العنوان بزر إضافي.
                 IconButton(
-                    onClick = { recurrencePickerOpen = !recurrencePickerOpen },
+                    onClick = { schedulePickerOpen = !schedulePickerOpen },
                     modifier = Modifier
                         .size(48.dp)
-                        .testTag("chat_task_recurrence_${task.id}")
+                        .testTag("chat_task_schedule_${task.id}")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Repeat,
-                        contentDescription = if (recurrencePickerOpen) {
-                            "إغلاق منتقي أيام تكرار ${task.title}"
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = if (schedulePickerOpen) {
+                            "إغلاق منتقي ساعة وأيام تكرار ${task.title}"
                         } else {
-                            "اختيار أيام تكرار ${task.title}"
+                            "تعديل ساعة وأيام تكرار ${task.title}"
                         },
-                        tint = if (isRecurring || recurrencePickerOpen) AppleTeal else AppleTextSecondary
+                        tint = if (isRecurring || schedulePickerOpen) {
+                            AppleTeal
+                        } else {
+                            AppleTextSecondary
+                        }
                     )
                 }
                 IconButton(
@@ -980,9 +999,17 @@ internal fun ChatTaskCardRow(
                 color = AppleTealSoft
             )
         }
-        if (recurrencePickerOpen && task.dueAtMillis != null &&
+        if (schedulePickerOpen && task.dueAtMillis != null &&
             !task.isCompleted
         ) {
+            TaskTimePicker(
+                task = task,
+                onConfirm = { hour, minute ->
+                    schedulePickerOpen = false
+                    onTimeChange(hour, minute)
+                },
+                onCancel = { schedulePickerOpen = false }
+            )
             RecurrenceDayPicker(
                 taskId = task.id,
                 selectedDays = selectedDays,
@@ -991,6 +1018,248 @@ internal fun ChatTaskCardRow(
             )
         }
         }
+    }
+}
+
+/**
+ * 1.1.9: منتقي ساعة/دقيقة داخل بطاقة المهمة — خطوات ساعة
+ * (±1 مع ص/م) ودقيقة (±1/±5) بأهداف لمس ≥48dp ووصف وصول
+ * صريح لكل زر وقيمة، بهوية الثيم (شكل أزراره وألوانه).
+ * التأكيد وحده يغيّر؛ الإلغاء أو تأكيد بلا تغيير لا يمس شيئًا.
+ * تعديل يدوي من علي فقط.
+ */
+@Composable
+internal fun TaskTimePicker(
+    task: ChatTaskCardItem,
+    onConfirm: (hour: Int, minute: Int) -> Unit,
+    onCancel: () -> Unit
+) {
+    val initial = remember(task.id, task.dueAtMillis) {
+        java.util.Calendar.getInstance().apply {
+            timeInMillis = task.dueAtMillis ?: System.currentTimeMillis()
+        }.let {
+            it.get(java.util.Calendar.HOUR_OF_DAY) to
+                it.get(java.util.Calendar.MINUTE)
+        }
+    }
+    var hour by remember(task.id, task.dueAtMillis) {
+        mutableStateOf(initial.first)
+    }
+    var minute by remember(task.id, task.dueAtMillis) {
+        mutableStateOf(initial.second)
+    }
+    val isAm = hour < 12
+    val hour12 = (hour + 11) % 12 + 1
+    val isRecurring = com.example.executor.ScheduledTaskPolicy
+        .isRecurring(task.recurrencePattern)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .testTag("chat_task_time_picker_${task.id}"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = "ساعة التذكير — عدّل ثم أكّد",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = AppleTextPrimary
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TimeStepButton(
+                label = "−",
+                description = "إنقاص ساعة ${task.title}",
+                tag = "chat_task_time_hour_minus_${task.id}"
+            ) { hour = (hour + 23) % 24 }
+            TimeValueBox(
+                text = String.format(java.util.Locale.US, "%02d", hour12),
+                description = "الساعة المختارة: $hour12 " +
+                    if (isAm) "صباحًا" else "مساءً"
+            )
+            TimeStepButton(
+                label = "+",
+                description = "زيادة ساعة ${task.title}",
+                tag = "chat_task_time_hour_plus_${task.id}"
+            ) { hour = (hour + 1) % 24 }
+            listOf(true to "ص", false to "م").forEach { (am, label) ->
+                val selected = isAm == am
+                Surface(
+                    shape = aliButtonShape(),
+                    color = if (selected) AppleTeal else AppleCardSurface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (selected) AppleTeal else AppleSeparator
+                    ),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .toggleable(
+                            value = selected,
+                            role = Role.RadioButton
+                        ) {
+                            hour = if (am) {
+                                if (hour >= 12) hour - 12 else hour
+                            } else {
+                                if (hour < 12) hour + 12 else hour
+                            }
+                        }
+                        .semantics {
+                            contentDescription =
+                                (if (am) "صباحًا" else "مساءً") + ": " +
+                                if (selected) "مختار" else "غير مختار"
+                        }
+                        .testTag(
+                            "chat_task_time_${if (am) "am" else "pm"}_${task.id}"
+                        )
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) {
+                            FontWeight.Bold
+                        } else {
+                            FontWeight.Normal
+                        },
+                        color = if (selected) AppleOnTeal else AppleTextPrimary,
+                        modifier = Modifier.padding(
+                            horizontal = 14.dp, vertical = 14.dp
+                        )
+                    )
+                }
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TimeStepButton(
+                label = "−5",
+                description = "إنقاص خمس دقائق من ساعة ${task.title}",
+                tag = "chat_task_time_minute_minus5_${task.id}"
+            ) { minute = (minute + 55) % 60 }
+            TimeStepButton(
+                label = "−",
+                description = "إنقاص دقيقة من ساعة ${task.title}",
+                tag = "chat_task_time_minute_minus_${task.id}"
+            ) { minute = (minute + 59) % 60 }
+            TimeValueBox(
+                text = String.format(java.util.Locale.US, "%02d", minute),
+                description = "الدقيقة المختارة: $minute"
+            )
+            TimeStepButton(
+                label = "+",
+                description = "زيادة دقيقة على ساعة ${task.title}",
+                tag = "chat_task_time_minute_plus_${task.id}"
+            ) { minute = (minute + 1) % 60 }
+            TimeStepButton(
+                label = "+5",
+                description = "زيادة خمس دقائق على ساعة ${task.title}",
+                tag = "chat_task_time_minute_plus5_${task.id}"
+            ) { minute = (minute + 5) % 60 }
+        }
+        Text(
+            text = (if (isRecurring) {
+                "يُحسب أقرب وقوع بيوم مختار بهذه الساعة بعد الآن."
+            } else {
+                "يبقى بنفس يومه؛ إن فاتت الساعة اليوم ينتقل " +
+                    "لغدٍ بنفس الساعة ويُعلَن لك صراحة."
+            }) + if (task.isPaused) {
+                " المهمة موقوفة مؤقتًا — تغيير الساعة لا " +
+                    "يوقظها ولا يجدول منبهًا حتى تستأنفها."
+            } else {
+                ""
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = AppleTextSecondary
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilledTonalButton(
+                shape = aliButtonShape(),
+                onClick = {
+                    if (hour == initial.first &&
+                        minute == initial.second
+                    ) {
+                        onCancel()
+                    } else {
+                        onConfirm(hour, minute)
+                    }
+                },
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("chat_task_time_confirm_${task.id}")
+            ) {
+                Text(
+                    "تأكيد الساعة",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            TextButton(
+                shape = aliButtonShape(),
+                onClick = onCancel,
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("chat_task_time_cancel_${task.id}")
+            ) {
+                Text(
+                    "إلغاء",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = AppleTextSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimeStepButton(
+    label: String,
+    description: String,
+    tag: String,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        shape = aliButtonShape(),
+        onClick = onClick,
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .height(48.dp)
+            .semantics { contentDescription = description }
+            .testTag(tag),
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        border = BorderStroke(1.dp, AppleSeparator)
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+            color = AppleTeal
+        )
+    }
+}
+
+@Composable
+private fun TimeValueBox(text: String, description: String) {
+    Surface(
+        shape = aliButtonShape(),
+        color = AppleCardSurface,
+        border = BorderStroke(1.dp, AppleSeparator),
+        modifier = Modifier
+            .defaultMinSize(minWidth = 56.dp, minHeight = 48.dp)
+            .semantics { contentDescription = description }
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+            color = AppleTextPrimary,
+            modifier = Modifier.padding(
+                horizontal = 14.dp, vertical = 12.dp
+            )
+        )
     }
 }
 

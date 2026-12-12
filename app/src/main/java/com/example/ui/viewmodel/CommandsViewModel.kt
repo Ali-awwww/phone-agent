@@ -4961,6 +4961,80 @@ class CommandsViewModel(
         }
     }
 
+    /**
+     * 1.1.9: تعديل ساعة/دقيقة من منتقي البطاقة — تعديل يدوي
+     * من علي نفسه فقط (إنشاء الموعد بالأمر يبقى قرار النموذج).
+     * مرة واحدة تبقى بنفس يومها، وإن فاتت الساعة الجديدة اليوم
+     * نُقلت لغدٍ بإعلان صريح، والفائت أصلًا يبقى فائتًا معلنًا؛
+     * المتكرر أقرب وقوع بيوم مختار وساعة جديدة بعد الآن. يلغي
+     * المنبه القديم بمعرّف الصف ويجدول الجديد، والموقوف لا
+     * يُوقظ ولا يُجدول حتى الاستئناف.
+     */
+    fun setTaskTime(taskId: Long, hour: Int, minute: Int) {
+        viewModelScope.launch {
+            val task = chatHistoryRepository.getTaskById(taskId) ?: return@launch
+            if (task.isCompleted || task.isCancelled) return@launch
+            val policy = com.example.executor.ScheduledTaskPolicy
+            val now = System.currentTimeMillis()
+            val dueCal = java.util.Calendar.getInstance().apply {
+                if (task.dueAtMillis != null) timeInMillis = task.dueAtMillis
+            }
+            val currentHour = task.hour
+                ?: dueCal.get(java.util.Calendar.HOUR_OF_DAY)
+            val currentMinute = task.minute
+                ?: dueCal.get(java.util.Calendar.MINUTE)
+            if (hour == currentHour && minute == currentMinute) {
+                return@launch
+            }
+            val result = policy.timeEditDueMillis(
+                task.recurrencePattern, hour, minute,
+                task.dueAtMillis, now
+            ) ?: return@launch
+            val updated = task.copy(
+                dueAtMillis = result.dueMillis,
+                hour = hour,
+                minute = minute,
+                isMissed = result.keptMissed
+            )
+            chatHistoryRepository.createTask(updated)
+            // إلغاء صريح للمنبه القديم بمعرّف الصف قبل أي جدولة
+            // جديدة — لا منبه يتيم على الساعة السابقة.
+            val code = task.alarmRequestCode ?: alarmRequestCodeForRowId(taskId)
+            commandExecutor.cancelScheduledReminder(code)
+            if (!task.isPaused && !result.keptMissed) {
+                rescheduleTaskAlarm(updated)
+            }
+            val timeAr = policy.timeLabelAr(result.dueMillis)
+            val whatAr = "غيّرت ساعة «${task.title}» إلى $timeAr"
+            val nextAr = when {
+                result.keptMissed ->
+                    "ووقوعه فائت أصلًا فبقي فائتًا معلنًا بلا " +
+                        "موعد مخترع — ألغه واطلب تذكيرًا جديدًا " +
+                        "إن أردته قادمًا."
+                task.isPaused ->
+                    "ووقوعه المحسوب ${policy.dayLabelAr(result.dueMillis, now)} " +
+                        "$timeAr، لكنه موقوف مؤقتًا فلن يُجدول " +
+                        "ولا يعمل حتى تستأنفه من بطاقته."
+                result.movedToTomorrow ->
+                    "الساعة الجديدة فاتت اليوم فنقلته لغدًا " +
+                        "بنفس الساعة — " +
+                        "${policy.nextRunLabelAr(result.dueMillis, false, false, false, now)}."
+                else ->
+                    "و${policy.nextRunLabelAr(result.dueMillis, false, false, false, now)}."
+            }
+            actionLogRepository.logAction(
+                title = "تغيير ساعة «${task.title}»",
+                details = "$whatAr، $nextAr",
+                status = ActionStatus.SUCCESS,
+                actionType = "SCHEDULED_TIME_EDIT"
+            )
+            chatHistoryRepository.addAgentMessage(
+                text = "$whatAr، $nextAr",
+                type = ChatMessageType.TEXT
+            )
+        }
+    }
+
     /** توافق 1.1.7: يومي/إيقاف عبر منتقي الأيام نفسه. */
     fun setTaskRecurrenceDaily(taskId: Long, makeDaily: Boolean) {
         setTaskRecurrenceDays(

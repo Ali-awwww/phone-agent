@@ -235,6 +235,69 @@ object ScheduledTaskPolicy {
         ) ?: currentDueMillis
     }
 
+    // ---- 1.1.9: تعديل ساعة من البطاقة ----
+
+    data class TimeEditResult(
+        val dueMillis: Long,
+        /** مرة واحدة فاتت ساعتها اليوم فنُقلت لغدٍ صراحة. */
+        val movedToTomorrow: Boolean = false,
+        /** فائت أصلًا قبل اليوم فبقي فائتًا معلنًا بلا إحياء. */
+        val keptMissed: Boolean = false
+    )
+
+    /**
+     * استحقاق ما بعد تعديل ساعة/دقيقة من البطاقة (يدوي من علي
+     * فقط؛ إنشاء الموعد بالأمر يبقى قرار النموذج):
+     * - متكرر: أقرب وقوع بيوم مختار وساعة جديدة بعد الآن تمامًا
+     *   (اليوم إن لم يفت وكان مختارًا، وإلا أقرب يوم مختار).
+     * - مرة واحدة: نفس يوم الاستحقاق الحالي بالساعة الجديدة.
+     *   إن كان اليوم وفاتت الساعة الجديدة نُقلت لغدٍ بنفس
+     *   الساعة مع علم [TimeEditResult.movedToTomorrow] ليُعلَن
+     *   صراحة في المنتقي والرسالة — لا موعد صامت. وإن كان
+     *   الاستحقاق فائتًا قبل اليوم بقي فائتًا معلنًا بلا إحياء
+     *   موعد جديد من مهمة منسية.
+     * null لساعة/دقيقة خارج النطاق أو بلا استحقاق حالي.
+     */
+    fun timeEditDueMillis(
+        pattern: String?,
+        newHour: Int,
+        newMinute: Int,
+        currentDueMillis: Long?,
+        nowMillis: Long
+    ): TimeEditResult? {
+        if (newHour !in 0..23 || newMinute !in 0..59) return null
+        if (currentDueMillis == null) return null
+        if (isRecurring(pattern)) {
+            val next = nextOccurrenceMillis(
+                pattern, newHour, newMinute, nowMillis,
+                inclusive = false
+            ) ?: return null
+            return TimeEditResult(next)
+        }
+        val candidate = Calendar.getInstance().apply {
+            timeInMillis = currentDueMillis
+            set(Calendar.HOUR_OF_DAY, newHour)
+            set(Calendar.MINUTE, newMinute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        if (candidate.timeInMillis > nowMillis) {
+            return TimeEditResult(candidate.timeInMillis)
+        }
+        val dueDay = Calendar.getInstance().apply {
+            timeInMillis = currentDueMillis
+        }.let { it.get(Calendar.YEAR) * 1000 + it.get(Calendar.DAY_OF_YEAR) }
+        val today = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+        }.let { it.get(Calendar.YEAR) * 1000 + it.get(Calendar.DAY_OF_YEAR) }
+        return if (dueDay == today) {
+            candidate.add(Calendar.DAY_OF_YEAR, 1)
+            TimeEditResult(candidate.timeInMillis, movedToTomorrow = true)
+        } else {
+            TimeEditResult(candidate.timeInMillis, keptMissed = true)
+        }
+    }
+
     /** «يتكرر يوميًا» / «يتكرر أسبوعيًا: الاثنين، الأربعاء» / فارغ. */
     fun recurrenceLabelAr(pattern: String?): String =
         when (val parsed = parseRecurrence(pattern)) {

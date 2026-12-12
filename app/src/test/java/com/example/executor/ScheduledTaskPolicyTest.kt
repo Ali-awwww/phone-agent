@@ -342,4 +342,69 @@ class ScheduledTaskPolicyTest {
             )
         )
     }
+
+    // 1.1.9: تعديل ساعة — مرة واحدة/متكرر/فائت بعد التعديل.
+    @Test
+    fun timeEditOneTimeSameDayOrExplicitTomorrow() {
+        val policy = ScheduledTaskPolicy
+        val now = at(0, 8, 0)
+        // مستقبلية اليوم 9:00 -> 10:30: نفس اليوم.
+        assertEquals(
+            ScheduledTaskPolicy.TimeEditResult(at(0, 10, 30)),
+            policy.timeEditDueMillis(null, 10, 30, at(0, 9, 0), now)
+        )
+        // غدًا 9:00 -> 7:00: يبقى غدًا ولو فاتت 7 اليوم.
+        assertEquals(
+            ScheduledTaskPolicy.TimeEditResult(at(1, 7, 0)),
+            policy.timeEditDueMillis(null, 7, 0, at(1, 9, 0), now)
+        )
+        // اليوم 9:00 -> 7:00 فاتت: غدًا صراحة بعلم النقل.
+        assertEquals(
+            ScheduledTaskPolicy.TimeEditResult(at(1, 7, 0), movedToTomorrow = true),
+            policy.timeEditDueMillis(null, 7, 0, at(0, 9, 0), now)
+        )
+        // فائت أصلًا أمس: يبقى فائتًا معلنًا بلا إحياء.
+        assertEquals(
+            ScheduledTaskPolicy.TimeEditResult(at(-1, 10, 0), keptMissed = true),
+            policy.timeEditDueMillis(null, 10, 0, at(-1, 9, 0), now)
+        )
+        // ساعة/دقيقة مشوهة أو بلا استحقاق: لا نتيجة.
+        assertNull(policy.timeEditDueMillis(null, 24, 0, at(0, 9, 0), now))
+        assertNull(policy.timeEditDueMillis(null, 9, 60, at(0, 9, 0), now))
+        assertNull(policy.timeEditDueMillis(null, 9, 0, null, now))
+    }
+
+    @Test
+    fun timeEditRecurringNextSelectedDayAtNewTime() {
+        val policy = ScheduledTaskPolicy
+        val now = at(0, 8, 0)
+        val todayDow = Calendar.getInstance().apply {
+            timeInMillis = now
+        }.get(Calendar.DAY_OF_WEEK)
+        val tomorrowDow = todayDow % 7 + 1
+        // يومي 9:00 -> 7:30 فاتت اليوم: غدًا 7:30.
+        assertEquals(
+            ScheduledTaskPolicy.TimeEditResult(at(1, 7, 30)),
+            policy.timeEditDueMillis("DAILY", 7, 30, at(0, 9, 0), now)
+        )
+        // يومي -> 10:00 لم تفت: اليوم 10:00.
+        assertEquals(
+            ScheduledTaskPolicy.TimeEditResult(at(0, 10, 0)),
+            policy.timeEditDueMillis("DAILY", 10, 0, at(0, 9, 0), now)
+        )
+        // أسبوعي بيوم غد فقط -> ساعة جديدة: غدًا بها ولو لم تفت اليوم.
+        assertEquals(
+            ScheduledTaskPolicy.TimeEditResult(at(1, 10, 15)),
+            policy.timeEditDueMillis(
+                "WEEKLY:$tomorrowDow", 10, 15, at(1, 9, 0), now
+            )
+        )
+        // أسبوعي بيوم اليوم -> ساعة فاتت: بعد أسبوع بنفس اليوم.
+        assertEquals(
+            ScheduledTaskPolicy.TimeEditResult(at(7, 7, 0)),
+            policy.timeEditDueMillis(
+                "WEEKLY:$todayDow", 7, 0, at(0, 9, 0), now
+            )
+        )
+    }
 }
