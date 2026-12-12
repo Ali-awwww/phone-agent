@@ -120,7 +120,7 @@ jobs:
           for attempt in 1 2 3; do
             echo "=== Build attempt $attempt ==="
             set +e
-            gradle assembleRelease --stacktrace 2>&1 | tee "build-$attempt.log"
+            gradle assembleGithubRelease --stacktrace 2>&1 | tee "build-$attempt.log"
             status=${PIPESTATUS[0]}
             set -e
             if [ "$status" -eq 0 ]; then exit 0; fi
@@ -134,17 +134,19 @@ jobs:
           done
           echo "Build failed after 3 attempts."
           exit 1
-      # v1.0.32 (APK size): ABI split — assembleRelease produces one APK
-      # per ABI plus a universal APK. AGP names them
-      # app-<abi>-release.apk / app-universal-release.apk; rename them to
-      # the release-asset names. arm64 MUST be app-release.apk: the
-      # showcase /api/latest serves the asset named app-release.apk.
+      # v1.0.32 (APK size): ABI split — one APK per ABI plus a universal
+      # APK. Since the distribution flavors (1.0.99) the github flavor
+      # outputs live in apk/github/release/ named
+      # app-github-<abi>-release.apk; rename them to the release-asset
+      # names. arm64 MUST be app-release.apk: the showcase /api/latest
+      # serves the asset named app-release.apk.
       - name: Rename split APKs
         run: |
-          ls -lh app/build/outputs/apk/release/
-          mv app/build/outputs/apk/release/app-arm64-v8a-release.apk app/build/outputs/apk/release/app-release.apk
-          mv app/build/outputs/apk/release/app-universal-release.apk app/build/outputs/apk/release/app-release-universal.apk
-          mv app/build/outputs/apk/release/app-armeabi-v7a-release.apk app/build/outputs/apk/release/app-release-armeabi-v7a.apk
+          ls -lh app/build/outputs/apk/github/release/
+          mkdir -p app/build/outputs/apk/release/
+          mv app/build/outputs/apk/github/release/app-github-arm64-v8a-release.apk app/build/outputs/apk/release/app-release.apk
+          mv app/build/outputs/apk/github/release/app-github-universal-release.apk app/build/outputs/apk/release/app-release-universal.apk
+          mv app/build/outputs/apk/github/release/app-github-armeabi-v7a-release.apk app/build/outputs/apk/release/app-release-armeabi-v7a.apk
           ls -lh app/build/outputs/apk/release/
       - name: Show APK and print signing certificate fingerprints
         run: |
@@ -183,7 +185,7 @@ jobs:
           # قديمة عند كل إصدار. النمط من Vibe (body_path: RELEASE_NOTES.md).
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/app-release-universal.apk app/build/outputs/apk/release/app-release-armeabi-v7a.apk --clobber
-            gh release edit "$TAG" --title "وكيل الهاتف $TAG" --notes-file RELEASE_NOTES.md
+            gh release edit "$TAG" --title "Agent ai $TAG" --notes-file RELEASE_NOTES.md
           else
-            gh release create "$TAG" app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/app-release-universal.apk app/build/outputs/apk/release/app-release-armeabi-v7a.apk --title "وكيل الهاتف $TAG" --notes-file RELEASE_NOTES.md
+            gh release create "$TAG" app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/app-release-universal.apk app/build/outputs/apk/release/app-release-armeabi-v7a.apk --title "Agent ai $TAG" --notes-file RELEASE_NOTES.md
           fi
