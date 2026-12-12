@@ -1358,6 +1358,51 @@ class PhoneAgentScreenshotsTest {
         }
     }
 
+    // 1.1.4: بطاقة كلمة التنبيه بالحساسية والخصوصية —
+    // ثيمان متناقضان + خط 1.3 + تدقيق وصول.
+    private fun wakeCardShot(
+        name: String,
+        theme: AliThemeData,
+        fontScale: Float = 1f
+    ) {
+        directShot(name, theme, fontScale) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                com.example.ui.screens.WakeWordCard(
+                    enabled = true,
+                    modelPresent = false,
+                    statsAr = "الاستماع: ٠س ٠د • الكشف: ٠",
+                    sensitivity =
+                        com.example.wakeword.WakeSensitivity.BALANCED,
+                    onToggle = {},
+                    onSensitivity = {}
+                )
+            }
+        }
+    }
+
+    @Test
+    fun wakeCardCyberpunkDark() {
+        wakeCardShot("wake-card-cyberpunk-dark", AliThemes.cyberpunkDark)
+    }
+
+    @Test
+    fun wakeCardIosLight() {
+        wakeCardShot("wake-card-ios-light", AliThemes.iosLight)
+    }
+
+    @Test
+    fun wakeCardFont130() {
+        wakeCardShot(
+            "wake-card-font130", AliThemes.deepNight, fontScale = 1.3f
+        )
+        assertNoA11yViolations("wake-card")
+    }
+
     // الحوار نافذة منفصلة: رسم decorView النشاط لا يلتقطه،
     // فنرسم نافذة الحوار نفسها فوق خلفية الثيم.
     private fun playDialogShot(name: String, theme: AliThemeData) =

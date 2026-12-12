@@ -1238,12 +1238,15 @@ class CommandsViewModel(
             stopVoiceCapture()
             return
         }
-        _state.update { it.copy(isListening = true, partialTranscript = "") }
+        _state.update { it.copy(isListening = true, partialTranscript = "", voicePhaseAr = "جارٍ تجهيز الميكروفون…") }
         voiceManager.startListening(
             onPartialResult = { partial ->
                 _state.update { it.copy(partialTranscript = partial, inputText = partial) }
             },
             onFinalConfidence = { confidence -> lastVoiceConfidence = confidence },
+            onListeningPhase = { phase ->
+                _state.update { it.copy(voicePhaseAr = phase) }
+            },
             onFinalTranscript = { transcript ->
                 val confidence = lastVoiceConfidence
                 lastVoiceConfidence = -1f
@@ -1251,6 +1254,7 @@ class CommandsViewModel(
                     it.copy(
                         isListening = false,
                         partialTranscript = "",
+                        voicePhaseAr = "",
                         inputText = transcript
                     )
                 }
@@ -1272,6 +1276,7 @@ class CommandsViewModel(
                     it.copy(
                         isListening = false,
                         partialTranscript = "",
+                        voicePhaseAr = "",
                         uiState = CommandsUiState.Idle,
                         activeError = CompactErrorState(
                             titleAr = "تعذر الاستماع الصوتي",

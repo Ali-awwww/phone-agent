@@ -33,6 +33,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +87,7 @@ import com.example.ui.theme.AppleTextSecondary
 import com.example.ui.theme.StatusSuccess
 import com.example.wakeword.WakeEnrollmentGoal
 import com.example.wakeword.WakeSampleKind
+import com.example.wakeword.WakeSampleQuality
 import com.example.wakeword.WakeSampleStore
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -650,9 +653,53 @@ fun WakeEnrollmentScreen() {
     var lastVerdict by remember { mutableStateOf("") }
     val positive = samples.count { it.kind == WakeSampleKind.POSITIVE && it.accepted }
     val negative = samples.count { it.kind == WakeSampleKind.NEGATIVE && it.accepted }
-    val micGranted = ContextCompat.checkSelfPermission(
-        context, Manifest.permission.RECORD_AUDIO
-    ) == PackageManager.PERMISSION_GRANTED
+    var micGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context, Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var testingMic by remember { mutableStateOf(false) }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        micGranted = granted
+        lastVerdict = if (granted) {
+            "مُنح إذن الميكروفون — جرّب اختبار الميكروفون أولًا."
+        } else {
+            "رُفض إذن الميكروفون — بلا إذن لا تسجيل ولا كشف. " +
+                "فعّله من إعدادات الهاتف متى شئت."
+        }
+    }
+
+    // اختبار عينة موجّه (1.1.4): ثانية ونصف بصوت طبيعي، حكم
+    // جودة فوري، ولا يُحفظ شيء — لتعرف المسافة والضجيج قبل
+    // استهلاك عينات حقيقية.
+    fun testMic() {
+        if (recording != null || testingMic || !micGranted) return
+        testingMic = true
+        lastVerdict = "اختبار الميكروفون: قل «يا وكيل» بصوتك الطبيعي…"
+        scope.launch {
+            val pcm = withContext(Dispatchers.IO) { recordPcm16k(maxMs = 1_500) }
+            testingMic = false
+            if (pcm == null || pcm.isEmpty()) {
+                lastVerdict = "فشل اختبار الميكروفون — تأكد من الإذن " +
+                    "وأن لا تطبيق آخر يمسك الميكروفون."
+                return@launch
+            }
+            val durationMs = pcm.size * 1000L / 16_000
+            val (rms, peak) = WakeSampleQuality.stats(pcm)
+            val (accepted, verdict) =
+                WakeSampleQuality.verdict(durationMs, rms, peak)
+            lastVerdict = if (accepted) {
+                "اختبار ناجح: مستوى صوتك مناسب لهذه المسافة. " +
+                    "لم يُحفظ شيء — سجّل عيناتك الآن."
+            } else {
+                "اختبار الميكروفون: $verdict لم يُحفظ شيء."
+            }
+        }
+    }
 
     fun record(kind: WakeSampleKind) {
         if (recording != null || !micGranted) return
@@ -692,8 +739,8 @@ fun WakeEnrollmentScreen() {
                     ),
                     subtitle = when {
                         !micGranted ->
-                            "إذن الميكروفون غير ممنوح — فعّله من شاشة " +
-                                "الأذونات أولًا"
+                            "إذن الميكروفون غير ممنوح — اضغط زر " +
+                                "التفعيل أسفله"
                         lastVerdict.isNotBlank() -> uiDigits(lastVerdict)
                         else -> null
                     },
@@ -709,6 +756,30 @@ fun WakeEnrollmentScreen() {
                     }
                 )
                 GroupButtons {
+                    if (!micGranted) {
+                        PrimaryAction(
+                            text = "فعّل إذن الميكروفون",
+                            onClick = {
+                                micPermissionLauncher.launch(
+                                    Manifest.permission.RECORD_AUDIO
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "wake_mic_permission"
+                        )
+                    } else {
+                        SecondaryAction(
+                            text = if (testingMic) {
+                                "يختبر الميكروفون…"
+                            } else {
+                                "اختبار الميكروفون (لا يُحفظ)"
+                            },
+                            onClick = { testMic() },
+                            enabled = recording == null && !testingMic,
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "wake_mic_test"
+                        )
+                    }
                     PrimaryAction(
                         text = if (recording == WakeSampleKind.POSITIVE) {
                             "يسجّل الآن…"
@@ -744,6 +815,22 @@ fun WakeEnrollmentScreen() {
                         )
                     }
                 }
+            }
+        }
+        item {
+            GroupedContainer(title = "خصوصية صوتك") {
+                SettingRow(
+                    title = "عيناتك على هاتفك فقط",
+                    subtitle = "تخزين التطبيق الخاص، لا تُرسَل " +
+                        "لأي خادم، وحذفها بزر واحد أعلاه"
+                )
+                GroupDivider()
+                SettingRow(
+                    title = "الكشف على جهازك، التفريغ بمحرّك النظام",
+                    subtitle = "كشف «يا وكيل» محلي فقط؛ تفريغ " +
+                        "أمرك بمحرّك النظام، وإن تعذّر يُرسَل " +
+                        "التسجيل لمزوّدك — عند استعمالك الصوت فقط"
+                )
             }
         }
         item {

@@ -162,6 +162,8 @@ class PermissionsViewModel(
     private val wakeWordPreferences =
         com.example.wakeword.WakeWordPreferences(appContext)
     val wakeWordEnabled: StateFlow<Boolean> = wakeWordPreferences.enabled
+    val wakeSensitivity: StateFlow<com.example.wakeword.WakeSensitivity> =
+        wakeWordPreferences.sensitivity
 
     private val _wakeWordModelPresent = MutableStateFlow(false)
     val wakeWordModelPresent: StateFlow<Boolean> = _wakeWordModelPresent.asStateFlow()
@@ -177,6 +179,16 @@ class PermissionsViewModel(
         val minutes = (wakeWordPreferences.totalListeningMs() % 3_600_000L) / 60_000L
         _wakeWordStatsAr.value =
             "الاستماع: ${hours}س ${minutes}د • الكشف: ${wakeWordPreferences.totalDetections()} • إعادة التشغيل: ${wakeWordPreferences.totalRestarts()}"
+    }
+
+    fun setWakeSensitivity(sensitivity: com.example.wakeword.WakeSensitivity) {
+        wakeWordPreferences.setSensitivity(sensitivity)
+        // إن كانت الخدمة تستمع فعلًا، أعد تشغيلها بالعتبة الجديدة؛
+        // وبلا نموذج تتوقف بنفسها كالمعتاد فلا ميكروفون ممسوك.
+        if (wakeWordPreferences.isEnabled()) {
+            com.example.wakeword.WakeWordService.start(appContext)
+        }
+        refreshWakeWord()
     }
 
     fun setWakeWordEnabled(enabled: Boolean) {

@@ -1529,6 +1529,9 @@ fun CommandsScreen(
                         Text(
                             text = if (state.partialTranscript.isNotBlank()) {
                                 "أسمعك: ${state.partialTranscript}"
+                            } else if (state.voicePhaseAr.isNotBlank()) {
+                                state.voicePhaseAr +
+                                    " — اضغط زر الإيقاف لإنهاء التسجيل"
                             } else {
                                 "جارٍ الاستماع... اضغط زر الإيقاف لإنهاء التسجيل"
                             },

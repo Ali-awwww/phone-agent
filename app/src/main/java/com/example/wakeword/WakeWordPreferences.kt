@@ -14,6 +14,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/**
+ * حساسية كلمة التنبيه بلا تعقيد (1.1.4): ثلاث درجات فقط،
+ * عتبتها هي عتبة نتيجة الكاشف نفسها. منخفضة = تنبيهات
+ * كاذبة أقل وقد تفوّت نداءً خافتًا؛ عالية = تلتقط الخافت
+ * وقد تنبّه من كلام مشابه. المتوازنة هي الافتراضية السابقة.
+ */
+enum class WakeSensitivity(
+    val threshold: Float,
+    val labelAr: String,
+    val hintAr: String
+) {
+    LOW(0.65f, "منخفضة", "تنبيهات كاذبة أقل"),
+    BALANCED(0.5f, "متوازنة", "الافتراضية"),
+    HIGH(0.35f, "عالية", "تلتقط النداء الخافت")
+}
+
 class WakeWordPreferences(context: Context) {
 
     private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(
@@ -24,10 +40,30 @@ class WakeWordPreferences(context: Context) {
     private val _enabled = MutableStateFlow(prefs.getBoolean(KEY_ENABLED, false))
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
+    private val _sensitivity = MutableStateFlow(readSensitivity())
+    val sensitivity: StateFlow<WakeSensitivity> = _sensitivity.asStateFlow()
+
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == KEY_ENABLED) {
             _enabled.value = prefs.getBoolean(KEY_ENABLED, false)
         }
+        if (key == KEY_SENSITIVITY) {
+            _sensitivity.value = readSensitivity()
+        }
+    }
+
+    private fun readSensitivity(): WakeSensitivity =
+        runCatching {
+            WakeSensitivity.valueOf(
+                prefs.getString(KEY_SENSITIVITY, null) ?: ""
+            )
+        }.getOrDefault(WakeSensitivity.BALANCED)
+
+    fun sensitivity(): WakeSensitivity = readSensitivity()
+
+    fun setSensitivity(sensitivity: WakeSensitivity) {
+        prefs.edit { putString(KEY_SENSITIVITY, sensitivity.name) }
+        _sensitivity.value = sensitivity
     }
 
     init {
@@ -87,6 +123,7 @@ class WakeWordPreferences(context: Context) {
     companion object {
         const val PREFS_NAME = "wakeel_wakeword_settings"
         const val KEY_ENABLED = "wakeword_enabled"
+        const val KEY_SENSITIVITY = "wakeword_sensitivity"
         const val KEY_LISTENING_MS = "wakeword_listening_ms_total"
         const val KEY_DETECTIONS = "wakeword_detections_total"
         const val KEY_RESTARTS = "wakeword_restarts_total"

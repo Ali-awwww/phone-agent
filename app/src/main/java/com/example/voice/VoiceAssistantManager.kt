@@ -37,6 +37,44 @@ class VoiceAssistantManager(
         const val DEFAULT_SPEECH_MAX_CHARS = 380
         const val WEAK_NETWORK_SPEECH_MAX_CHARS = 150
 
+        /**
+         * سبب فشل الاستماع صريحًا مع خطوة إصلاح (1.1.4) —
+         * إذن/ضجيج/شبكة/نموذج لغة/انشغال، لا «حدث خطأ» عام.
+         * نقي قابل للاختبار؛ الرمز يبقى في الذيل للتشخيص.
+         */
+        fun recognitionErrorAr(error: Int): String = when (error) {
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                "إذن الميكروفون غير ممنوح — فعّله من إعدادات " +
+                    "الهاتف ثم حاول مجددًا."
+            SpeechRecognizer.ERROR_NO_MATCH ->
+                "لم أسمع كلمات واضحة — قد يكون ضجيج حولك أو " +
+                    "الصوت بعيدًا. قرّب الهاتف وقل الأمر بهدوء."
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                "لم يصلني كلام في الوقت المتاح — اضغط " +
+                    "الميكروفون وتكلم مباشرة بعد ظهور «أسمعك الآن»."
+            SpeechRecognizer.ERROR_AUDIO ->
+                "مشكلة في التقاط الصوت من الميكروفون — تأكد أن " +
+                    "لا تطبيق آخر يستعمله الآن."
+            SpeechRecognizer.ERROR_NETWORK,
+            SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                "محرّك تعرّف النظام يحتاج شبكة الآن وتعذّر " +
+                    "الاتصال — تحقق من الإنترنت أو اكتب الأمر."
+            SpeechRecognizer.ERROR_SERVER,
+            SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
+                "خادم تعرّف النظام لا يرد الآن — حاول بعد قليل " +
+                    "أو اكتب الأمر."
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                "محرّك التعرّف مشغول بطلب سابق — انتظر لحظة " +
+                    "ثم حاول مجددًا."
+            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                "حزمة اللغة العربية غير متاحة في محرّك تعرّف " +
+                    "النظام — نزّلها من إعدادات الهاتف أو اكتب الأمر."
+            SpeechRecognizer.ERROR_CLIENT ->
+                "توقف الاستماع من جهة التطبيق — حاول مجددًا."
+            else -> "تعذر التعرف على الصوت (رمز $error) — حاول مجددًا."
+        }
+
         fun truncateForSpeech(
             text: String,
             maxChars: Int = DEFAULT_SPEECH_MAX_CHARS
@@ -125,6 +163,7 @@ class VoiceAssistantManager(
     private var activeOnAudioFallback: ((ByteArray, String) -> Unit)? = null
     private var activeOnError: ((String) -> Unit)? = null
     private var activeOnPartial: ((String) -> Unit)? = null
+    private var activeOnPhase: ((String) -> Unit)? = null
     private var activeOnFinalConfidence: ((Float) -> Unit)? = null
     private var lastPartialTranscript: String = ""
 
@@ -201,8 +240,11 @@ class VoiceAssistantManager(
         onAudioRecordedFallback: (ByteArray, String) -> Unit,
         onError: (String) -> Unit,
         // Slice 4: recognizer confidence (0..1, -1 unknown) for confirm-before-execute.
-        onFinalConfidence: ((Float) -> Unit)? = null
+        onFinalConfidence: ((Float) -> Unit)? = null,
+        // 1.1.4: حالة استماع واضحة بمراحل (تجهيز/أسمعك/سمعت صوتًا/أعالج).
+        onListeningPhase: ((String) -> Unit)? = null
     ) {
+        activeOnPhase = onListeningPhase
         activeOnFinalConfidence = onFinalConfidence
         activeOnPartial = onPartialResult
         activeOnAudioFallback = onAudioRecordedFallback
@@ -210,6 +252,7 @@ class VoiceAssistantManager(
         lastPartialTranscript = ""
         recognizerAudioBuffer.reset()
         stopSpeaking()
+        activeOnPhase?.invoke("جارٍ تجهيز الميكروفون…")
         if (isSpeechRecognitionAvailable()) {
             startSpeechRecognizer(
                 onPartialResult = onPartialResult,
@@ -276,7 +319,7 @@ class VoiceAssistantManager(
             // إذا كان هناك نص جزئي مقتضب قبل المهلة ولم تتوفر بايتات، نبلغ عبر الخطأ الواضح
             errorCb("انتهت مهلة التعرّف الصوتي. آخر ما سُمع: «$lastPartialTranscript»")
         } else {
-            errorCb("انتهت مهلة الاستماع الصوتي — لم أسمع شيئاً.")
+            errorCb("انتهت مهلة الاستماع ولم أسمع كلامًا — تأكد من إذن الميكروفون وقرّب الهاتف بعيدًا عن الضجيج ثم حاول.")
         }
     }
 
@@ -296,8 +339,12 @@ class VoiceAssistantManager(
         onAudioRecordedFallback: (ByteArray, String) -> Unit,
         onError: (String) -> Unit
     ): RecognitionListener = object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) {}
-        override fun onBeginningOfSpeech() {}
+        override fun onReadyForSpeech(params: Bundle?) {
+            activeOnPhase?.invoke("أسمعك الآن — تحدث")
+        }
+        override fun onBeginningOfSpeech() {
+            activeOnPhase?.invoke("سمعت صوتًا… أكمل أمرك")
+        }
         override fun onRmsChanged(rmsdB: Float) {}
 
         override fun onBufferReceived(buffer: ByteArray?) {
@@ -310,7 +357,9 @@ class VoiceAssistantManager(
             }
         }
 
-        override fun onEndOfSpeech() {}
+        override fun onEndOfSpeech() {
+            activeOnPhase?.invoke("انتهى الكلام — أعالج ما سمعته…")
+        }
 
         override fun onError(error: Int) {
             voiceTimeoutHandler.removeCallbacks(voiceTimeoutRunnable)
@@ -318,14 +367,7 @@ class VoiceAssistantManager(
             runCatching { speechRecognizer?.destroy() }
             speechRecognizer = null
 
-            val message = when (error) {
-                SpeechRecognizer.ERROR_NO_MATCH -> "لم أتمكن من سماع كلمات واضحة، حاول التحدث مرة أخرى."
-                SpeechRecognizer.ERROR_AUDIO -> "مشكلة في التقاط الصوت من الميكروفون."
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "يرجى تفعيل إذن الميكروفون أولاً."
-                SpeechRecognizer.ERROR_NETWORK,
-                SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "تعذر التعرف على الصوت بسبب الشبكة."
-                else -> "تعذر التعرف على الصوت (رمز $error)."
-            }
+            val message = recognitionErrorAr(error)
 
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                 recognizerAudioBuffer.reset()

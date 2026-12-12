@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">Agent ai</string>
+    <string name="mini_title_with_holder">%1$s • %2$s</string>
     <string name="accessibility_service_label">Agent ai - المساعد الذكي</string>
     <string name="accessibility_service_summary">يسمح لـ Agent ai بقراءة محتوى الشاشة والضغط على الأزرار نيابة عنك بموافقتك.</string>
     <string name="accessibility_service_description">يستخدم تطبيق «Agent ai» خدمة إمكانية الوصول فقط لتنفيذ الأوامر التي تطلبها بالصوت أو النص خطوة بخطوة، والتحقق من محتوى الشاشة قبل الانتقال للخطوة التالية، وتلخيص التطبيقات الجديدة، مع طلب موافقتك قبل أي إجراء حساس. لا يتم إرسال بيانات كلمات المرور أو الدفع.</string>

@@ -168,8 +168,8 @@ object SettingsCenterCatalog {
                 SettingsCenterItem(
                     SettingsCenterAction.WAKE_ENROLL,
                     "عينات كلمة التنبيه",
-                    "سجّل «يا وكيل» بصوتك للتدريب",
-                    "تنبيه يا وكيل صوت ميكروفون استيقاظ",
+                    "سجّل «يا وكيل» بصوتك واختبر الميكروفون",
+                    "تنبيه يا وكيل صوت ميكروفون استيقاظ حساسية اختبار عينات خصوصية",
                     "open_wake_enroll_button"
                 )
             )

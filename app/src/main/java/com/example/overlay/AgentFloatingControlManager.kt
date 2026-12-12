@@ -253,7 +253,11 @@ class AgentFloatingControlManager(private val context: Context) {
             text = chipAr
             contentDescription = PlaySession.controlHintAr(holder)
         }
-        miniTitleView?.text = "${context.getString(R.string.app_name)} • $chipAr"
+        miniTitleView?.text = context.getString(
+            R.string.mini_title_with_holder,
+            context.getString(R.string.app_name),
+            chipAr
+        )
     }
 
     suspend fun setWhoControls(agent: Boolean) {

@@ -174,6 +174,7 @@ fun PermissionsScreen(
     val wakeWordEnabled by viewModel.wakeWordEnabled.collectAsStateWithLifecycle()
     val wakeWordModelPresent by viewModel.wakeWordModelPresent.collectAsStateWithLifecycle()
     val wakeWordStatsAr by viewModel.wakeWordStatsAr.collectAsStateWithLifecycle()
+    val wakeSensitivity by viewModel.wakeSensitivity.collectAsStateWithLifecycle()
     // v1.0.29 (arrow): السهم المرئي للتنفيذ — مفتاح الإظهار/الإخفاء.
     val arrowEnabled by viewModel.arrowEnabled.collectAsStateWithLifecycle()
     // v1.0.30 (145): جسر MCP عند الطلب فقط — الحالة من ViewModel.
@@ -758,7 +759,9 @@ fun PermissionsScreen(
                     enabled = wakeWordEnabled,
                     modelPresent = wakeWordModelPresent,
                     statsAr = wakeWordStatsAr,
-                    onToggle = { viewModel.setWakeWordEnabled(it) }
+                    sensitivity = wakeSensitivity,
+                    onToggle = { viewModel.setWakeWordEnabled(it) },
+                    onSensitivity = { viewModel.setWakeSensitivity(it) }
                 )
             }
             }
@@ -1654,11 +1657,14 @@ internal fun GrantsManagementCard(
 // الكشف على الجهاز فقط — لا يُرسَل أي صوت إلى أي خادم.
 // Text-wrap-guard: Column — العنوان ثم الوصف ثم المفتاح أسفله.
 @Composable
-private fun WakeWordCard(
+internal fun WakeWordCard(
     enabled: Boolean,
     modelPresent: Boolean,
     statsAr: String,
-    onToggle: (Boolean) -> Unit
+    sensitivity: com.example.wakeword.WakeSensitivity =
+        com.example.wakeword.WakeSensitivity.BALANCED,
+    onToggle: (Boolean) -> Unit,
+    onSensitivity: (com.example.wakeword.WakeSensitivity) -> Unit = {}
 ) {
     GroupedContainer(modifier = Modifier.testTag("wake_word_card")) {
         SettingSwitchRow(
@@ -1675,8 +1681,47 @@ private fun WakeWordCard(
             onCheckedChange = onToggle,
             testTag = "wake_word_switch"
         )
+        GroupDivider()
+        SettingRow(
+            title = "حساسية التنبيه: " + sensitivity.labelAr,
+            subtitle = sensitivity.hintAr +
+                if (!modelPresent) {
+                    " — تُطبَّق عند توفر النموذج المدرَّب"
+                } else {
+                    ""
+                }
+        )
+        GroupButtons {
+            com.example.wakeword.WakeSensitivity.entries.forEach { option ->
+                val label = option.labelAr + " — " + option.hintAr
+                if (option == sensitivity) {
+                    PrimaryAction(
+                        text = label,
+                        onClick = { onSensitivity(option) },
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "wake_sensitivity_" +
+                            option.name.lowercase()
+                    )
+                } else {
+                    SecondaryAction(
+                        text = label,
+                        onClick = { onSensitivity(option) },
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "wake_sensitivity_" +
+                            option.name.lowercase()
+                    )
+                }
+            }
+        }
         WhyExpander(
             text = stringResource(R.string.wakeword_desc) +
+                " خصوصية الصوت بصراحة: كشف «يا وكيل» يعمل على " +
+                "جهازك فقط ولا يُرسَل صوت للكشف أبدًا، وعيناتك " +
+                "محفوظة في تخزين التطبيق الخاص على هاتفك. أما " +
+                "تفريغ أمرك بعد فتح الميكروفون فيمر بمحرّك تعرّف " +
+                "النظام (قد يحتاج شبكة حسب جهازك)، وإن تعذّر " +
+                "يُرسَل التسجيل لمزوّدك المختار لتفريغه — فقط عند " +
+                "استعمالك الصوت، لا استماع خلفيًا بلا مفتاحك." +
                 if (enabled && !modelPresent) {
                     " " + stringResource(R.string.wakeword_no_model_note)
                 } else {

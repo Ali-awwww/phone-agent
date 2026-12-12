@@ -114,7 +114,10 @@ class WakeWordService : Service() {
             return
         }
         val modelsDir = File(filesDir, "wakeword")
-        val d = OpenWakeWordDetector(modelsDir)
+        val d = OpenWakeWordDetector(
+            modelsDir,
+            scoreThreshold = preferences.sensitivity().threshold
+        )
         detector = d
         preferences.recordStarted()
         val started = d.start { onWakeDetected() }

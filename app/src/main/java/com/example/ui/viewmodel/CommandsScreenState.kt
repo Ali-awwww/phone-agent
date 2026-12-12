@@ -85,6 +85,8 @@ data class CommandsScreenState(
     val inputText: String = "",
     val isListening: Boolean = false,
     val partialTranscript: String = "",
+    // 1.1.4: مرحلة الاستماع الحالية (تجهيز/أسمعك/أعالج) — حالة واضحة لا صمت.
+    val voicePhaseAr: String = "",
     val voiceConversationMode: Boolean = true,
     val lastSpokenReply: String = "",
     val uiState: CommandsUiState = CommandsUiState.Idle,

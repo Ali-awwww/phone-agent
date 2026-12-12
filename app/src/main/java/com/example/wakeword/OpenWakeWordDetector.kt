@@ -29,7 +29,9 @@ import kotlin.math.sqrt
 
 class OpenWakeWordDetector(
     private val modelsDir: File,
-    private val sampleRate: Int = SAMPLE_RATE
+    private val sampleRate: Int = SAMPLE_RATE,
+    // 1.1.4: حساسية علي المختارة؛ الافتراضية هي العتبة السابقة.
+    private val scoreThreshold: Float = WakeWordModelFiles.SCORE_THRESHOLD
 ) : WakeWordDetector {
 
     companion object {
@@ -143,7 +145,7 @@ class OpenWakeWordDetector(
                     if (embeddingWindow.size > 16) embeddingWindow.removeFirst()
                     if (embeddingWindow.size < 16) continue
                     val score = runWakeword(wakewordSession, embeddingWindow)
-                    if (score != null && score >= WakeWordModelFiles.SCORE_THRESHOLD) {
+                    if (score != null && score >= scoreThreshold) {
                         val now = System.currentTimeMillis()
                         if (now - lastWakeMs >= WakeWordModelFiles.WAKE_COOLDOWN_MS) {
                             lastWakeMs = now

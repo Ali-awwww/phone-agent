@@ -887,4 +887,76 @@ class InteractionFlowsTest {
         composeRule.onNodeWithText("إغلاق").performClick()
         assertTrue(dismissed)
     }
+
+    // 1.1.4: بطاقة كلمة التنبيه — اختيار الحساسية يغيّر الحالة
+    // فعلًا، والخصوصية مصرّحة في البطاقة نفسها.
+    @Test
+    fun wakeWordSensitivitySelectionWorks() {
+        var sensitivity =
+            com.example.wakeword.WakeSensitivity.BALANCED
+        setThemedContent {
+            var current by remember {
+                mutableStateOf(sensitivity)
+            }
+            Column(
+                modifier = Modifier
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                com.example.ui.screens.WakeWordCard(
+                    enabled = true,
+                    modelPresent = false,
+                    statsAr = "",
+                    sensitivity = current,
+                    onToggle = {},
+                    onSensitivity = {
+                        sensitivity = it
+                        current = it
+                    }
+                )
+            }
+        }
+        composeRule.onNodeWithText(
+            "حساسية التنبيه: متوازنة", substring = true
+        ).assertExists()
+        composeRule.onNodeWithTag("wake_sensitivity_high")
+            .performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            com.example.wakeword.WakeSensitivity.HIGH, sensitivity
+        )
+        composeRule.onNodeWithText(
+            "حساسية التنبيه: عالية", substring = true
+        ).assertExists()
+        composeRule.onNodeWithText(
+            "تُطبَّق عند توفر النموذج", substring = true
+        ).assertExists()
+    }
+
+    // 1.1.4: اختبار الميكروفون الموجّه في شاشة العينات —
+    // زر حاضر بإذن ممنوح، والضغط يعطي حكمًا ولا يحفظ عينة.
+    @Test
+    fun wakeMicTestGivesVerdictAndSavesNothing() {
+        Shadows.shadowOf(context as android.app.Application)
+            .grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        setThemedContent {
+            com.example.ui.screens.WakeEnrollmentScreen()
+        }
+        composeRule.onNodeWithTag("wake_mic_test")
+            .performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(
+                hasText("لم يُحفظ شيء", substring = true)
+            ).fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodes(
+                    hasText("فشل اختبار الميكروفون", substring = true)
+                ).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(
+            "لا عينات بعد", substring = true
+        ).performScrollTo().assertExists()
+        composeRule.onNodeWithText(
+            "عيناتك على هاتفك فقط", substring = true
+        ).performScrollTo().assertExists()
+    }
 }
