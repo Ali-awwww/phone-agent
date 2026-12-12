@@ -155,6 +155,86 @@ object ScheduledTaskPolicy {
 
     fun isRecurring(pattern: String?): Boolean = parseRecurrence(pattern) != null
 
+    // ---- 1.1.8: منتقي أيام في البطاقة ----
+
+    /** ترتيب العرض العربي المألوف: السبت أولًا حتى الجمعة. */
+    val WEEK_ORDER_AR: List<Int> = listOf(7, 1, 2, 3, 4, 5, 6)
+
+    fun dayNameAr(dayOfWeek: Int): String =
+        DAY_NAMES_AR.getOrElse(dayOfWeek) { "" }
+
+    /** الأيام المختارة حاليًا: يومي = الكل، مرة واحدة = فارغ. */
+    fun daysOf(pattern: String?): Set<Int> =
+        when (val parsed = parseRecurrence(pattern)) {
+            null -> emptySet()
+            Recurrence.Daily -> (1..7).toSet()
+            is Recurrence.Weekly -> parsed.days
+        }
+
+    /**
+     * الصيغة القانونية من أيام المنتقي: فارغ = إيقاف التكرار
+     * (null)، كل الأيام = DAILY، غيرها WEEKLY مرتبة. أيام خارج
+     * 1..7 تُتجاهل فلا تصل صيغة مشوهة لقاعدة البيانات.
+     */
+    fun patternForDays(days: Set<Int>): String? {
+        val valid = days.filter { it in 1..7 }.toSet()
+        return when {
+            valid.isEmpty() -> null
+            valid.size == 7 -> "DAILY"
+            else -> "WEEKLY:" + valid.sorted().joinToString(",")
+        }
+    }
+
+    /**
+     * استحقاق ما بعد تعديل أيام من البطاقة:
+     * - صار متكررًا: الوقوع الحالي المستقبلي يبقى إن كان يومه
+     *   مختارًا وساعته هي ساعة المهمة، وإلا أقرب وقوع مختار
+     *   تالٍ بعد الآن (الفائت يتقدّم ولا ينطلق متراكمًا).
+     * - أُوقف التكرار: الوقوع التالي يبقى مرة واحدة — الحالي إن
+     *   مستقبلي، وإن فات وكان متكررًا فأقرب وقوع كان قادمًا،
+     *   وإن كان مرة واحدة فائتًا يبقى فائتًا كما هو (لا اختراع
+     *   موعد جديد).
+     */
+    fun recurrenceEditDueMillis(
+        oldPattern: String?,
+        newPattern: String?,
+        hour: Int?,
+        minute: Int?,
+        currentDueMillis: Long?,
+        nowMillis: Long
+    ): Long? {
+        val dueCal = currentDueMillis?.let {
+            Calendar.getInstance().apply { timeInMillis = it }
+        }
+        val effectiveHour = hour ?: dueCal?.get(Calendar.HOUR_OF_DAY)
+        val effectiveMinute = minute ?: dueCal?.get(Calendar.MINUTE)
+        if (newPattern == null) {
+            return when {
+                currentDueMillis == null -> null
+                currentDueMillis > nowMillis -> currentDueMillis
+                isRecurring(oldPattern) -> nextOccurrenceMillis(
+                    oldPattern, effectiveHour, effectiveMinute,
+                    nowMillis, inclusive = false
+                ) ?: currentDueMillis
+                else -> currentDueMillis
+            }
+        }
+        if (currentDueMillis != null && currentDueMillis > nowMillis &&
+            dueCal != null &&
+            dueCal.get(Calendar.DAY_OF_WEEK) in daysOf(newPattern) &&
+            (effectiveHour == null ||
+                dueCal.get(Calendar.HOUR_OF_DAY) == effectiveHour) &&
+            (effectiveMinute == null ||
+                dueCal.get(Calendar.MINUTE) == effectiveMinute)
+        ) {
+            return currentDueMillis
+        }
+        return nextOccurrenceMillis(
+            newPattern, effectiveHour, effectiveMinute,
+            nowMillis, inclusive = false
+        ) ?: currentDueMillis
+    }
+
     /** «يتكرر يوميًا» / «يتكرر أسبوعيًا: الاثنين، الأربعاء» / فارغ. */
     fun recurrenceLabelAr(pattern: String?): String =
         when (val parsed = parseRecurrence(pattern)) {

@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -70,6 +72,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -483,8 +488,8 @@ fun ChatMessageBubble(
     onToggleTaskCompleted: (taskId: Long, completed: Boolean) -> Unit,
     onCancelTask: (taskId: Long) -> Unit,
     onToggleTaskPaused: (taskId: Long, paused: Boolean) -> Unit = { _, _ -> },
-    /** 1.1.7: true = اجعله يوميًا، false = أوقف التكرار. */
-    onToggleTaskRecurrence: (taskId: Long, makeDaily: Boolean) -> Unit = { _, _ -> },
+    /** 1.1.8: أيام التكرار المختارة من منتقي البطاقة. */
+    onTaskRecurrenceDays: (taskId: Long, days: Set<Int>) -> Unit = { _, _ -> },
     onTakeOverPlayClick: () -> Unit,
     onExplainFeatureClick: () -> Unit,
     // 1.0.61: تثبيت أمر علي كمفضلة من رسالته نفسها.
@@ -670,12 +675,8 @@ fun ChatMessageBubble(
                                     onToggleComplete = { onToggleTaskCompleted(task.id, !task.isCompleted) },
                                     onCancel = { onCancelTask(task.id) },
                                     onTogglePaused = { onToggleTaskPaused(task.id, !task.isPaused) },
-                                    onToggleRecurrence = {
-                                        onToggleTaskRecurrence(
-                                            task.id,
-                                            !com.example.executor.ScheduledTaskPolicy
-                                                .isRecurring(task.recurrencePattern)
-                                        )
+                                    onRecurrenceDaysChange = { days ->
+                                        onTaskRecurrenceDays(task.id, days)
                                     }
                                 )
                             }
@@ -824,8 +825,14 @@ internal fun ChatTaskCardRow(
     onToggleComplete: () -> Unit,
     onCancel: () -> Unit,
     onTogglePaused: () -> Unit = {},
-    onToggleRecurrence: () -> Unit = {}
+    onRecurrenceDaysChange: (Set<Int>) -> Unit = {},
+    initialRecurrencePickerOpen: Boolean = false
 ) {
+    var recurrencePickerOpen by remember(task.id) {
+        mutableStateOf(initialRecurrencePickerOpen)
+    }
+    val selectedDays = com.example.executor.ScheduledTaskPolicy
+        .daysOf(task.recurrencePattern)
     val isRecurring = com.example.executor.ScheduledTaskPolicy
         .isRecurring(task.recurrencePattern)
     val recurrenceText = com.example.executor.ScheduledTaskPolicy
@@ -887,24 +894,22 @@ internal fun ChatTaskCardRow(
             )
 
             if (task.dueAtMillis != null && !task.isCompleted) {
-                // 1.1.7: تغيير التكرار من البطاقة بلا منتقي معقد —
-                // متكرر: إيقاف التكرار (يبقى الوقوع التالي مرة
-                // واحدة)؛ مرة واحدة: اجعله يوميًا. أيام أسبوعية
-                // محددة تبقى بأمر للنموذج.
+                // 1.1.8: زر التكرار يفتح منتقي أيام أسبوعية
+                // داخل البطاقة (إغلاق فجوة 1.1.7 المعلنة).
                 IconButton(
-                    onClick = onToggleRecurrence,
+                    onClick = { recurrencePickerOpen = !recurrencePickerOpen },
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("chat_task_recurrence_${task.id}")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Repeat,
-                        contentDescription = if (isRecurring) {
-                            "إيقاف تكرار ${task.title}"
+                        contentDescription = if (recurrencePickerOpen) {
+                            "إغلاق منتقي أيام تكرار ${task.title}"
                         } else {
-                            "جعل ${task.title} يتكرر يوميًا"
+                            "اختيار أيام تكرار ${task.title}"
                         },
-                        tint = if (isRecurring) AppleTeal else AppleTextSecondary
+                        tint = if (isRecurring || recurrencePickerOpen) AppleTeal else AppleTextSecondary
                     )
                 }
                 IconButton(
@@ -975,7 +980,162 @@ internal fun ChatTaskCardRow(
                 color = AppleTealSoft
             )
         }
+        if (recurrencePickerOpen && task.dueAtMillis != null &&
+            !task.isCompleted
+        ) {
+            RecurrenceDayPicker(
+                taskId = task.id,
+                selectedDays = selectedDays,
+                isPaused = task.isPaused,
+                onDaysChange = onRecurrenceDaysChange
+            )
         }
+        }
+    }
+}
+
+/**
+ * 1.1.8: منتقي أيام أسبوعية داخل بطاقة المهمة — السبت..الجمعة،
+ * كل يوم هدف لمس ≥48dp بحالة مختار/غير مختار بصرية (تعبئة +
+ * علامة صح + خط عريض) وسمعية (دور خانة اختيار ووصف صريح).
+ * كل الأيام = يومي، وإلغاء الكل = إيقاف التكرار وبقاء الوقوع
+ * التالي مرة واحدة. تعديل يدوي من علي فقط.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun RecurrenceDayPicker(
+    taskId: Long,
+    selectedDays: Set<Int>,
+    isPaused: Boolean,
+    onDaysChange: (Set<Int>) -> Unit
+) {
+    val policy = com.example.executor.ScheduledTaskPolicy
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .testTag("chat_task_day_picker_$taskId"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = "أيام التكرار — المس يومًا لاختياره أو إلغائه",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = AppleTextPrimary
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            policy.WEEK_ORDER_AR.forEach { day ->
+                val selected = day in selectedDays
+                val name = policy.dayNameAr(day)
+                Surface(
+                    shape = aliButtonShape(),
+                    color = if (selected) AppleTeal else AppleCardSurface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (selected) AppleTeal else AppleSeparator
+                    ),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .toggleable(
+                            value = selected,
+                            role = Role.Checkbox
+                        ) { checked ->
+                            onDaysChange(
+                                if (checked) {
+                                    selectedDays + day
+                                } else {
+                                    selectedDays - day
+                                }
+                            )
+                        }
+                        .semantics {
+                            contentDescription = "$name: " +
+                                if (selected) "مختار" else "غير مختار"
+                        }
+                        .testTag("chat_task_day_${taskId}_$day")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(
+                            horizontal = 10.dp, vertical = 12.dp
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = AppleOnTeal,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) {
+                                FontWeight.Bold
+                            } else {
+                                FontWeight.Normal
+                            },
+                            color = if (selected) {
+                                AppleOnTeal
+                            } else {
+                                AppleTextPrimary
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TextButton(
+                shape = aliButtonShape(),
+                onClick = { onDaysChange((1..7).toSet()) },
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("chat_task_days_all_$taskId")
+            ) {
+                Text(
+                    "كل الأيام (يومي)",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = AppleTeal
+                )
+            }
+            TextButton(
+                shape = aliButtonShape(),
+                onClick = { onDaysChange(emptySet()) },
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("chat_task_days_none_$taskId")
+            ) {
+                Text(
+                    "إيقاف التكرار",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = AppleTextSecondary
+                )
+            }
+        }
+        Text(
+            text = when {
+                selectedDays.isEmpty() ->
+                    "بلا أيام مختارة: تذكير مرة واحدة في وقوعه التالي."
+                selectedDays.size == 7 ->
+                    "كل الأيام مختارة: يتكرر يوميًا."
+                else -> "يتكرر أسبوعيًا في الأيام المختارة فقط."
+            } + if (isPaused) {
+                " المهمة موقوفة مؤقتًا — تغيير الأيام لا يوقظها " +
+                    "ولا يجدول منبهًا حتى تستأنفها."
+            } else {
+                ""
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = AppleTextSecondary
+        )
     }
 }
 

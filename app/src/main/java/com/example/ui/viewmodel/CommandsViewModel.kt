@@ -4892,64 +4892,81 @@ class CommandsViewModel(
     }
 
     /**
-     * 1.1.7: تغيير التكرار من البطاقة — makeDaily يجعله يوميًا
-     * (فائت/ماضٍ يتقدّم لوقوع مستقبلي ويُجدول)، وإلا يوقف
-     * التكرار ويبقي الوقوع التالي تذكير مرة واحدة. أيام أسبوعية
-     * محددة تبقى بأمر للنموذج.
+     * 1.1.8: تعديل أيام التكرار من منتقي البطاقة — تعديل يدوي
+     * من علي نفسه فقط (إنشاء التكرار بالأمر يبقى قرار النموذج).
+     * كل الأيام = يومي، وإلغاء الكل = إيقاف التكرار مع بقاء
+     * الوقوع التالي مرة واحدة. يعيد حساب الاستحقاق (الفائت
+     * يتقدّم)، يلغي المنبه القديم بمعرّف الصف ويجدول الجديد،
+     * والموقوف لا يُوقظ ولا يُجدول حتى الاستئناف.
      */
-    fun setTaskRecurrenceDaily(taskId: Long, makeDaily: Boolean) {
+    fun setTaskRecurrenceDays(taskId: Long, days: Set<Int>) {
         viewModelScope.launch {
             val task = chatHistoryRepository.getTaskById(taskId) ?: return@launch
             if (task.isCompleted || task.isCancelled) return@launch
             val policy = com.example.executor.ScheduledTaskPolicy
-            val now = System.currentTimeMillis()
-            if (makeDaily) {
-                val due = task.dueAtMillis
-                val cal = java.util.Calendar.getInstance().apply {
-                    if (due != null) timeInMillis = due
-                }
-                val hour = task.hour ?: cal.get(java.util.Calendar.HOUR_OF_DAY)
-                val minute = task.minute ?: cal.get(java.util.Calendar.MINUTE)
-                val nextDue = when {
-                    due == null -> policy.nextOccurrenceMillis(
-                        "DAILY", hour, minute, now, inclusive = false
-                    )
-                    due <= now -> policy.advanceDueMillis(
-                        "DAILY", hour, minute, due, now
-                    )
-                    else -> due
-                } ?: return@launch
-                val updated = task.copy(
-                    recurrencePattern = "DAILY",
-                    dueAtMillis = nextDue,
-                    hour = hour,
-                    minute = minute,
-                    isMissed = false
-                )
-                chatHistoryRepository.createTask(updated)
-                if (!task.isPaused) rescheduleTaskAlarm(updated)
-                chatHistoryRepository.addAgentMessage(
-                    text = "صار «${task.title}» يتكرر يوميًا، و" +
-                        "${policy.nextRunLabelAr(nextDue, false, false, false, now)}.",
-                    type = ChatMessageType.TEXT
-                )
-            } else {
-                val updated = task.copy(recurrencePattern = null)
-                chatHistoryRepository.createTask(updated)
-                if (!task.isPaused) rescheduleTaskAlarm(updated)
-                val due = task.dueAtMillis
-                chatHistoryRepository.addAgentMessage(
-                    text = "أوقفت تكرار «${task.title}»" +
-                        if (due != null && due > now) {
-                            " — يبقى تذكير مرة واحدة: " +
-                                "${policy.nextRunLabelAr(due, false, false, false, now)}."
-                        } else {
-                            "."
-                        },
-                    type = ChatMessageType.TEXT
-                )
+            val newPattern = policy.patternForDays(days)
+            if (newPattern == policy.canonicalRecurrence(task.recurrencePattern)) {
+                return@launch
             }
+            val now = System.currentTimeMillis()
+            val dueCal = java.util.Calendar.getInstance().apply {
+                if (task.dueAtMillis != null) timeInMillis = task.dueAtMillis
+            }
+            val hour = task.hour ?: dueCal.get(java.util.Calendar.HOUR_OF_DAY)
+            val minute = task.minute ?: dueCal.get(java.util.Calendar.MINUTE)
+            val nextDue = policy.recurrenceEditDueMillis(
+                task.recurrencePattern, newPattern, hour, minute,
+                task.dueAtMillis, now
+            )
+            val updated = task.copy(
+                recurrencePattern = newPattern,
+                dueAtMillis = nextDue ?: task.dueAtMillis,
+                hour = if (newPattern != null) hour else task.hour,
+                minute = if (newPattern != null) minute else task.minute,
+                isMissed = if (nextDue != null && nextDue > now) {
+                    false
+                } else {
+                    task.isMissed
+                }
+            )
+            chatHistoryRepository.createTask(updated)
+            // إلغاء صريح للمنبه القديم بمعرّف الصف قبل أي جدولة
+            // جديدة — لا منبه يتيم على الوقوع السابق.
+            val code = task.alarmRequestCode ?: alarmRequestCodeForRowId(taskId)
+            commandExecutor.cancelScheduledReminder(code)
+            if (!task.isPaused) rescheduleTaskAlarm(updated)
+            val whatAr = when {
+                newPattern == null -> "أوقفت تكرار «${task.title}» — " +
+                    "يبقى وقوعه التالي تذكير مرة واحدة"
+                else -> "صار «${task.title}» " +
+                    policy.recurrenceLabelAr(newPattern)
+            }
+            val nextAr = when {
+                task.isPaused ->
+                    "وهو موقوف مؤقتًا فلن يعمل حتى تستأنفه من بطاقته."
+                nextDue != null && nextDue > now ->
+                    "و${policy.nextRunLabelAr(nextDue, false, false, false, now)}."
+                else -> "ووقوعه فائت كما هو بلا موعد مخترع."
+            }
+            actionLogRepository.logAction(
+                title = "تغيير تكرار «${task.title}»",
+                details = "$whatAr $nextAr",
+                status = ActionStatus.SUCCESS,
+                actionType = "SCHEDULED_RECURRENCE_EDIT"
+            )
+            chatHistoryRepository.addAgentMessage(
+                text = "$whatAr، $nextAr",
+                type = ChatMessageType.TEXT
+            )
         }
+    }
+
+    /** توافق 1.1.7: يومي/إيقاف عبر منتقي الأيام نفسه. */
+    fun setTaskRecurrenceDaily(taskId: Long, makeDaily: Boolean) {
+        setTaskRecurrenceDays(
+            taskId,
+            if (makeDaily) (1..7).toSet() else emptySet()
+        )
     }
 
     /** 1.1.5: إيقاف/استئناف بضغطة من بطاقة المهمة المجدولة. */

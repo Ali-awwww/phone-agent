@@ -1433,7 +1433,9 @@ class PhoneAgentScreenshotsTest {
                         now + 86_400_000L, false,
                         recurrencePattern = "WEEKLY:2,4"
                     ),
-                    onToggleComplete = {}, onCancel = {}
+                    onToggleComplete = {}, onCancel = {},
+                    // 1.1.8: منتقي الأيام مفتوح في اللقطة.
+                    initialRecurrencePickerOpen = true
                 )
                 com.example.ui.components.ChatTaskCardRow(
                     task = com.example.ui.components.ChatTaskCardItem(

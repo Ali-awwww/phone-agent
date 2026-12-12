@@ -1010,10 +1010,12 @@ class InteractionFlowsTest {
         assertEquals(false, paused)
     }
 
-    // 1.1.7: بطاقة متكرر تقول تكرارها، وزر التكرار يبدّله بضغطة.
+    // 1.1.8: منتقي أيام في البطاقة — فتح بالزر، ضغط أيام
+    // فعلي يحوّل مرة واحدة لأسبوعي، تعديل أيام قائم، كل
+    // الأيام = يومي، إلغاء الكل = إيقاف تكرار.
     @Test
-    fun recurringTaskCardShowsLabelAndTogglesRecurrenceByTap() {
-        var recurrence by androidx.compose.runtime.mutableStateOf<String?>("WEEKLY:2,4")
+    fun recurringTaskCardDayPickerByTap() {
+        var recurrence by androidx.compose.runtime.mutableStateOf<String?>(null)
         setThemedContent {
             Column(modifier = Modifier.padding(16.dp)) {
                 com.example.ui.components.ChatTaskCardRow(
@@ -1027,24 +1029,83 @@ class InteractionFlowsTest {
                     ),
                     onToggleComplete = {},
                     onCancel = {},
-                    onToggleRecurrence = {
-                        recurrence = if (recurrence == null) "DAILY" else null
+                    onRecurrenceDaysChange = { days ->
+                        recurrence = com.example.executor.ScheduledTaskPolicy
+                            .patternForDays(days)
                     }
                 )
             }
         }
-        composeRule.onNodeWithText(
-            "يتكرر أسبوعيًا: الاثنين، الأربعاء", substring = true
-        ).assertExists()
+        // فتح المنتقي بزر التكرار.
         composeRule.onNodeWithTag("chat_task_recurrence_43")
             .assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        assertEquals(null, recurrence)
-        composeRule.onNodeWithTag("chat_task_recurrence_43").performClick()
+        composeRule.onNodeWithTag("chat_task_day_picker_43").assertExists()
+        composeRule.onNodeWithText(
+            "بلا أيام مختارة", substring = true
+        ).assertExists()
+        // مرة واحدة -> أسبوعي الاثنين والأربعاء بضغط اليومين.
+        composeRule.onNodeWithTag("chat_task_day_43_2").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_task_day_43_4").performClick()
+        composeRule.waitForIdle()
+        assertEquals("WEEKLY:2,4", recurrence)
+        composeRule.onNodeWithText(
+            "يتكرر أسبوعيًا: الاثنين، الأربعاء", substring = true
+        ).assertExists()
+        // تعديل قائم: إلغاء الأربعاء وإضافة الجمعة.
+        composeRule.onNodeWithTag("chat_task_day_43_4").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_task_day_43_6").performClick()
+        composeRule.waitForIdle()
+        assertEquals("WEEKLY:2,6", recurrence)
+        // كل الأيام = يومي.
+        composeRule.onNodeWithTag("chat_task_days_all_43").performClick()
         composeRule.waitForIdle()
         assertEquals("DAILY", recurrence)
         composeRule.onNodeWithText(
-            "يتكرر يوميًا", substring = true
+            "كل الأيام مختارة", substring = true
+        ).assertExists()
+        // إلغاء الكل = إيقاف التكرار (يبقى مرة واحدة).
+        composeRule.onNodeWithTag("chat_task_days_none_43").performClick()
+        composeRule.waitForIdle()
+        assertEquals(null, recurrence)
+    }
+
+    // 1.1.8: تعديل أيام موقوف لا يوقظه — المنتقي يصرّح بذلك.
+    @Test
+    fun pausedTaskDayPickerDeclaresNoWake() {
+        var recurrence by androidx.compose.runtime.mutableStateOf<String?>("WEEKLY:2")
+        setThemedContent {
+            Column(modifier = Modifier.padding(16.dp)) {
+                com.example.ui.components.ChatTaskCardRow(
+                    task = com.example.ui.components.ChatTaskCardItem(
+                        id = 44,
+                        title = "دواء",
+                        taskType = com.example.data.local.AgentTaskType.REMINDER,
+                        dueAtMillis = System.currentTimeMillis() + 3_600_000L,
+                        isCompleted = false,
+                        isPaused = true,
+                        recurrencePattern = recurrence
+                    ),
+                    onToggleComplete = {},
+                    onCancel = {},
+                    onRecurrenceDaysChange = { days ->
+                        recurrence = com.example.executor.ScheduledTaskPolicy
+                            .patternForDays(days)
+                    },
+                    initialRecurrencePickerOpen = true
+                )
+            }
+        }
+        composeRule.onNodeWithText(
+            "لا يوقظها", substring = true
+        ).assertExists()
+        composeRule.onNodeWithTag("chat_task_day_44_4").performClick()
+        composeRule.waitForIdle()
+        assertEquals("WEEKLY:2,4", recurrence)
+        composeRule.onNodeWithText(
+            "موقوف مؤقتًا", substring = true
         ).assertExists()
     }
 

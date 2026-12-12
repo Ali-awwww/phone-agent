@@ -279,4 +279,67 @@ class ScheduledTaskPolicyTest {
             (noDue as BootDecision.Reschedule).triggerAtMillis
         )
     }
+    // 1.1.8: منتقي أيام — صيغة قانونية وتحويلات واستحقاق تعديل.
+    @Test
+    fun dayPickerPatternConversions() {
+        val policy = ScheduledTaskPolicy
+        assertEquals(setOf(2, 4), policy.daysOf("WEEKLY:2,4"))
+        assertEquals((1..7).toSet(), policy.daysOf("DAILY"))
+        assertEquals(emptySet<Int>(), policy.daysOf(null))
+        assertNull(policy.patternForDays(emptySet()))
+        assertEquals("DAILY", policy.patternForDays((1..7).toSet()))
+        assertEquals("WEEKLY:2,4", policy.patternForDays(setOf(4, 2)))
+        // أيام خارج النطاق لا تصل الصيغة.
+        assertEquals("WEEKLY:2", policy.patternForDays(setOf(2, 9, 0)))
+        assertEquals(listOf(7, 1, 2, 3, 4, 5, 6), policy.WEEK_ORDER_AR)
+        assertEquals("السبت", policy.dayNameAr(7))
+    }
+
+    @Test
+    fun recurrenceEditDueKeepsAdvancesAndStops() {
+        val policy = ScheduledTaskPolicy
+        val now = at(0, 8, 0)
+        val todayDow = Calendar.getInstance().apply {
+            timeInMillis = now
+        }.get(Calendar.DAY_OF_WEEK)
+        val tomorrowDow = todayDow % 7 + 1
+        // مرة واحدة غدًا 9:00 -> أسبوعي بيوم غد: يبقى وقوعه.
+        assertEquals(
+            at(1, 9, 0),
+            policy.recurrenceEditDueMillis(
+                null, "WEEKLY:$tomorrowDow", 9, 0, at(1, 9, 0), now
+            )
+        )
+        // مرة واحدة غدًا -> أسبوعي بيوم آخر: أقرب وقوع مختار تالٍ.
+        val other = policy.recurrenceEditDueMillis(
+            null, "WEEKLY:$todayDow", 9, 0, at(1, 9, 0), now
+        )
+        assertEquals(at(0, 9, 0), other)
+        // فائت -> يومي: يتقدّم لوقوع مستقبلي لا يبقى ماضيًا.
+        val advanced = policy.recurrenceEditDueMillis(
+            null, "DAILY", 7, 0, at(0, 7, 0), now
+        )
+        assertEquals(at(1, 7, 0), advanced)
+        // إيقاف تكرار مستقبلي: يبقى الوقوع التالي مرة واحدة.
+        assertEquals(
+            at(1, 9, 0),
+            policy.recurrenceEditDueMillis(
+                "WEEKLY:$tomorrowDow", null, 9, 0, at(1, 9, 0), now
+            )
+        )
+        // إيقاف متكرر فائت: أقرب وقوع كان قادمًا يبقى مرة واحدة.
+        assertEquals(
+            at(1, 7, 0),
+            policy.recurrenceEditDueMillis(
+                "DAILY", null, 7, 0, at(0, 7, 0), now
+            )
+        )
+        // مرة واحدة فائت بلا تكرار: يبقى فائتًا، لا موعد مخترع.
+        assertEquals(
+            at(0, 7, 0),
+            policy.recurrenceEditDueMillis(
+                null, null, 7, 0, at(0, 7, 0), now
+            )
+        )
+    }
 }
