@@ -31,7 +31,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -58,6 +57,8 @@ import com.ali.theme.AliSpacing
 import com.ali.theme.LocalAliTheme
 import com.ali.theme.aliAccentBorder
 import com.ali.theme.aliButtonShape
+import com.ali.theme.AliSwitch
+import com.example.ui.theme.aliRestyleIcon
 
 /**
  * نظام الحاويات الموحد (ذوق علي 2026-12-11): الشكل المرتب النظيف،
@@ -218,7 +219,7 @@ fun StatusPill(text: String, kind: StatusKind, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
+            Icon(aliRestyleIcon(icon), contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
         }
         Text(
             text = text,
@@ -242,7 +243,7 @@ fun RowIconChip(icon: ImageVector, tint: Color? = null) {
             .background(color.copy(alpha = 0.14f)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+        Icon(aliRestyleIcon(icon), contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -358,6 +359,7 @@ fun SettingSwitchRow(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -371,7 +373,7 @@ fun SettingSwitchRow(
                 )
             }
         }
-        Switch(
+        AliSwitch(
             checked = checked,
             onCheckedChange = null,
             enabled = enabled,
@@ -493,7 +495,7 @@ fun PrimaryAction(
         ),
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Icon(aliRestyleIcon(icon), contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(AliSpacing.sm))
         }
         Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
@@ -524,7 +526,7 @@ fun SecondaryAction(
         ),
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Icon(aliRestyleIcon(icon), contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(AliSpacing.sm))
         }
         Text(text, style = MaterialTheme.typography.labelLarge)
@@ -554,7 +556,7 @@ fun DangerAction(
         ),
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Icon(aliRestyleIcon(icon), contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(AliSpacing.sm))
         }
         Text(text, style = MaterialTheme.typography.labelLarge)

@@ -31,7 +31,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -55,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.ali.theme.AliLinearProgress
+import com.example.ui.theme.aliRestyleIcon
 import com.ali.theme.AliThemeController
 import com.ali.theme.AliThemePicker
 import com.ali.theme.aliAccentBorder
@@ -307,13 +308,10 @@ fun GuidedSetupScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = AppleTextSecondary
                 )
-                LinearProgressIndicator(
-                    progress = {
-                        resolved.toFloat() /
-                            GuidedSetupPolicy.steps.size
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = AppleTeal
+                AliLinearProgress(
+                    progress = resolved.toFloat() /
+                        GuidedSetupPolicy.steps.size,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -383,7 +381,7 @@ fun GuidedSetupScreen(
                             ) {
                                 Icon(
                                     imageVector =
-                                        guidedStepIcon(step),
+                                        aliRestyleIcon(guidedStepIcon(step)),
                                     contentDescription = null,
                                     tint = AppleTeal,
                                     modifier = Modifier.size(24.dp)

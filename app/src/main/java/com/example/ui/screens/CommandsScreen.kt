@@ -72,7 +72,6 @@ import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TextButton
@@ -84,7 +83,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -164,6 +162,8 @@ import com.example.ui.viewmodel.ModelConnectionStatus
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.ali.theme.AliCircularProgress
+import com.ali.theme.AliSwitch
 import com.ali.theme.aliButtonShape
 import com.ali.theme.aliCardBorderStroke
 import com.ali.theme.aliPersonalityShape
@@ -2473,10 +2473,9 @@ fun ModelConnectionCard(
                         }
 
                         is ModelConnectionStatus.Checking -> {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = AppleTeal
+                            AliCircularProgress(
+                                size = 18.dp,
+                                strokeWidth = 2.dp
                             )
                             Text(
                                 text = statusNoticeAr.ifBlank { "جارٍ فحص اتصال النموذج بـ Gemini..." },
@@ -3039,9 +3038,10 @@ private fun NightAgentToggleRow(
                     color = AppleTextSecondary
                 )
             }
-            Switch(
+            AliSwitch(
                 checked = enabled,
-                onCheckedChange = onToggle
+                onCheckedChange = onToggle,
+                contentDescription = "الوكيل الليلي"
             )
         }
     }

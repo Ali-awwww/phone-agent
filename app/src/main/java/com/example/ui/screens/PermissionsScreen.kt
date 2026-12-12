@@ -62,7 +62,6 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -128,6 +127,7 @@ import com.example.ui.theme.StatusPendingContainer
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusSuccessContainer
 import com.example.ui.viewmodel.PermissionsViewModel
+import com.ali.theme.AliLinearProgress
 import com.ali.theme.aliPersonalityShape
 import com.ali.theme.aliAccentBorder
 import com.ali.theme.aliButtonShape
@@ -613,17 +613,13 @@ fun PermissionsScreen(
                                 "تخطَّ أي خطوة — الوكيل يعمل بلا " +
                                 "إكمال الإعداد وبلا حجب لاستعمال التطبيق."
                         )
-                        androidx.compose.material3
-                            .LinearProgressIndicator(
-                                progress = {
-                                    resolved.toFloat() /
-                                        policy.steps.size
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                color = AppleTeal
-                            )
+                        AliLinearProgress(
+                            progress = resolved.toFloat() /
+                                policy.steps.size,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                        )
                         GroupButtons {
                             PrimaryAction(
                                 text = if (guidedSaved.started) {

@@ -37,7 +37,6 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -100,6 +99,7 @@ import com.example.ui.theme.StatusPending
 import com.example.ui.theme.StatusPendingContainer
 import com.example.ui.viewmodel.AppsViewModel
 import com.example.ui.viewmodel.SummarizeBlockedReason
+import com.ali.theme.AliCircularProgress
 import com.ali.theme.aliPersonalityShape
 import com.ali.theme.aliAccentBorder
 import com.ali.theme.aliButtonShape
@@ -215,9 +215,8 @@ fun AppsScreen(
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = AppleTeal)
             ) {
                 if (state.isAutoCategorizing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = AppleTextPrimary,
+                    AliCircularProgress(
+                        size = 20.dp,
                         strokeWidth = 2.dp
                     )
                     Spacer(Modifier.width(10.dp))
@@ -452,7 +451,7 @@ fun AppsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        CircularProgressIndicator(color = AppleTeal)
+                        AliCircularProgress()
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = state.summarizingStep ?: "يفتح الوكيل التطبيق ويقرأ شاشته عبر Gemini لتلخيص محتواه بأمان...",

@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +33,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.ali.theme.AliBottomBar
+import com.ali.theme.AliCircularProgress
+import com.ali.theme.AliLinearProgress
+import com.ali.theme.AliSlider
+import com.ali.theme.AliSwitch
 import com.ali.theme.AliBottomBarItem
 import com.ali.theme.AliIconName
 import com.ali.theme.AliScreen
@@ -4147,5 +4154,88 @@ class PhoneAgentScreenshotsTest {
         }
         composeRule.waitForIdle()
         assertNoA11yViolations("conversation-export")
+    }
+
+    // 1.1.2: عمق الثيم — مفاتيح ومنزلق وتقدم وأيقونات بثلاث عائلات متناقضة.
+    private fun setControlsContent(theme: AliThemeData, fontScale: Float = 1f) {
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(2f, fontScale)
+            ) {
+                AliTheme(theme = theme) {
+                    AliScreen {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            verticalArrangement = Arrangement.spacedBy(20.dp)
+                        ) {
+                            androidx.compose.material3.Text(
+                                "عناصر تحكم بشخصية الثيم",
+                                style = androidx.compose.material3.MaterialTheme.typography.headlineSmall,
+                                color = androidx.compose.material3.MaterialTheme.colorScheme.onBackground
+                            )
+                            androidx.compose.foundation.layout.Row(
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                AliSwitch(checked = true, onCheckedChange = {}, contentDescription = "مفتاح مفعّل")
+                                AliSwitch(checked = false, onCheckedChange = {}, contentDescription = "مفتاح مطفأ")
+                                AliSwitch(checked = true, onCheckedChange = null, enabled = false)
+                                AliCircularProgress()
+                            }
+                            AliSlider(value = 0.65f, onValueChange = {})
+                            AliLinearProgress(progress = 0.65f)
+                            AliLinearProgress(progress = null)
+                            com.example.ui.components.SettingSwitchRow(
+                                title = "الوكيل الليلي",
+                                subtitle = "فحص التذكيرات وتجهيز ملخص اليوم",
+                                checked = true,
+                                onCheckedChange = {},
+                                icon = Icons.Rounded.Shield
+                            )
+                            com.example.ui.components.SettingSwitchRow(
+                                title = "سجل الأعطال المحلي",
+                                subtitle = "صنف الخطأ ومواضع الكود فقط",
+                                checked = false,
+                                onCheckedChange = {},
+                                icon = Icons.Rounded.Search
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun themeControlsCyberpunkDark() {
+        setControlsContent(AliThemes.cyberpunkDark)
+        savePng("theme-controls-cyberpunk-dark")
+    }
+
+    @Test
+    fun themeControlsIosLight() {
+        setControlsContent(AliThemes.iosLight)
+        savePng("theme-controls-ios-light")
+    }
+
+    @Test
+    fun themeControlsArabicDark() {
+        setControlsContent(AliThemes.arabicDark)
+        savePng("theme-controls-arabic-dark")
+    }
+
+    @Test
+    fun themeControlsFont130() {
+        setControlsContent(AliThemes.deepNight, fontScale = 1.3f)
+        savePng("theme-controls-font130")
+    }
+
+    @Test
+    fun accessibilityAuditThemeControls() {
+        setControlsContent(AliThemes.cyberpunkDark)
+        assertNoA11yViolations("theme-controls")
     }
 }

@@ -6,7 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
+import com.ali.theme.AliCircularProgress
+import com.example.ui.theme.aliRestyleIcon
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,7 +44,7 @@ fun EmptyState(
             modifier = Modifier.padding(24.dp)
         ) {
             Icon(
-                imageVector = icon,
+                imageVector = aliRestyleIcon(icon),
                 contentDescription = null,
                 modifier = Modifier.size(64.dp),
                 tint = AppleTeal.copy(alpha = 0.7f)
@@ -69,6 +70,6 @@ fun LoadingState(
             .semantics { contentDescription = message },
         contentAlignment = Alignment.Center
     ) {
-        CircularProgressIndicator(color = AppleTeal)
+        AliCircularProgress()
     }
 }

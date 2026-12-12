@@ -230,7 +230,7 @@ fun ApplePrimaryButton(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
     ) {
         if (icon != null) {
-            Icon(imageVector = icon, contentDescription = null)
+            Icon(imageVector = aliRestyleIcon(icon), contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
         }
         Text(
@@ -319,7 +319,7 @@ fun AppleCardHeader(
     ) {
         if (icon != null) {
             Icon(
-                imageVector = icon,
+                imageVector = aliRestyleIcon(icon),
                 contentDescription = null,
                 tint = iconTint
             )
