@@ -589,6 +589,44 @@ class PhoneAgentScreenshotsTest {
         assertNoA11yViolations("accessibility-disclosure")
     }
 
+    // 1.0.99: إفصاح نسخة Play أضيق الأذونات (يُصوَّر بمعامل
+    // صريح لأن لقطات الاختبار تعمل بنكهة GitHub الافتراضية).
+    @Test
+    fun playFlavorDisclosureCyberpunkDark() {
+        directShot("play-flavor-cyberpunk-dark", AliThemes.cyberpunkDark) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                com.example.ui.components.PlayFlavorDisclosureCard(
+                    isPlayFlavor = true
+                )
+            }
+        }
+    }
+
+    @Test
+    fun playFlavorDisclosureIosLight() {
+        directShot("play-flavor-ios-light", AliThemes.iosLight) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                com.example.ui.components.PlayFlavorDisclosureCard(
+                    isPlayFlavor = true
+                )
+            }
+        }
+    }
+
+    @Test
+    fun playFlavorDisclosureFont130() {
+        directShot(
+            "play-flavor-font130", AliThemes.deepNight, fontScale = 1.3f
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                com.example.ui.components.PlayFlavorDisclosureCard(
+                    isPlayFlavor = true
+                )
+            }
+        }
+        assertNoA11yViolations("play-flavor")
+    }
+
     // 1.0.61: رقائق أوامر مفضلة + بحث محادثة مفتوح بنتائج.
     private fun seedFavorites() {
         com.example.ui.ChatUiPreferences(context).saveFavoriteCommands(

@@ -17,6 +17,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.distribution.DistributionFlavor
 import com.example.service.PhoneAgentAccessibilityService
 import com.example.service.ScreenStateBridge
 
@@ -81,9 +82,13 @@ object PermissionHelper {
             ),
             AgentPermissionItem(
                 type = AgentPermissionType.QUERY_ALL_PACKAGES,
-                titleAr = "قراءة قائمة التطبيقات (QUERY_ALL_PACKAGES)",
-                explanationAr = "معلنة في التطبيق لعرض جميع التطبيقات المثبتة على هاتفك وتصنيفها في مجلدات (تواصل، عمل، ألعاب...) والبحث فيها وفتحها بأمرك.",
-                isGranted = isQueryAllPackagesGranted(context),
+                titleAr = DistributionFlavor.queryPackagesTitleAr(),
+                explanationAr = DistributionFlavor.queryPackagesExplanationAr(),
+                // نسخة Play بلا هذا الإذن أصلًا: البديل
+                // (استعلام التطبيقات القابلة للفتح) يعمل
+                // بلا منح، فالحالة «مفعّلة» بصدق لا طلب مستحيل.
+                isGranted = DistributionFlavor.isPlay ||
+                    isQueryAllPackagesGranted(context),
                 isRuntimePermission = false
             ),
             AgentPermissionItem(
@@ -95,9 +100,10 @@ object PermissionHelper {
             ),
             AgentPermissionItem(
                 type = AgentPermissionType.STORAGE_ALL_FILES,
-                titleAr = "إدارة وفحص ملفات الهاتف (MANAGE_EXTERNAL_STORAGE)",
-                explanationAr = "يتيح لأداة الملفات عند طلبها من المحادثة فحص المجلدات الفارغة والملفات المؤقتة والمكررة والكبيرة (باستثناء نظام Android)، مع طلب الموافقة قبل كل دفعة ونقل المحذوفات إلى سلة 7 أيام.",
-                isGranted = isAllFilesAccessGranted(context),
+                titleAr = DistributionFlavor.storageTitleAr(),
+                explanationAr = DistributionFlavor.storageExplanationAr(),
+                isGranted = DistributionFlavor.isPlay ||
+                    isAllFilesAccessGranted(context),
                 isRuntimePermission = false
             ),
             AgentPermissionItem(

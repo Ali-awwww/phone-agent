@@ -396,6 +396,23 @@ fun CommandsScreen(
         viewModel.onFilePermissionSettingsReturned()
     }
 
+    // نسخة Play (1.0.99): اختيار مجلد بـ SAF لفحصه قراءةً فقط.
+    val safFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            viewModel.scanSafFolder(uri)
+        } else {
+            viewModel.dismissFilePermissionDialog()
+        }
+    }
+
     val recordPermissionGranted = ContextCompat.checkSelfPermission(
         context,
         Manifest.permission.RECORD_AUDIO
@@ -1998,6 +2015,9 @@ fun CommandsScreen(
             },
             onDismiss = {
                 viewModel.dismissFilePermissionDialog()
+            },
+            onPickSafFolder = {
+                safFolderLauncher.launch(null)
             }
         )
     }

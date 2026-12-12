@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  نسخة Play أضيق أذونات (1.0.99، خطة القمة ٢):
+  إزالة الإذنين المقيدين في Play من البيان المدمج لهذه النكهة فقط.
+  نسخة GitHub الافتراضية تبقى بكامل قدراتها بلا أي تغيير.
+  البدائل: اكتشاف التطبيقات عبر <queries> MAIN/LAUNCHER المعلنة
+  أصلًا في البيان الرئيسي، وفحص الملفات بالتخزين المحدود أو
+  مجلد يختاره المستخدم بـ SAF، والنسخ/التصدير بـ SAF أصلًا.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage"
+        tools:node="remove" />
+
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission"
+        tools:node="remove" />
+
+</manifest>

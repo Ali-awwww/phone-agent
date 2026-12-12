@@ -28,8 +28,8 @@ android {
         applicationId = "com.aistudio.phoneagent.wakeel"
         minSdk = 24
         targetSdk = 36
-        versionCode = 99
-        versionName = "1.0.98"
+        versionCode = 100
+        versionName = "1.0.99"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -43,6 +43,24 @@ android {
             ndk {
                 abiFilters += listOf("arm64-v8a", "armeabi-v7a")
             }
+        }
+    }
+
+    // 1.0.99 (خطة القمة ٢): نكهتا توزيع — github افتراضية
+    // بكامل القدرات كما هي، وplay أضيق أذونات لمتجر Play
+    // (بيان src/play يزيل MANAGE_EXTERNAL_STORAGE و
+    // QUERY_ALL_PACKAGES؛ البدائل والإفصاح في
+    // distribution/DistributionFlavor.kt). لا نشر هنا.
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+            isDefault = true
+            buildConfigField("boolean", "IS_PLAY_FLAVOR", "false")
+        }
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "IS_PLAY_FLAVOR", "true")
         }
     }
 
@@ -227,6 +245,11 @@ tasks.withType<Test>().configureEach {
         "robolectric.offline",
         "robolectric.dependency.dir",
         "java.net.preferIPv4Stack",
+        // 1.0.99: على آلة /tmp فيها tmpfs صغير (512MB) امتلأ
+        // أثناء الاختبارات فسقطت 221 بلا علاقة بالكود؛ تمرير
+        // java.io.tmpdir يتيح توجيه ملفات الاختبار المؤقتة
+        // لقرص واسع عند الحاجة، وغيابه = سلوك افتراضي.
+        "java.io.tmpdir",
         "file.encoding",
         "sun.jnu.encoding",
         // تصوير الشاشات (PhoneAgentScreenshotsTest): يعمل فقط عند

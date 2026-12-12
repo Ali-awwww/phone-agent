@@ -65,14 +65,24 @@ class McpBridgeHandler(private val context: Context) {
             "open_app" -> {
                 val appName = args?.optString("appName", "").orEmpty().trim()
                 if (appName.isBlank()) return null
+                // فتح تطبيق يحتاج القابلة للفتح فقط: استعلام
+                // MAIN/LAUNCHER المعلن في <queries> يعمل في
+                // نسختي GitHub وPlay بلا QUERY_ALL_PACKAGES
+                // (1.0.99).
                 val installed = runCatching {
                     val pm = context.packageManager
-                    pm.getInstalledApplications(0).map {
-                        com.example.organizer.InstalledAppInfo(
-                            packageName = it.packageName,
-                            label = runCatching { pm.getApplicationLabel(it).toString() }.getOrDefault(it.packageName)
-                        )
-                    }
+                    val launcherIntent = Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                    pm.queryIntentActivities(launcherIntent, 0)
+                        .distinctBy { it.activityInfo.packageName }
+                        .map {
+                            com.example.organizer.InstalledAppInfo(
+                                packageName = it.activityInfo.packageName,
+                                label = runCatching {
+                                    it.loadLabel(pm).toString()
+                                }.getOrDefault(it.activityInfo.packageName)
+                            )
+                        }
                 }.getOrNull() ?: return null
                 val match = AppNameMatcher.match(appName, installed)
                 val target = (match as? AppMatchResult.SingleMatch)?.app ?: return null

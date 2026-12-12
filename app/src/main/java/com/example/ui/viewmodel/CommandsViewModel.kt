@@ -3127,7 +3127,11 @@ class CommandsViewModel(
         }
 
         if (!phoneFileManager.hasAllFilesPermission()) {
-            val explainMsg = "لفحص تخزين الهاتف بالكامل واكتشاف المجلدات الفارغة والملفات الزائدة، أحتاج أولاً إذن «الوصول إلى كل الملفات». وإذا فضّلت عدم منحه، سأتابع الفحص داخل المجلدات المتاحة بالتخزين المحدود."
+            // نسخة Play بلا إذن كل الملفات أصلًا: الرسالة
+            // والحوار يعرضان اختيار مجلد SAF أو فحصًا محدودًا،
+            // لا طلب إذن مستحيل (1.0.99).
+            val explainMsg = com.example.distribution.DistributionFlavor
+                .fileScanIntroAr()
             recordConversationTurn(userCommand, explainMsg)
             chatHistoryRepository.addAgentMessage(explainMsg, ChatMessageType.TEXT)
             _state.update {
@@ -3183,6 +3187,49 @@ class CommandsViewModel(
             }
             try {
                 runFileScanAndPromptBatches(queryText = pendingQuery, useScopedFallback = true)
+            } finally {
+                _state.update { it.copy(isBusyWorking = false, statusNoticeAr = "") }
+            }
+        }
+    }
+
+    /** فحص مجلد SAF اختاره المستخدم (نسخة Play): تقرير فقط بلا حذف. */
+    fun scanSafFolder(treeUri: android.net.Uri) {
+        val pendingQuery = _state.value.pendingFileQuery ?: "فحص الملفات"
+        _state.update { it.copy(showFilePermissionDialog = false, pendingFileQuery = null) }
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    isBusyWorking = true,
+                    statusNoticeAr = "جارٍ فحص المجلد الذي اخترته (قراءة فقط)..."
+                )
+            }
+            try {
+                val report = kotlinx.coroutines.withContext(
+                    kotlinx.coroutines.Dispatchers.IO
+                ) {
+                    com.example.files.SafTreeScanner.scan(appContext, treeUri)
+                }
+                val summary = report.toArabicSummaryText()
+                recordConversationTurn(pendingQuery, summary)
+                chatHistoryRepository.addAgentMessage(summary, ChatMessageType.TEXT)
+                _state.update {
+                    it.copy(
+                        uiState = CommandsUiState.Idle,
+                        lastSpokenReply = "انتهى فحص المجلد المختار: " +
+                            "${report.emptyFolders.size} مجلد فارغ و" +
+                            "${report.largeFiles.size} ملف كبير، " +
+                            "ولم يُحذف أي عنصر."
+                    )
+                }
+            } catch (e: Exception) {
+                val reply = "تعذّر فحص المجلد المختار: " +
+                    (e.message ?: "خطأ غير معروف") +
+                    ". جرّب مجلدًا آخر أو الفحص المحدود."
+                chatHistoryRepository.addAgentMessage(reply, ChatMessageType.ERROR)
+                _state.update {
+                    it.copy(uiState = CommandsUiState.Idle, lastSpokenReply = reply)
+                }
             } finally {
                 _state.update { it.copy(isBusyWorking = false, statusNoticeAr = "") }
             }

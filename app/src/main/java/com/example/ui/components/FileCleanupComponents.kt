@@ -70,7 +70,11 @@ import com.ali.theme.aliCardBorderStroke
 fun FilePermissionExplanationDialog(
     onRequestAllFilesPermission: () -> Unit,
     onContinueScopedStorage: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    // نسخة Play (1.0.99): بلا إذن كل الملفات أصلًا،
+    // فالخيار الأول اختيار مجلد بـ SAF للفحص والتقرير.
+    isPlayFlavor: Boolean = com.example.distribution.DistributionFlavor.isPlay,
+    onPickSafFolder: () -> Unit = {}
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -97,7 +101,16 @@ fun FilePermissionExplanationDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "لفحص تخزين الهاتف بالكامل والعثور على المجلدات الفارغة والملفات المؤقتة والمكررة والكبيرة، يحتاج الوكيل إلى إذن «الوصول إلى كل الملفات» (MANAGE_EXTERNAL_STORAGE).",
+                    text = if (isPlayFlavor) {
+                        "هذه نسخة Google Play أضيق أذونات: لا تطلب " +
+                            "إذن «الوصول إلى كل الملفات». اختر مجلدًا " +
+                            "بنفسك من منتقي النظام (SAF) فيفحصه الوكيل " +
+                            "ويعرض تقريره قراءةً فقط — بلا حذف منه في " +
+                            "هذه النسخة — أو تابع الفحص داخل المجلدات " +
+                            "المتاحة بالتخزين المحدود."
+                    } else {
+                        "لفحص تخزين الهاتف بالكامل والعثور على المجلدات الفارغة والملفات المؤقتة والمكررة والكبيرة، يحتاج الوكيل إلى إذن «الوصول إلى كل الملفات» (MANAGE_EXTERNAL_STORAGE)."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = AppleTextPrimary
                 )
@@ -135,17 +148,25 @@ fun FilePermissionExplanationDialog(
         confirmButton = {
             Button(
                 border = aliAccentBorder(),
-                onClick = onRequestAllFilesPermission,
+                onClick = if (isPlayFlavor) onPickSafFolder
+                    else onRequestAllFilesPermission,
                 modifier = Modifier
                     .height(48.dp)
-                    .testTag("grant_all_files_permission_button"),
+                    .testTag(
+                        if (isPlayFlavor) "pick_saf_folder_button"
+                        else "grant_all_files_permission_button"
+                    ),
                 shape = aliButtonShape(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppleTeal,
                     contentColor = AppleOnTeal
                 )
             ) {
-                Text("منح صلاحية كل الملفات", fontWeight = FontWeight.Bold)
+                Text(
+                    if (isPlayFlavor) "اختر مجلدًا للفحص"
+                    else "منح صلاحية كل الملفات",
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {

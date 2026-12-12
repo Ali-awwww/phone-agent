@@ -681,6 +681,13 @@ fun PermissionsScreen(
                 }
             }
 
+            // نسخة Play (1.0.99): إفصاح صريح بالحدود قبل
+            // الأذونات، لا كسر صامت لأي قدرة. في نسخة
+            // GitHub لا يظهر شيء.
+            if (com.example.distribution.DistributionFlavor.isPlay) item {
+                com.example.ui.components.PlayFlavorDisclosureCard()
+            }
+
             // عناصر الأذونات نفسها مباشرة بعد التهيئة: كانت بعد ثماني
             // بطاقات ميزات فلا يظهر أول إذن في أول شاشة (لقطات 2026-12-11).
             item {
@@ -1385,6 +1392,18 @@ private fun UpdatesSectionCard(
     GroupedContainer(
         modifier = modifier.testTag("updates_section_card")
     ) {
+        if (com.example.distribution.DistributionFlavor.isPlay) {
+            // نسخة Play: التحديث عبر المتجر فقط، لا تنزيل
+            // APK من داخل التطبيق (سياسة Play + إفصاح صادق).
+            SettingRow(
+                title = "التحديثات",
+                icon = Icons.Rounded.SystemUpdate,
+                subtitle = "الإصدار الحالي: " + uiNumber("v" + currentVersion) +
+                    " — التحديثات في نسخة Google Play تأتي عبر " +
+                    "المتجر فقط، بلا تنزيل APK من داخل التطبيق."
+            )
+            return@GroupedContainer
+        }
         SettingRow(
             title = "التحديثات",
             icon = Icons.Rounded.SystemUpdate,
