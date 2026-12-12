@@ -338,6 +338,7 @@ fun parseRingerMode(text: String): Int? {
         norm.contains("صامت") || norm.contains("كتم") ||
             norm.contains("silent") || norm.contains("mute") -> AudioManager.RINGER_MODE_SILENT
         norm.contains("اهتزاز") || norm.contains("هزاز") ||
+            Regex("(?:^|\\s)يهز(?:\\s|$)").containsMatchIn(norm) ||
             norm.contains("vibrate") -> AudioManager.RINGER_MODE_VIBRATE
         norm.contains("عادي") || norm.contains("طبيعي") || norm.contains("رجع الصوت") ||
             norm.contains("normal") || norm.contains("ring") -> AudioManager.RINGER_MODE_NORMAL
@@ -386,13 +387,13 @@ private fun normalizeArabicCommandText(text: String): String {
  */
 fun parseBrightnessPercent(text: String): Int? {
     val norm = normalizeArabicCommandText(text)
-    if (!norm.contains("سطوع") && !norm.contains("brightness")) return null
+    if (!norm.contains("سطوع") && !norm.contains("اضاءة") && !norm.contains("brightness")) return null
     val percentMatch = Regex("(\\d{1,3})\\s*(?:%|٪|بالمئة|بالمائة|في المئة|في المائة)").find(norm)
     if (percentMatch != null) {
         return percentMatch.groupValues[1].toIntOrNull()?.coerceIn(0, 100)
     }
-    val nearBrightness = Regex("(?:سطوع|brightness)[^0-9]{0,12}(\\d{1,3})").find(norm)
-        ?: Regex("(\\d{1,3})[^0-9]{0,8}(?:سطوع|brightness)").find(norm)
+    val nearBrightness = Regex("(?:سطوع|اضاءة|brightness)[^0-9]{0,12}(\\d{1,3})").find(norm)
+        ?: Regex("(\\d{1,3})[^0-9]{0,8}(?:سطوع|اضاءة|brightness)").find(norm)
     if (nearBrightness != null) {
         return nearBrightness.groupValues[1].toIntOrNull()?.coerceIn(0, 100)
     }
@@ -411,7 +412,7 @@ fun parseBrightnessPercent(text: String): Int? {
  */
 fun parseBrightnessDelta(text: String): Int? {
     val norm = normalizeArabicCommandText(text)
-    if (!norm.contains("سطوع") && !norm.contains("brightness")) return null
+    if (!norm.contains("سطوع") && !norm.contains("اضاءة") && !norm.contains("brightness")) return null
     val up = listOf("ارفع", "زد", "زود", "علي", "اعلي", "رفع", "زيادة", "increase", "raise", "up")
     val down = listOf("اخفض", "خفف", "قلل", "نقص", "خفض", "وطي", "decrease", "lower", "down")
     return when {
@@ -448,7 +449,7 @@ fun extractAppInfoTarget(text: String): String? {
         // (v1.0.18-fix: كلا الإملاءين «ذاكرة/ذاكره» و«المؤقت/الموقت» —
         // المُدخل الحقيقي بالة والتاء المربوطة، والمُطابِق القديم بالهاء
         // فقط فكان يعيد null لكل صيغة «ذاكرة التخزين المؤقت» الطويلة.)
-        Regex("(?:امسح|مسح|نظف|تنظيف)\\s+(?:ذاكر[ةه]\\s*(?:ال)?تخزين\\s*(?:ال)?م[وؤ]قت|الكاش|كاش)\\s+(?:ل|لتطبيق|من|في|عن)?\\s*(.+)$"),
+        Regex("(?:امسحلي|امسح|مسح|نظفلي|نظف|تنظيف)\\s+(?:ذاكر[ةه]\\s*(?:ال)?تخزين\\s*(?:ال)?م[وؤ]قت|الكاش|كاش)\\s+(?:ل|لتطبيق|من|في|عن)?\\s*(.+)$"),
         // «افتح صفحة/معلومات/تفاصيل تطبيق واتساب» / «اعرض معلومات واتساب»
         // (v1.0.18-fix: «صفحة/صفحه» — الإملاء بالتاء المربوطة كان يفشل.)
         Regex("(?:افتح|اعرض|اظهر|افتحي)\\s+(?:صفح[ةه]|معلومات|تفاصيل|اعدادات)\\s+(?:تطبيق|برنامج)?\\s*(.+)$"),

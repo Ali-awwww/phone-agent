@@ -363,6 +363,22 @@ object ChatIntentRouter {
             .trim()
     }
 
+
+    /**
+     * 1.1.19 «يفهم عاميتك»: سؤال معلومة بالفصحى أو العامية الشامية
+     * («شو يعني بلوتوث؟»، «اشرحلي…»، «كيف بشغل الواي فاي؟») ليس أمر
+     * تنفيذ — قبلها كان «اشرحلي شو يعني واي فاي» يبدّل الواي فاي فعليًا
+     * و«شو يعني بلوتوث» يذهب لخطة تنفيذ. مصدر واحد لكل الكاشفات.
+     */
+    internal fun isInformationalQuestionAr(norm: String): Boolean {
+        val cleaned = norm.replace("؟", "").replace("?", "").replace("!", "").trim()
+        return Regex(
+            "^(?:ما\\s*(?:هو|هي|معني|فائدة|الفرق)|شو\\s*(?:يعني|هو|هي|معني|الفرق)|" +
+                "اشرح(?:لي)?|معلومات\\s+عن|كيف\\s+(?:يعمل|بشغل|بفتح|بطفي|بسكر|فيني|بقدر|بعمل)|" +
+                "حدثني\\s+عن|اخبرني\\s+عن|ليش|what\\s+is|how\\s+(?:do|does|to))(?:\\s|$)"
+        ).containsMatchIn(cleaned)
+    }
+
     fun classifyIntent(
         rawInput: String,
         knownAppNames: List<String> = emptyList()
@@ -619,8 +635,7 @@ object ChatIntentRouter {
 
     private fun detectAgentModeIntent(raw: String, norm: String): ChatRouteIntent.ActivateAgentMode? {
         val cleaned = norm.replace("؟", "").replace("?", "").replace("!", "").trim()
-        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|اشرح|معلومات\\s+عن|كيف\\s+يعمل|what\\s+is)(?:\\s|$)")
-            .containsMatchIn(cleaned)
+        val isInformationalQuestion = isInformationalQuestionAr(cleaned)
         if (isInformationalQuestion) return null
 
         val disablePattern = Regex("(?:^|\\s)(?:اوقف|ايقاف|عطل|تعطيل|الغ|الغي|الغاء|انهاء|انه|اخرج\\s+من|خروج\\s+من|اطفئ|اطفاء|stop|disable|exit|deactivate|turn\\s+off)(?:\\s|$)")
@@ -650,7 +665,7 @@ object ChatIntentRouter {
      */
     private fun detectPlaySubModeIntent(raw: String, norm: String): ChatRouteIntent.SelectPlaySubMode? {
         val cleaned = norm.replace("؟", "").replace("?", "").replace("!", "").trim()
-        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|اشرح|معلومات\\s+عن|كيف\\s+يعمل|what\\s+is)(?:\\s|$)").containsMatchIn(cleaned)
+        val isInformationalQuestion = isInformationalQuestionAr(cleaned)
         if (isInformationalQuestion) return null
         val mode = when {
             listOf("وضع المدرب", "بدل للمدرب", "صر مدرب", "مدرب اللعب").any { cleaned.contains(it) } ->
@@ -765,6 +780,11 @@ object ChatIntentRouter {
             "ما في شاشتي",
             "ايش في شاشتي",
             "وش في شاشتي",
+            "شو في بشاشتي",
+            "شو في عالشاشة",
+            "شو طالع عالشاشة",
+            "شو طالع عندي",
+            "شو مبين عالشاشة",
             "اقرا الشاشة",
             "اقرا شاشتي",
             "ماذا على الشاشة",
@@ -848,7 +868,7 @@ object ChatIntentRouter {
     }
 
     private fun detectShowAppsIntent(norm: String): ChatRouteIntent.ShowApps? {
-        val asksToShow = listOf("اعرض", "عرض", "اظهر", "اظهار", "ورني", "قائمة", "ما هي", "وش عندي", "show", "list")
+        val asksToShow = listOf("اعرض", "عرض", "اظهر", "اظهار", "ورني", "ورجيني", "فرجيني", "شوفني", "قائمة", "ما هي", "وش عندي", "شو عندي", "show", "list")
             .any { norm.contains(it) }
         val directShorthand = norm in listOf("العابي", "الالعاب", "تطبيقاتي", "التطبيقات")
         if (!asksToShow && !directShorthand) return null
@@ -894,7 +914,7 @@ object ChatIntentRouter {
     }
 
     private fun isListTasksRequest(norm: String): Boolean {
-        val listWords = listOf("اعرض", "عرض", "ما هي", "وش", "قائمة", "شوف", "اظهر", "list", "show")
+        val listWords = listOf("اعرض", "عرض", "ما هي", "وش", "شو", "قائمة", "شوف", "اظهر", "ورجيني", "فرجيني", "list", "show")
         val targetWords = listOf("تذكير", "تذكيرات", "مهام", "مهمات", "منبه", "منبهات", "reminder", "task", "alarm")
         val matchesShorthand = norm in listOf("تذكيراتي", "مهامي", "التذكيرات", "المهام", "المنبهات", "منبهاتي")
         return matchesShorthand || (listWords.any { norm.contains(it) } && targetWords.any { norm.contains(it) })
@@ -912,7 +932,7 @@ object ChatIntentRouter {
             return false
         }
         val reminderWords = listOf(
-            "ذكرني", "اذكرني", "فكرني", "نبهني", "تذكير", "منبه", "مهمة",
+            "ذكرني", "اذكرني", "فكرني", "فيقني", "صحيني", "نبهني", "تذكير", "منبه", "مهمة",
             "remind", "alarm"
         )
         if (reminderWords.none { norm.contains(it) }) return false
@@ -961,7 +981,7 @@ object ChatIntentRouter {
     // NORMALISED ones (diacritics/tatweel stripped, alef/yeh unified)
     // because both consumers match on normalised text.
     private val reminderVerbAlternatives = listOf(
-        "ذكرني", "نبهني", "تذكير", "اضبط تذكير", "انشئ تذكير", "remind me"
+        "ذكرني", "فكرني", "فيقني", "صحيني", "نبهني", "تذكير", "اضبط تذكير", "انشئ تذكير", "remind me"
     )
     private val alarmVerbAlternatives = listOf(
         "منبه", "اضبط منبه", "ضبط منبه", "set alarm"
@@ -1115,6 +1135,22 @@ object ChatIntentRouter {
      * hour («بالدواء 8» = at 8); the single path deliberately has no
      * such rule (there a bare number is usually a quantity).
      */
+
+    /** 1.1.19: ساعة مكتوبة بالكلمات («عالسبعة»/«الساعة سبعة»/«على التمانية»). */
+    internal fun wordHourMatch(norm: String): Int? {
+        val words = mapOf(
+            "واحدة" to 1, "وحده" to 1, "تنتين" to 2, "ثنتين" to 2, "اتنين" to 2,
+            "تلاتة" to 3, "ثلاثة" to 3, "اربعة" to 4, "أربعة" to 4, "خمسة" to 5,
+            "ستة" to 6, "سبعة" to 7, "تمانية" to 8, "ثمانية" to 8, "تسعة" to 9,
+            "عشرة" to 10, "حداش" to 11, "احد عشر" to 11, "اتناشر" to 12, "اثنا عشر" to 12
+        )
+        val m = Regex(
+            "(?:عال|على\\s+ال|الساعة\\s+|ساعة\\s+)(" +
+                words.keys.joinToString("|") + ")(?=\\s|$)"
+        ).find(norm) ?: return null
+        return words[m.groupValues[1]]
+    }
+
     private fun parseReminderTiming(
         norm: String,
         allowBareTrailingHour: Boolean = false
@@ -1170,6 +1206,10 @@ object ChatIntentRouter {
                 parsedMinute = hhmmMatch.groupValues[2].toIntOrNull()
             } else if (hourOnlyMatch != null) {
                 parsedHour = hourOnlyMatch.groupValues[1].toIntOrNull()
+                parsedMinute = 0
+            } else if (wordHourMatch(norm) != null) {
+                // 1.1.19: ساعة بالكلمات بالعامية («عالسبعة»، «الساعة سبعة»)
+                parsedHour = wordHourMatch(norm)
                 parsedMinute = 0
             } else if (enAtMatch != null) {
                 parsedHour = enAtMatch.groupValues[1].toIntOrNull()
@@ -1241,7 +1281,7 @@ object ChatIntentRouter {
      */
     internal fun splitBatchReminder(raw: String): ChatRouteIntent.CreateMultipleTasksOrReminders? {
         val norm = normalizeDigitsAndArabic(raw).lowercase()
-        if (!Regex("^(?:من فضلك\\s+)?(?:ذكرني|نبهني|تذكير|منبه|اضبط تذكير|انشئ تذكير|remind me)").containsMatchIn(norm)) {
+        if (!Regex("^(?:من فضلك\\s+)?(?:ذكرني|فكرني|فيقني|صحيني|نبهني|تذكير|منبه|اضبط تذكير|انشئ تذكير|remind me)").containsMatchIn(norm)) {
             return null
         }
         val segments = raw.split(Regex("\\s+و\\s*")).map { it.trim() }.filter { it.isNotBlank() }
@@ -1362,6 +1402,7 @@ object ChatIntentRouter {
             .replace(Regex("(?:tomorrow\\s+)?at\\s+[\\d٠-٩]{1,2}(?::[\\d٠-٩]{2})?\\s*(?:am|pm)?", RegexOption.IGNORE_CASE), "")
             .replace(Regex("[\\d٠-٩]{1,2}(?::[\\d٠-٩]{2})?\\s*(?:am|pm)", RegexOption.IGNORE_CASE), "")
             .replace(Regex("(?:على\\s+|في\\s+)?(?:الساعة\\s*)?[\\d٠-٩]{1,2}(?::[\\d٠-٩]{2})?\\s*(?:صباحاً|صباحا|مساءً|مساء|فجراً|فجرا|عصراً|عصرا|ليلاً|ليلا)?"), "")
+            .replace(Regex("(?:عال|على\\s+ال|الساعة\\s+)(?:واحدة|وحده|تنتين|ثنتين|اتنين|تلاتة|ثلاثة|اربعة|خمسة|ستة|سبعة|تمانية|ثمانية|تسعة|عشرة|حداش|اتناشر)"), "")
             .trim()
             // v1.0.28 (128a): strip the leading «و» left when two delay
             // phrases were joined by it («… بعد 10 دقائق وبعد 20 دقيقة
@@ -1383,7 +1424,7 @@ object ChatIntentRouter {
         knownAppNames: List<String>
     ): Boolean {
         val phoneActionVerbs = listOf(
-            Regex("(?:^|\\s)(?:افتح|شغل|ابحث|دور\\s+علي|دورلي|اضغط|انقر|مرر|اسحب|تصفح|اضبط|فعل|عطل|اوقف|ثبت|انقل|اخف|اخفاء|صنف|تصنيف|ارفع|اخفض|خفض|زد|نقص|كتم|اكتم|اقفل|اغلق|سكر|اتصل\\s+ب|(?:(?:و)?ارسل(?:ها|ه)?|ابعت(?:ها|ه)?)\\s+(?:رسالة|واتساب|في|علي|عبر|بـ?)|اكتب\\s+رسالة|جرب\\s+(?:تطبيق|التطبيق|برنامج)|افحص\\s+(?:تطبيق|التطبيق|الشاشة)|لخص\\s+(?:تطبيق|التطبيق|الشاشة)|اقرا\\s+(?:تطبيق|التطبيق|الشاشة|شاشتي))"),
+            Regex("(?:^|\\s)(?:افتح|شغل|ابحث|دور\\s+علي|دورلي|فتش|اضغط|اكبس|دوس|انقر|مرر|اسحب|نزل\\s+لتحت|انزل\\s+لتحت|طلع\\s+لفوق|تصفح|اضبط|فعل|عطل|اوقف|ثبت|انقل|اخف|اخفاء|صنف|تصنيف|ارفع|اخفض|خفض|زد|نقص|كتم|اكتم|اقفل|اغلق|سكر|اتصل\\s+ب|حاكي|احكي\\s+مع|علي\\s+(?:صوت|الصوت)|وطي\\s+(?:صوت|الصوت)|صور\\s+الشاشة|خد\\s+سكرين|(?:كبر|صغر)\\s+(?:خط|الخط)|رجعني\\s+(?:للشاشة\\s+الرئيسية|للرئيسية|لورا)|روح\\s+عالرئيسية|(?:(?:و)?ارسل(?:ها|ه)?|ابعت(?:ها|ه)?)\\s+(?:رسالة|واتساب|في|علي|عبر|ل|بـ?)|اكتب\\s+رسالة|جرب\\s+(?:تطبيق|التطبيق|برنامج)|افحص\\s+(?:تطبيق|التطبيق|الشاشة)|لخص\\s+(?:تطبيق|التطبيق|الشاشة)|اقرا\\s+(?:تطبيق|التطبيق|الشاشة|شاشتي))"),
             Regex("(?:رتب|نظم|تنظيم)\\s+(?:تطبيقات|التطبيقات|تطبيقاتي|العابي|الالعاب|مجلد|المجلدات|الشاشة)"),
             Regex("(?:اكتب|ادخل)\\s+(?:في|داخل)\\s+(?:حقل|مربع|التطبيق|الشاشة)"),
             Regex("\\b(?:open|launch|search\\s+(?:in|on|for)|turn\\s+(?:on|off)|enable|disable|toggle|tap|click|swipe|scroll|arrange|organize\\s+apps|send\\s+message|set\\s+alarm)\\b", RegexOption.IGNORE_CASE)
@@ -1399,8 +1440,7 @@ object ChatIntentRouter {
         // صيغ الأسئلة أصلاً. ملاحظة: الحد `(?:\s|$)` بدل `\b` عمداً — فـ
         // `\b` في Kotlin/Java حدود ASCII فقط ولا يطابق بعد كلمة عربية
         // (لهذا كان فحص السؤال الأصلي يعيد false دائماً للعربية).
-        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة|الفرق)|كيف\\s+يعمل|حدثني\\s+عن|اخبرني\\s+عن|اشرح|معلومات\\s+عن|what\\s+is)(?:\\s|$)")
-            .containsMatchIn(norm)
+        val isInformationalQuestion = isInformationalQuestionAr(norm)
 
         val deviceControlKeywords = listOf(
             Regex("(?:واي\\s*فاي|بلوتوث|السطوع|سطوع\\s*الشاشة|مستوي\\s*الصوت|صوت\\s*(?:الجهاز|الهاتف)|وضع\\s*الطيران|الكشاف|اعدادات\\s*(?:الجهاز|الهاتف|النظام)|\\bwifi\\b|\\bbluetooth\\b|\\bbrightness\\b|\\bvolume\\b|\\bflashlight\\b)")
@@ -1419,18 +1459,17 @@ object ChatIntentRouter {
     }
 
     private fun detectLocalToggleWifiIntent(raw: String, norm: String): ChatRouteIntent.LocalToggleWifi? {
-        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)(?:\\s|$)")
-            .containsMatchIn(norm)
+        val isInformationalQuestion = isInformationalQuestionAr(norm)
         if (isInformationalQuestion) return null
 
         val hasWifiWord = Regex("(?:واي\\s*فاي|\\bwi-?fi\\b)").containsMatchIn(norm)
         if (!hasWifiWord) return null
 
-        val compoundMarkers = listOf("وابحث", "وارسل", "واضغط", " ثم ", " وبعد", " بلوتوث")
+        val compoundMarkers = listOf("وابحث", "وارسل", "وابعت", "واضغط", " ثم ", " وبعد", " بلوتوث")
         if (compoundMarkers.any { norm.contains(it) }) return null
 
         val enableVerbs = Regex("(?:شغل|افتح|فعل|تشغيل|تفعيل|turn\\s+on|enable|open)")
-        val disableVerbs = Regex("(?:اطفئ|اطفاء|اغلق|ايقاف|عطل|تعطيل|سكر|turn\\s+off|disable)")
+        val disableVerbs = Regex("(?:اطفئ|اطفاء|طفي|اغلق|ايقاف|عطل|تعطيل|سكر|turn\\s+off|disable)")
         val enableHint = when {
             disableVerbs.containsMatchIn(norm) -> false
             enableVerbs.containsMatchIn(norm) -> true
@@ -1447,8 +1486,7 @@ object ChatIntentRouter {
      * هنا عمداً (parseBrightnessDelta يشترط كلمة «سطوع»).
      */
     private fun detectLocalSetBrightnessIntent(raw: String, norm: String): ChatRouteIntent.LocalSetBrightness? {
-        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)(?:\\s|$)")
-            .containsMatchIn(norm)
+        val isInformationalQuestion = isInformationalQuestionAr(norm)
         if (isInformationalQuestion) return null
 
         val compoundMarkers = listOf("وابحث", "وارسل", "واضغط", " ثم ", " وبعد", " وافتح")
@@ -1478,8 +1516,7 @@ object ChatIntentRouter {
      * والمركبة تُترك لمسارها المعتاد.
      */
     private fun detectLocalOpenAppInfoIntent(raw: String, norm: String): ChatRouteIntent.LocalOpenAppInfo? {
-        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)(?:\\s|$)")
-            .containsMatchIn(norm)
+        val isInformationalQuestion = isInformationalQuestionAr(norm)
         if (isInformationalQuestion) return null
 
         val compoundMarkers = listOf("وابحث", "وارسل", "واضغط", " ثم ", " وبعد", " وافتح")
@@ -1497,8 +1534,7 @@ object ChatIntentRouter {
      * الأوامر المركبة («... ثم افتح ...») تُترك لمخطط Gemini بدل التنفيذ المحلي.
      */
     private fun detectLocalSetRingerModeIntent(raw: String, norm: String): ChatRouteIntent.LocalSetRingerMode? {
-        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)(?:\\s|$)")
-            .containsMatchIn(norm)
+        val isInformationalQuestion = isInformationalQuestionAr(norm)
         if (isInformationalQuestion) return null
 
         val compoundMarkers = listOf("وابحث", "وارسل", "واضغط", " ثم ", " وبعد", " وافتح")
@@ -1614,6 +1650,8 @@ object ChatIntentRouter {
 
     /** هل الهدف المنظَّف ضجيج لا يسمّي تطبيقاً («التطبيق»/«لي»/«تحديثات»…)؟ (D5) */
     private fun isInstallNoiseTarget(target: String): Boolean {
+        // 1.1.19: «نزّل لتحت» تمرير بالعامية لا تثبيت تطبيق اسمه «لتحت»
+        if (target.startsWith("لتحت") || target.startsWith("لفوق")) return true
         if (target.isBlank()) return true
         val norm = normalizeDigitsAndArabic(target)
         if (norm in setOf(
@@ -1672,6 +1710,8 @@ object ChatIntentRouter {
     private fun bareInstallClarification(raw: String, norm: String): String? {
         val match = installVerbRegex.find(raw) ?: installVerbRegex.find(norm) ?: return null
         val target = cleanInstallTarget(match.groupValues[1])
+        // 1.1.19: «نزّل لتحت» تمرير لا تثبيت ناقص — لا سؤال «أي تطبيق؟»
+        if (target.startsWith("لتحت") || target.startsWith("لفوق")) return null
         if (!isInstallNoiseTarget(target)) return null
         return "أي تطبيق تريد تثبيته؟ لم تذكر اسم تطبيق — قل مثلاً «نزّل تطبيق واتساب»."
     }
@@ -1709,8 +1749,7 @@ object ChatIntentRouter {
      * لتطبيق محدد — تُترك لمسار Gemini.
      */
     private fun detectLocalInstallAppIntent(raw: String, norm: String): ChatRouteIntent.LocalInstallApp? {
-        val isInformationalQuestion = Regex("^(?:ما\\s*(?:هو|هي|معني|فائدة)|كيف\\s+يعمل|اشرح|what\\s+is)(?:\\s|$)")
-            .containsMatchIn(norm)
+        val isInformationalQuestion = isInformationalQuestionAr(norm)
         if (isInformationalQuestion) return null
 
         val compoundMarkers = listOf(" ثم ", " وبعد", " وافتح", " وابحث", " وارسل", " واضغط")
