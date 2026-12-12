@@ -64,6 +64,7 @@ import com.example.game.GameAccessGate
 import com.example.game.GeneralGameEngine
 import com.example.model.AgentPlan
 import com.example.model.AgentPlanStep
+import com.example.model.ScreenSnapshot
 import com.example.model.AppFolder
 import com.example.model.StepActionType
 import com.example.model.StepStatus
@@ -5193,12 +5194,20 @@ class CommandsViewModel(
         // الشجرة من جديد (بشرط العمر وعدم فتح تطبيق — يُفحص عند
         // النداء). null = التقاط جديد كالسابق.
         preCapturedObservation:
-            com.example.service.GameScreenObservation? = null
+            com.example.service.GameScreenObservation? = null,
+        // 1.1.12: إعادة قرار بعد إبطال حارس الرصد الحديث —
+        // الشاشة تغيرت، فالقرار الجديد من الشاشة الحية ولو
+        // طابق الفعل المُبطل، وفشله توقف صادق لا رجوع لخطة.
+        staleRedecision: Boolean = false
     ): Pair<AgentPlanStep?, Int> {
         // رجوع صامت للخطة كان يخفي عن علي لماذا توقف قرار الشاشة
         // الحية؛ في المسار الأساسي نُعلمه بالسبب قبل الرجوع.
         suspend fun notifyFallback(reasonAr: String) {
-            if (primaryDecision) {
+            if (staleRedecision) {
+                onStatusUpdate?.invoke(
+                    "تعذّرت إعادة القرار بعد تغيّر الشاشة ($reasonAr) — أتوقف بتقرير صادق."
+                )
+            } else if (primaryDecision) {
                 onStatusUpdate?.invoke(
                     "تعذّر قرار الخطوة التالية من الشاشة الحية ($reasonAr) — أكمل بالخطة الأصلية."
                 )
@@ -5261,7 +5270,10 @@ class CommandsViewModel(
                 appendLine(snapshot.toCompactPromptText())
             }
             if (taskState != null) appendLine(taskState.toPromptText())
-            if (primaryDecision) {
+            if (staleRedecision) {
+                appendLine("أُبطل القرار السابق «${failedStep.titleAr}» قبل تنفيذه: $failureReasonAr")
+                appendLine("قرّر الخطوة التالية الواحدة من الشاشة الحية كما هي الآن، أو finish_task إن تحقق الهدف.")
+            } else if (primaryDecision) {
                 appendLine("الخطوة السابقة: ${failedStep.titleAr} — $failureReasonAr")
                 appendLine("قرّر الخطوة التالية الواحدة من الشاشة الحية، أو finish_task إن تحقق الهدف.")
             } else {
@@ -5347,7 +5359,7 @@ class CommandsViewModel(
         }
         val step = toolCallToStep(call, nextStepNumber, connectorDecls)
             ?: return null to used
-        if (!primaryDecision && com.example.executor.isSameFailedTap(step, failedStep)) return null to used
+        if (!primaryDecision && !staleRedecision && com.example.executor.isSameFailedTap(step, failedStep)) return null to used
         val label = when (call.name) {
             "tap_element", "long_press_element", "input_text" -> {
                 val index = call.args["element_index"]?.toIntOrNull()
@@ -5355,7 +5367,21 @@ class CommandsViewModel(
             }
             else -> ""
         }
-        return step.copy(targetLabelAr = label) to used
+        // 1.1.12 ختم رصد القرار: حزمة الشاشة ونصوصها ووقت
+        // رصدها — حارس الرصد الحديث يقارنها بالشاشة الحية
+        // قبل التنفيذ. شاشة الوكيل نفسه (تراكب) بلا ختم حزمة،
+        // فيحكم العمر وحده على قرار اللقطة.
+        return step.copy(
+            targetLabelAr = label,
+            decisionPackage = if (isOwnOverlay) "" else snapshot.packageName,
+            decisionTexts = if (isOwnOverlay) {
+                emptyList()
+            } else {
+                (snapshot.visibleTexts + snapshot.clickableLabels)
+                    .take(60)
+            },
+            decisionObservedAtMs = snapshot.capturedAt
+        ) to used
     }
 
     /**
@@ -5528,6 +5554,8 @@ class CommandsViewModel(
                 )
                 // 1.1.11 حارس الانتهاء: مفاتيح مدمر/متكرر نُفّذ فعلًا.
                 val executedRepeatableKeys = mutableListOf<String>()
+                // 1.1.12 حارس الرصد الحديث: إبطالات هذه المهمة.
+                var freshInvalidations = 0
                 var currentAppReportText: String? = null
                 var currentAppReportPackage: String? = null
                 while (index < steps.size) {
@@ -5752,6 +5780,201 @@ class CommandsViewModel(
                         )
                     }
 
+                    // 1.1.12 حارس رصد حديث: قبل أي لمس للشاشة
+                    // (وبعد موافقة علي إن لزمت) تُرصد الشاشة
+                    // الحية وتُقارن بختم رصد القرار. تغيّرت أو
+                    // قدم الرصد = إبطال وإعادة رصد وقرار نموذج
+                    // من الشاشة الحية، بسقف إبطالات ثم تقرير
+                    // استرداد صادق — لا تنفيذ أعمى أبدًا. رصد
+                    // الحارس نفسه خط أساس التحقق قبل/بعد، فلا
+                    // التقاط إضافي في المسار الطبيعي.
+                    var guardBeforeSnapshot: ScreenSnapshot? = null
+                    if (com.example.executor.FreshObservationGuard
+                            .isGuarded(step.actionType.name)
+                    ) {
+                        val guardObservation = ScreenStateBridge
+                            .getService()
+                            ?.captureDetailedScreenForGame()
+                        guardBeforeSnapshot = guardObservation?.snapshot
+                        val freshVerdict = com.example.executor
+                            .FreshObservationGuard.decide(
+                                actionName = step.actionType.name,
+                                stampPackage = step.decisionPackage,
+                                stampTexts = step.decisionTexts,
+                                stampObservedAtMs =
+                                    step.decisionObservedAtMs,
+                                nowMs = System.currentTimeMillis(),
+                                currentAvailable =
+                                    guardObservation != null,
+                                currentPackage = guardObservation
+                                    ?.snapshot?.packageName.orEmpty(),
+                                currentTexts = guardObservation
+                                    ?.snapshot?.let {
+                                        it.visibleTexts +
+                                            it.clickableLabels
+                                    }.orEmpty(),
+                                ownPackage = appContext.packageName
+                            )
+                        if (!freshVerdict.allowed) {
+                            freshInvalidations++
+                            val staleNotice =
+                                "حارس الرصد الحديث: أبطلت قرار " +
+                                    "«${step.titleAr}» قبل تنفيذه — " +
+                                    freshVerdict.reasonAr
+                            _state.update {
+                                it.copy(
+                                    statusNoticeAr = staleNotice,
+                                    liveDoingNowAr = staleNotice
+                                )
+                            }
+                            floatingControlManager.updateStatus(
+                                staleNotice,
+                                executionController.isPaused.value
+                            )
+                            actionLogRepository.logAction(
+                                title = "إبطال قرار لشاشة تغيّرت: " +
+                                    step.titleAr,
+                                details = freshVerdict.reasonAr +
+                                    " (إبطال $freshInvalidations/" +
+                                    com.example.executor
+                                        .FreshObservationGuard
+                                        .MAX_INVALIDATIONS_PER_TASK + ")",
+                                status = ActionStatus.CANCELLED,
+                                actionType =
+                                    "STALE_OBSERVATION_INVALIDATED",
+                                taskId = taskRunId
+                            )
+                            if (freshInvalidations >
+                                com.example.executor
+                                    .FreshObservationGuard
+                                    .MAX_INVALIDATIONS_PER_TASK
+                            ) {
+                                steps[index] = step.copy(
+                                    status = StepStatus.CANCELLED,
+                                    verificationStatus =
+                                        StepVerificationStatus
+                                            .VERIFICATION_FAILED,
+                                    verificationResultAr =
+                                        freshVerdict.reasonAr
+                                )
+                                failedList.add(
+                                    "حارس الرصد الحديث: تجاوزت " +
+                                        "إبطالات الشاشة المتغيرة سقفها " +
+                                        "(${com.example.executor.FreshObservationGuard.MAX_INVALIDATIONS_PER_TASK}) " +
+                                        "في هذه المهمة — توقفت " +
+                                        "بتقرير صادق بدل إعادة قرار " +
+                                        "لا نهائية. ثبّت الشاشة " +
+                                        "المستهدفة ثم أعد الأمر."
+                                )
+                                plan = plan.copy(
+                                    steps = steps.toList()
+                                )
+                                _state.update {
+                                    it.copy(
+                                        uiState = CommandsUiState
+                                            .PlanActive(plan)
+                                    )
+                                }
+                                break
+                            }
+                            val (redecided, usedAfterRedecision) =
+                                tryToolStepAfterFailure(
+                                    goal = plan.originalCommand,
+                                    completedStepsAr = succeededList,
+                                    failedStep = step,
+                                    failureReasonAr =
+                                        freshVerdict.reasonAr,
+                                    appReportText =
+                                        currentAppReportText.orEmpty(),
+                                    nextStepNumber = step.stepNumber,
+                                    screenshotsUsed = screenshotsUsed,
+                                    onStatusUpdate = { statusMsg ->
+                                        _state.update {
+                                            it.copy(
+                                                statusNoticeAr = statusMsg,
+                                                liveDoingNowAr = statusMsg
+                                            )
+                                        }
+                                    },
+                                    taskState = taskState,
+                                    primaryDecision = true,
+                                    preCapturedObservation =
+                                        guardObservation,
+                                    staleRedecision = true
+                                )
+                            screenshotsUsed = usedAfterRedecision
+                            if (redecided == null) {
+                                steps[index] = step.copy(
+                                    status = StepStatus.CANCELLED,
+                                    verificationStatus =
+                                        StepVerificationStatus
+                                            .VERIFICATION_FAILED,
+                                    verificationResultAr =
+                                        freshVerdict.reasonAr
+                                )
+                                failedList.add(
+                                    "الخطوة ${step.stepNumber} " +
+                                        "(${step.titleAr}): " +
+                                        freshVerdict.reasonAr +
+                                        " وتعذّرت إعادة القرار من " +
+                                        "الشاشة الحية — توقفت " +
+                                        "بتقرير صادق بدل تنفيذ أعمى."
+                                )
+                                plan = plan.copy(
+                                    steps = steps.toList()
+                                )
+                                _state.update {
+                                    it.copy(
+                                        uiState = CommandsUiState
+                                            .PlanActive(plan)
+                                    )
+                                }
+                                break
+                            }
+                            if (redecided.actionType ==
+                                StepActionType.SPEAK_ANSWER
+                            ) {
+                                succeededList.add(
+                                    "إنهاء بقرار من الشاشة الحية " +
+                                        "بعد تغيّرها: " +
+                                        redecided.titleAr
+                                )
+                                val kept = steps.take(index)
+                                steps.clear(); steps.addAll(kept)
+                                plan = plan.copy(
+                                    steps = steps.toList(),
+                                    isComplete = true
+                                )
+                                _state.update {
+                                    it.copy(
+                                        uiState = CommandsUiState
+                                            .PlanActive(plan)
+                                    )
+                                }
+                                break
+                            }
+                            // القرار الجديد يحل محل المُبطل ويمر
+                            // بالبوابات كلها من جديد (سياسة،
+                            // حارس انتهاء، موافقة، رصد حديث).
+                            steps[index] = redecided.copy(
+                                stepNumber = step.stepNumber,
+                                status = StepStatus.PENDING,
+                                verificationStatus =
+                                    StepVerificationStatus
+                                        .AWAITING_VERIFICATION,
+                                verificationResultAr = null
+                            )
+                            plan = plan.copy(steps = steps.toList())
+                            _state.update {
+                                it.copy(
+                                    uiState = CommandsUiState
+                                        .PlanActive(plan)
+                                )
+                            }
+                            continue
+                        }
+                    }
+
                     // v1.0.29 (arrow): السهم المرئي — يشير إلى هدف
                     // الخطوة قبل التنفيذ حتى يرى علي ما سيفعله
                     // الوكيل (400ms ليراه قبل أن يتحرك). غياب الهدف
@@ -5838,7 +6061,9 @@ class CommandsViewModel(
 
                     val observeBeforeStartedMs =
                         android.os.SystemClock.elapsedRealtime()
-                    val beforeSnapshot = ScreenStateBridge.getService()?.captureCurrentScreen()
+                    val beforeSnapshot = guardBeforeSnapshot
+                        ?: ScreenStateBridge.getService()
+                            ?.captureCurrentScreen()
                     recordStepPhase(
                         com.example.executor.StepPhase.OBSERVE,
                         observeBeforeStartedMs
@@ -6229,7 +6454,27 @@ class CommandsViewModel(
                         stepNumber = newStepNumber,
                         status = StepStatus.PENDING,
                         verificationStatus = StepVerificationStatus.AWAITING_VERIFICATION,
-                        verificationResultAr = null
+                        verificationResultAr = null,
+                        // 1.1.12 ختم رصد إعادة التخطيط من الشاشة
+                        // الحية نفسها التي قرأها النموذج.
+                        decisionPackage = liveSnapshot?.packageName
+                            ?.takeIf {
+                                !isOwnPackageObservation(
+                                    it, appContext.packageName
+                                )
+                            }.orEmpty(),
+                        decisionTexts = liveSnapshot
+                            ?.takeIf {
+                                !isOwnPackageObservation(
+                                    it.packageName, appContext.packageName
+                                )
+                            }
+                            ?.let {
+                                (it.visibleTexts + it.clickableLabels)
+                                    .take(60)
+                            }.orEmpty(),
+                        decisionObservedAtMs =
+                            liveSnapshot?.capturedAt ?: 0L
                     )
                     replannedStepNumbers += newStepNumber
                     steps.add(index + 1, appended)
