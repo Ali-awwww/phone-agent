@@ -1463,15 +1463,100 @@ class PhoneAgentAccessibilityService : AccessibilityService() {
         return false
     }
 
-    /** Slice 1: cheap structural fingerprint of the current screen. */
+    /**
+     * Slice 1 + 1.1.18: بصمة بنيوية رخيصة للشاشة الحالية.
+     * كانت تبني رصدًا مفصّلًا كاملًا (تطبيع ومسح كلمات وتنقية
+     * وحدود وقوائم) عند كل فحص استقرار ثم ترميه؛ صارت مشيًا
+     * خفيفًا يخلط المدخلات نفسها مباشرة (LightScreenFingerprint
+     * محافظة: استقرارها يلزم استقرار القديمة). عند تعذر المشي
+     * الخفيف (استثناء) رجوع معلن للالتقاط الكامل القديم — واختلاف
+     * صيغة البصمتين وسط انتظار يعني عدم تطابق فينتظر للمهلة،
+     * لا حكم متسرع. لا جذر = "" كما كان.
+     */
     fun screenFingerprint(): String {
-        val obs = captureDetailedScreenForGame() ?: return ""
-        return com.example.tools.screenFingerprint(
-            packageName = obs.snapshot.packageName,
-            visibleTexts = obs.snapshot.visibleTexts,
-            clickableLabels = obs.snapshot.clickableLabels,
-            elementCount = obs.elements.size
+        val root = selectForegroundRoot()
+            ?: rootInActiveWindow
+            ?: windows?.firstOrNull { it.isActive }?.root
+            ?: return ""
+        return try {
+            lightFingerprintFromRoot(root)
+        } catch (e: Exception) {
+            // إعلان الرجوع بصنف العطل فقط — لا محتوى شاشة في السجل.
+            android.util.Log.w(
+                "PhoneAgent",
+                "light fingerprint failed (${e.javaClass.simpleName}); full capture fallback"
+            )
+            val obs = captureDetailedScreenForGame() ?: return ""
+            com.example.tools.screenFingerprint(
+                packageName = obs.snapshot.packageName,
+                visibleTexts = obs.snapshot.visibleTexts,
+                clickableLabels = obs.snapshot.clickableLabels,
+                elementCount = obs.elements.size
+            )
+        }
+    }
+
+    /**
+     * 1.1.18: مشي البصمة الخفيفة — حدود المشي نفسها في
+     * الاستخراج الكامل (عمق 25، مسح 5000، مجموعات أول 500)،
+     * لكن بلا قراءة تلميح ولا تطبيع ولا مسح كلمات ولا تنقية،
+     * ونص كلمة المرور لا يُقرأ أصلًا، وما بعد العقدة 500
+     * يُمشى لأبنائه فقط بلا قراءة نصه.
+     */
+    private fun lightFingerprintFromRoot(root: AccessibilityNodeInfo): String {
+        val builder = com.example.tools.LightScreenFingerprint(
+            root.packageName?.toString().orEmpty()
         )
+        var scannedNodes = 0
+        val rect = Rect()
+
+        fun traverse(node: AccessibilityNodeInfo?, depth: Int, isRootNode: Boolean) {
+            if (node == null || depth > 25 || scannedNodes >= MAX_WORD_SCAN_NODES) return
+            scannedNodes++
+            try {
+                if (scannedNodes <= MAX_SCREEN_SCAN_NODES &&
+                    node.isVisibleToUser && node.isEnabled && !node.isPassword
+                ) {
+                    val text = node.text?.toString().orEmpty()
+                    val desc = node.contentDescription?.toString().orEmpty()
+                    val clickable = node.isClickable
+                    val candidate = text.isNotBlank() || desc.isNotBlank() || clickable
+                    val boundsNonEmpty = if (candidate) {
+                        node.getBoundsInScreen(rect)
+                        rect.width() > 0 && rect.height() > 0
+                    } else {
+                        false
+                    }
+                    builder.addNode(
+                        scannedIndex = scannedNodes,
+                        visible = true,
+                        enabled = true,
+                        password = false,
+                        text = text,
+                        description = desc,
+                        clickable = clickable,
+                        boundsNonEmpty = boundsNonEmpty
+                    )
+                }
+                for (i in 0 until node.childCount) {
+                    val child = node.getChild(i)
+                    if (child != null) {
+                        traverse(child, depth + 1, isRootNode = false)
+                    }
+                }
+            } finally {
+                if (!isRootNode) {
+                    runCatching { node.recycle() }
+                }
+            }
+        }
+
+        try {
+            traverse(root, 0, isRootNode = true)
+        } finally {
+            runCatching { root.recycle() }
+        }
+        return builder.finish()
     }
 
     /**
