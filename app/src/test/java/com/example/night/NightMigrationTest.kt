@@ -101,7 +101,8 @@ class NightMigrationTest {
                 PhoneAgentDatabase.MIGRATION_7_8,
                 PhoneAgentDatabase.MIGRATION_8_9,
                 PhoneAgentDatabase.MIGRATION_9_10,
-                PhoneAgentDatabase.MIGRATION_10_11
+                PhoneAgentDatabase.MIGRATION_10_11,
+                PhoneAgentDatabase.MIGRATION_11_12
             )
             .allowMainThreadQueries()
             .build()

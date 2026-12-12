@@ -37,6 +37,8 @@ data class BootReminderTask(
     val isCompleted: Boolean,
     val isCancelled: Boolean,
     val isMissed: Boolean,
+    /** 1.1.5: موقوف بيد علي — لا إعادة جدولة ولا إطلاق فائت. */
+    val isPaused: Boolean = false,
     /** هل نوع المهمة REMINDER أو ALARM (من AgentTaskEntity.taskType)؟ */
     val isReminderOrAlarm: Boolean = true
 )
@@ -44,6 +46,7 @@ data class BootReminderTask(
 enum class BootSkipReason {
     COMPLETED,
     CANCELLED,
+    PAUSED,
     ALREADY_MISSED,
     /** مهمة عادية بلا أي وقت (لا dueAtMillis ولا ساعة/دقيقة) — O5/F2. */
     NO_DUE_TIME,
@@ -142,6 +145,7 @@ object BootRescheduleDecider {
     fun decideOne(task: BootReminderTask, nowMillis: Long): BootDecision {
         if (task.isCompleted) return BootDecision.Skip(task, BootSkipReason.COMPLETED)
         if (task.isCancelled) return BootDecision.Skip(task, BootSkipReason.CANCELLED)
+        if (task.isPaused) return BootDecision.Skip(task, BootSkipReason.PAUSED)
         // O5/F2: لا وقت إطلاقاً وليست تذكيراً/منبهاً — لا منبه لها أصلاً
         // عند الإنشاء، فلا تُخترع لها «تذكير» بعد كل إقلاع. (ساعة أو دقيقة
         // وحدها تُعامل كحالة الاحتياط القديمة: +10 دقائق — لم تُغيَّر.)

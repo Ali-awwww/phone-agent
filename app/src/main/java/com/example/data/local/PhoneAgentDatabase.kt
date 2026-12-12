@@ -23,7 +23,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ModelUsageDailyEntity::class,
         TaskRunEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class PhoneAgentDatabase : RoomDatabase() {
@@ -287,6 +287,24 @@ abstract class PhoneAgentDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 1.1.5: عمود إيقاف مؤقت للمهام المجدولة. حارس فحص
+                // أولًا لأن قاعدة اختبار الهجرة تُبنى من الكيانات.
+                val existingColumns = db.query("PRAGMA table_info(`agent_tasks`)").use { cursor ->
+                    val names = mutableSetOf<String>()
+                    val nameIndex = cursor.getColumnIndexOrThrow("name")
+                    while (cursor.moveToNext()) names.add(cursor.getString(nameIndex))
+                    names
+                }
+                if ("isPaused" !in existingColumns) {
+                    db.execSQL(
+                        "ALTER TABLE `agent_tasks` ADD COLUMN `isPaused` INTEGER NOT NULL DEFAULT 0"
+                    )
+                }
+            }
+        }
+
         fun getInstance(context: Context): PhoneAgentDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -294,7 +312,7 @@ abstract class PhoneAgentDatabase : RoomDatabase() {
                     PhoneAgentDatabase::class.java,
                     "phone_agent.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
                     .build()
                     .also { INSTANCE = it }
             }

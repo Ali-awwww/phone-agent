@@ -200,6 +200,7 @@ object NightRescheduleRunner {
             isCompleted = isCompleted,
             isCancelled = isCancelled,
             isMissed = isMissed,
+            isPaused = isPaused,
             // O5: الاحتياط «+10 دقائق» للمهمة بلا وقت مقصور على التذكير/المنبه.
             isReminderOrAlarm = taskType == AgentTaskType.REMINDER.name ||
                 taskType == AgentTaskType.ALARM.name

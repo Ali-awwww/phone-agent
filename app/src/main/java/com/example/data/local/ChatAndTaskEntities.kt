@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Insert
@@ -76,6 +77,9 @@ data class AgentTaskEntity(
     val isCompleted: Boolean = false,
     val isCancelled: Boolean = false,
     val isMissed: Boolean = false,
+    // 1.1.5: إيقاف مؤقت بيد علي — المنبه ملغي حتى الاستئناف.
+    @ColumnInfo(defaultValue = "0")
+    val isPaused: Boolean = false,
     val recurrencePattern: String? = null, // e.g. "DAILY"
     val conditionalPackage: String? = null, // e.g. "com.whatsapp"
     val createdAt: Long = System.currentTimeMillis()
@@ -97,6 +101,9 @@ interface AgentTaskDao {
 
     @Query("UPDATE agent_tasks SET isCompleted = :completed WHERE id = :id")
     suspend fun markCompleted(id: Long, completed: Boolean = true)
+
+    @Query("UPDATE agent_tasks SET isPaused = :paused WHERE id = :id")
+    suspend fun setPaused(id: Long, paused: Boolean)
 
     @Query("UPDATE agent_tasks SET isCancelled = 1 WHERE id = :id")
     suspend fun markCancelled(id: Long)
@@ -197,6 +204,10 @@ class ChatHistoryRepository(
 
     suspend fun setTaskCompleted(id: Long, completed: Boolean) {
         agentTaskDao.markCompleted(id, completed)
+    }
+
+    suspend fun setTaskPaused(id: Long, paused: Boolean) {
+        agentTaskDao.setPaused(id, paused)
     }
 
     suspend fun cancelTask(id: Long) {

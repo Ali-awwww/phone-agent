@@ -132,7 +132,9 @@ data class ChatTaskCardItem(
     val title: String,
     val taskType: AgentTaskType,
     val dueAtMillis: Long?,
-    val isCompleted: Boolean
+    val isCompleted: Boolean,
+    val isPaused: Boolean = false,
+    val isMissed: Boolean = false
 )
 
 /**
@@ -477,6 +479,7 @@ fun ChatMessageBubble(
     onLaunchApp: (packageName: String, label: String) -> Unit,
     onToggleTaskCompleted: (taskId: Long, completed: Boolean) -> Unit,
     onCancelTask: (taskId: Long) -> Unit,
+    onToggleTaskPaused: (taskId: Long, paused: Boolean) -> Unit = { _, _ -> },
     onTakeOverPlayClick: () -> Unit,
     onExplainFeatureClick: () -> Unit,
     // 1.0.61: تثبيت أمر علي كمفضلة من رسالته نفسها.
@@ -644,7 +647,9 @@ fun ChatMessageBubble(
                                 taskType = AgentTaskType.entries.firstOrNull { it.name == live.taskType }
                                     ?: item.taskType,
                                 dueAtMillis = live.dueAtMillis,
-                                isCompleted = live.isCompleted
+                                isCompleted = live.isCompleted,
+                                isPaused = live.isPaused,
+                                isMissed = live.isMissed
                             )
                         } else {
                             // إذا أُلغي من القائمة الحية نُبقيه غير معروض أو نعرضه فقط إذا لا توجد مهام حية مختلفة
@@ -657,7 +662,8 @@ fun ChatMessageBubble(
                                 ChatTaskCardRow(
                                     task = task,
                                     onToggleComplete = { onToggleTaskCompleted(task.id, !task.isCompleted) },
-                                    onCancel = { onCancelTask(task.id) }
+                                    onCancel = { onCancelTask(task.id) },
+                                    onTogglePaused = { onToggleTaskPaused(task.id, !task.isPaused) }
                                 )
                             }
                         }
@@ -800,15 +806,22 @@ private fun ChatAppLauncherCard(
 }
 
 @Composable
-private fun ChatTaskCardRow(
+internal fun ChatTaskCardRow(
     task: ChatTaskCardItem,
     onToggleComplete: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onTogglePaused: () -> Unit = {}
 ) {
-    val dueText = remember(task.dueAtMillis) {
-        task.dueAtMillis?.let {
-            com.example.ui.CommandsCleanPolicy.formatChatTime(it)
-        }
+    // 1.1.5: تشغيل تالٍ واضح (يوم + ساعة + بقي كم) وحالة صريحة
+    // بدل ساعة مجردة لا تقول اليوم أم غدًا ولا فائت أم موقوف.
+    val dueText = remember(task.dueAtMillis, task.isCompleted, task.isPaused, task.isMissed) {
+        com.example.executor.ScheduledTaskPolicy.nextRunLabelAr(
+            dueAtMillis = task.dueAtMillis,
+            isCompleted = task.isCompleted,
+            isPaused = task.isPaused,
+            isMissed = task.isMissed,
+            nowMillis = System.currentTimeMillis()
+        )
     }
     Surface(
         modifier = Modifier
@@ -877,6 +890,29 @@ private fun ChatTaskCardRow(
                 }
             }
 
+            if (task.dueAtMillis != null && !task.isCompleted) {
+                IconButton(
+                    onClick = onTogglePaused,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("chat_task_pause_${task.id}")
+                ) {
+                    Icon(
+                        imageVector = if (task.isPaused) {
+                            Icons.Rounded.PlayArrow
+                        } else {
+                            Icons.Rounded.Pause
+                        },
+                        contentDescription = if (task.isPaused) {
+                            "استئناف ${task.title}"
+                        } else {
+                            "إيقاف مؤقت ${task.title}"
+                        },
+                        tint = AppleTeal
+                    )
+                }
+            }
+
             OutlinedButton(
                 shape = aliButtonShape(),
                 onClick = onCancel,
@@ -933,7 +969,9 @@ private fun parseTaskCards(payloadJson: String): List<ChatTaskCardItem> {
                             taskType = AgentTaskType.entries.firstOrNull { it.name == typeStr }
                                 ?: AgentTaskType.REMINDER,
                             dueAtMillis = due,
-                            isCompleted = completed
+                            isCompleted = completed,
+                            isPaused = obj.optBoolean("isPaused", false),
+                            isMissed = obj.optBoolean("isMissed", false)
                         )
                     )
                 }

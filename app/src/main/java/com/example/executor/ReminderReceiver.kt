@@ -29,7 +29,13 @@ class ReminderReceiver : BroadcastReceiver() {
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
 
-        if (!canNotify) return
+        if (!canNotify) {
+            // 1.1.5: حجب صريح في السجل بدل اختفاء صامت.
+            ScheduledRunLogStore(context).record(
+                title, ScheduledRunOutcome.BLOCKED_NO_PERMISSION
+            )
+            return
+        }
 
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -51,6 +57,7 @@ class ReminderReceiver : BroadcastReceiver() {
             .build()
 
         NotificationManagerCompat.from(context).notify(notificationId, notification)
+        ScheduledRunLogStore(context).record(title, ScheduledRunOutcome.FIRED)
     }
 
     companion object {

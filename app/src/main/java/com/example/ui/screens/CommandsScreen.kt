@@ -263,6 +263,7 @@ fun CommandsScreen(
     val isAccessibilityConnected by viewModel.isAccessibilityConnected.collectAsStateWithLifecycle()
     // v1.0.21 (N1): سجل آخر تشغيل لإعادة الجدولة بعد الإقلاع.
     val nightRunLog by viewModel.nightRunLog.collectAsStateWithLifecycle()
+    val scheduledRunLog by viewModel.scheduledRunLog.collectAsStateWithLifecycle()
     // v1.0.22 (N2/N3): مفتاح الوكيل الليلي (متوقف افتراضياً).
     val nightAgentEnabled by viewModel.nightAgentEnabled.collectAsStateWithLifecycle()
     // v1.0.29 (36): حوار حديث اليوم — من إشعار الصباح.
@@ -1057,6 +1058,7 @@ fun CommandsScreen(
                     onToggle = { viewModel.setNightAgentEnabled(it) }
                 )
                 NightRunLogRow(log = nightRunLog, nightEnabled = nightAgentEnabled)
+                ScheduledRunLogRow(entries = scheduledRunLog)
                         }
                     }
                 }
@@ -1292,6 +1294,7 @@ fun CommandsScreen(
                         onLaunchApp = remember(viewModel) { { pkg: String, label: String -> viewModel.launchAppFromChat(pkg, label) } },
                         onToggleTaskCompleted = remember(viewModel) { { id: Long, done: Boolean -> viewModel.toggleTaskCompleted(id, done) } },
                         onCancelTask = remember(viewModel) { { id: Long -> viewModel.cancelTaskById(id) } },
+                        onToggleTaskPaused = remember(viewModel) { { id: Long, paused: Boolean -> viewModel.toggleTaskPaused(id, paused) } },
                         onTakeOverPlayClick = remember(viewModel) { { viewModel.playLastGameOrAsk() } },
                         onExplainFeatureClick = remember(viewModel) { { viewModel.openPlayFeatureDialog() } },
                         isFavoriteCommand = com.example.ui.FavoriteCommands
@@ -3160,6 +3163,51 @@ private fun NightRunLogRow(
     }
 }
 
+
+/** 1.1.5: آخر تشغيلات مجدولة — انطلق/حُجب/تأجل بسببها، أو فراغ صادق. */
+@Composable
+internal fun ScheduledRunLogRow(
+    entries: List<com.example.executor.ScheduledRunEntry>,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("scheduled_run_log_row"),
+        shape = aliPersonalityShape(12.dp),
+        color = AppleCardSecondary,
+        border = aliCardBorderStroke() ?: (BorderStroke(0.8.dp, AppleSeparator.copy(alpha = 0.6f)))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = "آخر تشغيلات مجدولة",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = AppleTextPrimary
+            )
+            if (entries.isEmpty()) {
+                Text(
+                    text = "لا تشغيلات مسجلة بعد — أول تذكير ينطلق أو يتأجل سيظهر هنا بسببه. " +
+                        "التذكير محلي بمنبه النظام: الشبكة والحصة لا تؤجلانه، " +
+                        "وإن أُغلق الهاتف فات وقته يُعرض متأخرًا عند الفتح.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AppleTextSecondary
+                )
+            } else {
+                entries.take(5).forEach { entry ->
+                    Text(
+                        text = entry.lineAr(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AppleTextSecondary
+                    )
+                }
+            }
+        }
+    }
+}
 
 /** 1.0.90 بطاقة مهمة منقطعة: مؤكد/غير مؤكد وخيارا علي. */
 @Composable

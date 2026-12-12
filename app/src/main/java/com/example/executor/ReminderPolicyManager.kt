@@ -40,12 +40,16 @@ object ReminderPolicyManager {
         val missedTasks = mutableListOf<AgentTaskEntity>()
 
         for (task in activeTasks) {
-            if (task.isCompleted || task.isCancelled) continue
+            if (task.isCompleted || task.isCancelled || task.isPaused) continue
             val due = task.dueAtMillis ?: continue
             if (due < now && !task.isMissed) {
                 val missedTask = task.copy(isMissed = true)
                 db.agentTaskDao().insertTask(missedTask)
                 missedTasks.add(missedTask)
+                // 1.1.5: تأجيل معلَن في سجل التشغيلات، لا صمت.
+                ScheduledRunLogStore(appContext).record(
+                    task.title, ScheduledRunOutcome.DEFERRED_MISSED
+                )
                 if (canNotify) {
                     ReminderReceiver.ensureReminderChannel(appContext)
                     val reminderId = task.id.toInt()

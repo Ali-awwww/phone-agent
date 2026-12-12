@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
@@ -181,6 +182,22 @@ internal val GUIDE_SECTIONS = listOf(
             "وتفريغ أمرك يمر بمحرّك تعرّف النظام (قد يحتاج " +
             "شبكة)، وإن تعذّر يُرسَل التسجيل لمزوّدك المختار " +
             "— فقط عند استعمالك الصوت."
+    ),
+    GuideSection(
+        Icons.Rounded.Schedule,
+        "المهام المجدولة والتذكيرات",
+        "قل «ذكّرني غدًا الساعة 8 بدواء الصباح» فيُجدول " +
+            "بمنبه النظام. بطاقة كل مهمة مجدولة في المحادثة " +
+            "تقول تشغيلها التالي بيومه وساعته وكم بقي، " +
+            "وحالتها: قادم أو موقوف مؤقتًا أو فائت. زر " +
+            "الإيقاف المؤقت في البطاقة يلغي المنبه حتى " +
+            "تستأنفه بضغطة، وإن فات وقته أثناء الإيقاف أو " +
+            "إغلاق الهاتف يُعرض متأخرًا عند فتح التطبيق " +
+            "ويُسجل في «آخر تشغيلات مجدولة» أعلى المحادثة " +
+            "مع سببه: انطلق، أو حُجب لغياب إذن الإشعارات، " +
+            "أو تأجل. التذكير محلي: الشبكة وحصة المزوّد لا " +
+            "تؤجلانه. وإكماله من البطاقة يلغي منبهه فلا " +
+            "ينطلق بعده."
     ),
     GuideSection(
         Icons.Rounded.PlayArrow,

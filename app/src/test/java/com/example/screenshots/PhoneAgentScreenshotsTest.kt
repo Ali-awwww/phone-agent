@@ -1403,6 +1403,76 @@ class PhoneAgentScreenshotsTest {
         assertNoA11yViolations("wake-card")
     }
 
+    // 1.1.5: بطاقة مجدولة (قادم/موقوف/فائت) + سجل تشغيلات.
+    private fun scheduledShot(
+        name: String, theme: AliThemeData, fontScale: Float = 1f
+    ) {
+        directShot(name, theme, fontScale) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement =
+                    androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+            ) {
+                val now = System.currentTimeMillis()
+                com.example.ui.components.ChatTaskCardRow(
+                    task = com.example.ui.components.ChatTaskCardItem(
+                        1, "دواء الصباح",
+                        com.example.data.local.AgentTaskType.REMINDER,
+                        now + 3_600_000L, false
+                    ),
+                    onToggleComplete = {}, onCancel = {}
+                )
+                com.example.ui.components.ChatTaskCardRow(
+                    task = com.example.ui.components.ChatTaskCardItem(
+                        2, "رياضة المساء",
+                        com.example.data.local.AgentTaskType.REMINDER,
+                        now + 7_200_000L, false, isPaused = true
+                    ),
+                    onToggleComplete = {}, onCancel = {}
+                )
+                com.example.ui.components.ChatTaskCardRow(
+                    task = com.example.ui.components.ChatTaskCardItem(
+                        3, "اتصال بالطبيب",
+                        com.example.data.local.AgentTaskType.TASK,
+                        now - 3_600_000L, false, isMissed = true
+                    ),
+                    onToggleComplete = {}, onCancel = {}
+                )
+                com.example.ui.screens.ScheduledRunLogRow(
+                    entries = listOf(
+                        com.example.executor.ScheduledRunEntry(
+                            now, "دواء الصباح",
+                            com.example.executor.ScheduledRunOutcome.FIRED
+                        ),
+                        com.example.executor.ScheduledRunEntry(
+                            now, "اتصال بالطبيب",
+                            com.example.executor.ScheduledRunOutcome.DEFERRED_MISSED
+                        )
+                    )
+                )
+            }
+        }
+    }
+
+    @Test
+    fun scheduledCyberpunkDark() {
+        scheduledShot("scheduled-cyberpunk-dark", AliThemes.cyberpunkDark)
+    }
+
+    @Test
+    fun scheduledIosLight() {
+        scheduledShot("scheduled-ios-light", AliThemes.iosLight)
+    }
+
+    @Test
+    fun scheduledFont130() {
+        scheduledShot("scheduled-font130", AliThemes.deepNight, fontScale = 1.3f)
+        assertNoA11yViolations("scheduled")
+    }
+
     // الحوار نافذة منفصلة: رسم decorView النشاط لا يلتقطه،
     // فنرسم نافذة الحوار نفسها فوق خلفية الثيم.
     private fun playDialogShot(name: String, theme: AliThemeData) =

@@ -959,4 +959,54 @@ class InteractionFlowsTest {
             "عيناتك على هاتفك فقط", substring = true
         ).performScrollTo().assertExists()
     }
+
+    // 1.1.5: بطاقة مهمة مجدولة — تشغيل تالٍ واضح، وإيقاف
+    // مؤقت بضغطة يبدّل الحالة والزر إلى استئناف فعلًا.
+    @Test
+    fun scheduledTaskCardPauseResumeByTap() {
+        var paused by androidx.compose.runtime.mutableStateOf(false)
+        setThemedContent {
+            Column(
+                modifier = Modifier.padding(16.dp)
+            ) {
+                com.example.ui.components.ChatTaskCardRow(
+                    task = com.example.ui.components.ChatTaskCardItem(
+                        id = 42,
+                        title = "دواء الصباح",
+                        taskType = com.example.data.local.AgentTaskType.REMINDER,
+                        dueAtMillis = System.currentTimeMillis() + 3_600_000L,
+                        isCompleted = false,
+                        isPaused = paused
+                    ),
+                    onToggleComplete = {},
+                    onCancel = {},
+                    onTogglePaused = { paused = !paused }
+                )
+                com.example.ui.screens.ScheduledRunLogRow(
+                    entries = listOf(
+                        com.example.executor.ScheduledRunEntry(
+                            System.currentTimeMillis(), "رياضة",
+                            com.example.executor.ScheduledRunOutcome.DEFERRED_MISSED
+                        )
+                    )
+                )
+            }
+        }
+        composeRule.onNodeWithText(
+            "التشغيل التالي:", substring = true
+        ).assertExists()
+        composeRule.onNodeWithTag("chat_task_pause_42")
+            .assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(true, paused)
+        composeRule.onNodeWithText(
+            "موقوف مؤقتًا", substring = true
+        ).assertExists()
+        composeRule.onNodeWithText(
+            "تأجل — فات وقته", substring = true
+        ).assertExists()
+        composeRule.onNodeWithTag("chat_task_pause_42").performClick()
+        composeRule.waitForIdle()
+        assertEquals(false, paused)
+    }
 }

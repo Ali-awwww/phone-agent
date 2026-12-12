@@ -99,6 +99,7 @@ object DeleteAllDataPolicy {
         "wakeel_play_sub_mode_settings",
         "wakeel_privacy_settings",
         "wakeel_quiet_hours",
+        "wakeel_scheduled_run_log",
         "wakeel_update_preferences",
         "wakeel_wakeword_settings"
     )

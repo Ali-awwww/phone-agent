@@ -277,6 +277,10 @@ class CommandsViewModel(
     // v1.0.21 (N1): آخر تشغيل لإعادة الجدولة بعد الإقلاع (يعرضه صف الحالة).
     val nightRunLog: StateFlow<NightRunLog> = nightRunLogStore.lastRunFlow
 
+    // 1.1.5: سجل تشغيلات مجدولة صادق (انطلق/حُجب/تأجل).
+    val scheduledRunLog: StateFlow<List<com.example.executor.ScheduledRunEntry>> =
+        com.example.executor.ScheduledRunLogStore(appContext).entriesFlow
+
     // v1.0.22 (N2/N3): مفتاح الوكيل الليلي (متوقف افتراضياً حتى يفعّله علي).
     val nightAgentEnabled: StateFlow<Boolean> = nightPreferences.nightAgentEnabled
 
@@ -575,6 +579,24 @@ class CommandsViewModel(
         // إيقاف من إشعار التنفيذ يمر بمسار الإلغاء نفسه هنا.
         com.example.service.TaskExecutionService.onStopRequested = {
             cancelCurrentTask()
+        }
+        // 1.1.5: فحص الفائت عند فتح التطبيق كان ميتًا (لا مستدعٍ) —
+        // هاتف أُغلق أو إذن إشعارات غائب يعني تأجيلًا معلَنًا هنا
+        // وفي سجل التشغيلات، لا اختفاء صامتًا. علم isMissed يمنع التكرار.
+        viewModelScope.launch {
+            val missed = runCatching {
+                com.example.executor.ReminderPolicyManager
+                    .checkAndProcessMissedReminders(appContext)
+            }.getOrDefault(emptyList())
+            if (missed.isNotEmpty()) {
+                chatHistoryRepository.addAgentMessage(
+                    text = "فات وقت ${missed.size} من مهامك المجدولة أثناء إغلاق " +
+                        "الهاتف أو غياب الإذن، وعرضتها متأخرة: " +
+                        missed.joinToString("، ") { "«${it.title}»" } +
+                        ". سجلّها في «آخر تشغيلات مجدولة».",
+                    type = ChatMessageType.TEXT
+                )
+            }
         }
         val debugToken = if (BuildConfig.DEBUG) {
             getEffectiveDebugSecret(appContext)
@@ -4792,8 +4814,68 @@ class CommandsViewModel(
 
     fun toggleTaskCompleted(taskId: Long, completed: Boolean) {
         viewModelScope.launch {
+            val task = chatHistoryRepository.getTaskById(taskId)
             chatHistoryRepository.setTaskCompleted(taskId, completed)
+            if (task == null) return@launch
+            val code = task.alarmRequestCode ?: alarmRequestCodeForRowId(taskId)
+            if (completed) {
+                // 1.1.5 إصلاح: الإكمال كان يترك المنبه حيًا فينطلق
+                // تذكير «مكتمل». يُلغى الآن فعليًا.
+                commandExecutor.cancelScheduledReminder(code)
+            } else if (!task.isPaused) {
+                rescheduleTaskAlarm(task)
+            }
         }
+    }
+
+    /** 1.1.5: إيقاف/استئناف بضغطة من بطاقة المهمة المجدولة. */
+    fun toggleTaskPaused(taskId: Long, paused: Boolean) {
+        viewModelScope.launch {
+            val task = chatHistoryRepository.getTaskById(taskId) ?: return@launch
+            chatHistoryRepository.setTaskPaused(taskId, paused)
+            val code = task.alarmRequestCode ?: alarmRequestCodeForRowId(taskId)
+            if (paused) {
+                commandExecutor.cancelScheduledReminder(code)
+                actionLogRepository.logAction(
+                    title = "إيقاف مؤقت «${task.title}»",
+                    details = "أُلغي منبه النظام؛ لن يعمل حتى تستأنفه من بطاقته.",
+                    status = ActionStatus.UNDONE,
+                    actionType = "SCHEDULED_PAUSE"
+                )
+            } else {
+                when (com.example.executor.ScheduledTaskPolicy
+                    .resumeDecision(task.dueAtMillis, System.currentTimeMillis())) {
+                    com.example.executor.ScheduledTaskPolicy.ResumeDecision.RESCHEDULE ->
+                        rescheduleTaskAlarm(task)
+                    com.example.executor.ScheduledTaskPolicy.ResumeDecision.DEFERRED_MISSED -> {
+                        // فات وقته أثناء الإيقاف: تأجيل معلَن لا صمت.
+                        chatHistoryRepository.createTask(task.copy(isPaused = false, isMissed = true))
+                        com.example.executor.ScheduledRunLogStore(appContext).record(
+                            task.title,
+                            com.example.executor.ScheduledRunOutcome.DEFERRED_MISSED
+                        )
+                        chatHistoryRepository.addAgentMessage(
+                            text = "استأنفت «${task.title}» لكن وقته فات أثناء " +
+                                "الإيقاف، فسجّلته فائتًا متأخرًا بدل إطلاقه صامتًا.",
+                            type = ChatMessageType.TEXT
+                        )
+                    }
+                    com.example.executor.ScheduledTaskPolicy.ResumeDecision.NO_TIME -> Unit
+                }
+            }
+        }
+    }
+
+    private fun rescheduleTaskAlarm(task: AgentTaskEntity) {
+        val due = task.dueAtMillis ?: return
+        if (due < System.currentTimeMillis()) return
+        val code = task.alarmRequestCode ?: alarmRequestCodeForRowId(task.id)
+        scheduleExactAlarmInternal(
+            requestCode = code,
+            dueAtMillis = due,
+            title = "${AgentTaskType.entries.firstOrNull { it.name == task.taskType }?.titleAr ?: "تذكير"}: ${task.title}",
+            message = task.title
+        )
     }
 
     fun cancelTaskById(taskId: Long) {
@@ -6906,6 +6988,8 @@ class CommandsViewModel(
                     put("taskType", task.taskType)
                     put("dueAtMillis", task.dueAtMillis ?: -1L)
                     put("isCompleted", task.isCompleted)
+                    put("isPaused", task.isPaused)
+                    put("isMissed", task.isMissed)
                 }
             )
         }
