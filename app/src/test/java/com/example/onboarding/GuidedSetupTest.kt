@@ -257,4 +257,69 @@ class GuidedSetupTest {
             )
         )
     }
+
+    // 1.1.16: عدّ نقرات المسار الكامل قبل/بعد — قبل:
+    // دخول١ مثال١ خطة١ إذن١ فتح١ موافقة١ نظام٤ تالية١
+    // مسودة١ إرسال١ إشعارات٢ تالية١ بطارية٢ تالية١
+    // تخطي مزوّد١ إبقاء ثيم١ إنهاء١ = ٢٣. بعد: مثال
+    // مملوء وتقدّم تلقائي عند القياس وإنهاء مبكر = ١٦.
+    @Test
+    fun `إنهاء مبكر عند اكتمال الأساسي فقط`() {
+        val coreDone = GuidedSetupPolicy.states(
+            allMeasured.copy(backupProviderKeyPresent = false),
+            GuidedSetupSaved(
+                doneSteps = setOf(
+                    GuidedSetupStep.WELCOME,
+                    GuidedSetupStep.FIRST_COMMAND
+                )
+            )
+        )
+        assertTrue(GuidedSetupPolicy.canFinishEarly(coreDone))
+        val corePending = GuidedSetupPolicy.states(
+            nothingMeasured,
+            GuidedSetupSaved(
+                doneSteps = setOf(GuidedSetupStep.WELCOME)
+            )
+        )
+        assertFalse(
+            GuidedSetupPolicy.canFinishEarly(corePending)
+        )
+        val allDone = GuidedSetupPolicy.states(
+            allMeasured,
+            GuidedSetupSaved(
+                doneSteps = setOf(
+                    GuidedSetupStep.WELCOME,
+                    GuidedSetupStep.FIRST_COMMAND,
+                    GuidedSetupStep.THEME
+                )
+            )
+        )
+        assertFalse(GuidedSetupPolicy.canFinishEarly(allDone))
+    }
+
+    @Test
+    fun `تقدّم تلقائي عند انتقال القياس فقط`() {
+        assertTrue(
+            GuidedSetupPolicy.measuredTransitionDone(
+                GuidedSetupStep.ACCESSIBILITY,
+                nothingMeasured,
+                nothingMeasured.copy(
+                    accessibilityEnabled = true
+                )
+            )
+        )
+        // مفعّلة أصلًا عند الفتح للمراجعة: لا قفز.
+        assertFalse(
+            GuidedSetupPolicy.measuredTransitionDone(
+                GuidedSetupStep.ACCESSIBILITY,
+                allMeasured, allMeasured
+            )
+        )
+        assertFalse(
+            GuidedSetupPolicy.measuredTransitionDone(
+                GuidedSetupStep.WELCOME,
+                nothingMeasured, allMeasured
+            )
+        )
+    }
 }

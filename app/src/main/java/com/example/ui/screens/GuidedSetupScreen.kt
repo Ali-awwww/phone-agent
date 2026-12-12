@@ -184,7 +184,15 @@ fun GuidedSetupScreen(
 
     // لحظة الإبهار: أمر يكتبه المستخدم فيفهمه النموذج
     // ويعرض خطته قبل أي إذن — فشلها لا يحجب شيئًا أبدًا.
-    var wowCommand by remember { mutableStateOf("") }
+    // 1.1.16: مثال آمن مملوء سلفًا — نقرة واحدة لطلب
+    // الخطة بدل اختيار مثال ثم طلبها، ويعدّله أو يمسحه
+    // بحرية. لا خطة ولا تنفيذ قبل ضغطته الصريحة.
+    var wowCommand by remember {
+        mutableStateOf(
+            com.example.onboarding.FirstSuccessPolicy
+                .examples[1].commandAr
+        )
+    }
     var wowLoading by remember { mutableStateOf(false) }
     var wowPreview by remember {
         mutableStateOf(seeded?.wowPreview)
@@ -196,29 +204,6 @@ fun GuidedSetupScreen(
     }
     val wowScope =
         androidx.compose.runtime.rememberCoroutineScope()
-
-    fun refresh() {
-        if (seeded != null) return
-        measured = probeGuidedSetup(context)
-        saved = store.saved()
-    }
-
-    // العودة من إعدادات النظام تعيد القياس فورًا فتظهر
-    // الخطوة «تم» بلا إعادة فتح يدوية.
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) refresh()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-
-    val notificationLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { refresh() }
 
     fun goTo(step: GuidedSetupStep) {
         currentStep = step
@@ -240,6 +225,40 @@ fun GuidedSetupScreen(
             }
         if (next != null) goTo(next)
     }
+
+    fun refresh() {
+        if (seeded != null) return
+        val before = measured
+        val after = probeGuidedSetup(context)
+        measured = after
+        saved = store.saved()
+        // 1.1.16: عاد من إعدادات النظام وقد فعّل الخطوة
+        // الحالية فعلًا — تقدّم تلقائي بلا نقرة زائدة.
+        if (GuidedSetupPolicy.measuredTransitionDone(
+                currentStep, before, after
+            )
+        ) {
+            advanceFrom(currentStep)
+        }
+    }
+
+    // العودة من إعدادات النظام تعيد القياس فورًا فتظهر
+    // الخطوة «تم» بلا إعادة فتح يدوية.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val notificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { refresh() }
+
 
     fun markDone(step: GuidedSetupStep) {
         if (seeded == null) {
@@ -441,8 +460,10 @@ fun GuidedSetupScreen(
                     when (currentStep) {
                         GuidedSetupStep.WELCOME -> {
                             GuidedBody(
-                                "جرّبني الآن قبل أي إذن: اكتب أمرًا " +
-                                    "وسأفهمه وأعرض خطتي خطوة خطوة — " +
+                                "جرّبني الآن قبل أي إذن: مثال جاهز " +
+                                    "في الحقل — اضغط الزر وسأفهمه " +
+                                    "وأعرض خطتي خطوة خطوة، أو عدّله " +
+                                    "بأمرك. بلا تنفيذ أي شيء. " +
                                     "بلا تنفيذ أي شيء. إن أعجبتك " +
                                     "الخطة نطلب الأذونات واحدة واحدة " +
                                     "مع سببها عند حاجتها فقط."
@@ -980,6 +1001,35 @@ fun GuidedSetupScreen(
                         if (seeded == null) {
                             store.markCompleted()
                             saved = store.saved()
+                        }
+                        onFinish()
+                    }
+                }
+                // 1.1.16: الأساسي اكتمل وبقي الاختياري فقط —
+                // إنهاء فوري بلا قراري مزوّد وثيم، ويبقيان
+                // متاحين من الإعدادات متى شاء.
+                if (GuidedSetupPolicy.canFinishEarly(states)) {
+                    GuidedPrimaryButton(
+                        text = "الأساسي جاهز — إنهاء الآن " +
+                            "(المزوّد والثيم اختياريان لاحقًا)",
+                        testTag = "guided_finish_early_button"
+                    ) {
+                        if (seeded == null) {
+                            GuidedSetupPolicy.deferrableSteps
+                                .filter {
+                                    states[it] ==
+                                        GuidedStepState.PENDING
+                                }
+                                .forEach { store.markSkipped(it) }
+                            store.markCompleted()
+                            saved = store.saved()
+                        } else {
+                            saved = saved.copy(
+                                skippedSteps = saved.skippedSteps +
+                                    GuidedSetupPolicy
+                                        .deferrableSteps,
+                                completed = true
+                            )
                         }
                         onFinish()
                     }

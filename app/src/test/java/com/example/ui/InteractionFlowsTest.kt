@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -735,6 +736,9 @@ class InteractionFlowsTest {
                 )
             )
         }
+        // 1.1.16: مثال مملوء سلفًا قبل أي نقرة.
+        composeRule.onNodeWithTag("wow_command_input")
+            .assertTextContains("افتح تطبيق الساعة")
         composeRule.onNodeWithTag("wow_example_1")
             .performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -780,6 +784,49 @@ class InteractionFlowsTest {
             .performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals("شو فيك تعمل؟", drafted)
+    }
+
+    // 1.1.16: الأساسي مكتمل والاختياري معلّق — زر
+    // إنهاء مبكر واحد بدل قراري مزوّد وثيم.
+    @Test
+    fun guidedFinishEarlyWhenCoreDone() {
+        var finished = false
+        val controller = AliThemeController(context)
+        controller.applyTheme(AliThemes.deepNight)
+        setThemedContent {
+            com.example.ui.screens.GuidedSetupScreen(
+                themeController = controller,
+                onFinish = { finished = true },
+                seeded = com.example.ui.screens.GuidedSetupSeed(
+                    measured = com.example.onboarding
+                        .GuidedSetupMeasured(
+                            accessibilityEnabled = true,
+                            notificationsEnabled = true,
+                            batteryExempt = true,
+                            backupProviderKeyPresent = false
+                        ),
+                    saved = com.example.onboarding
+                        .GuidedSetupSaved(
+                            started = true,
+                            doneSteps = setOf(
+                                com.example.onboarding
+                                    .GuidedSetupStep.WELCOME,
+                                com.example.onboarding
+                                    .GuidedSetupStep.FIRST_COMMAND
+                            )
+                        ),
+                    step = com.example.onboarding
+                        .GuidedSetupStep.PROVIDER
+                )
+            )
+        }
+        composeRule.onNodeWithTag("guided_setup_screen")
+            .performScrollToIndex(4)
+        composeRule
+            .onNodeWithTag("guided_finish_early_button")
+            .performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(finished)
     }
 
     @Test

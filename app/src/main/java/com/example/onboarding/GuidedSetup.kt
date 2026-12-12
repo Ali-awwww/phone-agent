@@ -144,6 +144,59 @@ object GuidedSetupPolicy {
     ): Boolean = resolvedCount(states) == steps.size
 
     /**
+     * 1.1.16 «أول خمس دقائق بلا احتكاك»: تدقيق عدّ
+     * النقرات وجد أن آخر خطوتين اختياريتين (مزوّد/ثيم)
+     * تفرضان قرارين ونقرتين بعد اكتمال الأساسي كله قبل
+     * ظهور زر الإنهاء. الأساسي هو كل ما عدا الاختياريتين
+     * الأخيرتين؛ أول أمر اختياري اسمًا لكنه لحظة القيمة
+     * فهو من الأساسي هنا. عند حسمه يجوز الإنهاء فورًا
+     * وتُحسم الاختياريتان «تخطي» بقرار الإنهاء نفسه —
+     * تبقيان متاحتين من الإعدادات متى شاء.
+     */
+    val coreSteps: List<GuidedSetupStep> = listOf(
+        GuidedSetupStep.WELCOME,
+        GuidedSetupStep.ACCESSIBILITY,
+        GuidedSetupStep.FIRST_COMMAND,
+        GuidedSetupStep.NOTIFICATIONS,
+        GuidedSetupStep.BATTERY
+    )
+
+    /** خطوات يجوز حسمها تخطيًا بقرار الإنهاء المبكر. */
+    val deferrableSteps: List<GuidedSetupStep> = listOf(
+        GuidedSetupStep.PROVIDER,
+        GuidedSetupStep.THEME
+    )
+
+    fun canFinishEarly(
+        states: Map<GuidedSetupStep, GuidedStepState>
+    ): Boolean = !allResolved(states) && coreSteps.all {
+        states[it] != GuidedStepState.PENDING
+    }
+
+    /**
+     * خطوة مقاسة من النظام (وصول/إشعارات/بطارية) انتقلت
+     * من غير مفعّلة إلى مفعّلة أثناء وقوف المستخدم عليها
+     * (عاد من إعدادات النظام): تتقدم الواجهة تلقائيًا
+     * بلا نقرة «مفعّلة — التالية» زائدة. لا تقدّم عند
+     * فتح خطوة مفعّلة أصلًا للمراجعة — الانتقال فقط.
+     */
+    fun measuredTransitionDone(
+        step: GuidedSetupStep,
+        before: GuidedSetupMeasured,
+        after: GuidedSetupMeasured
+    ): Boolean = when (step) {
+        GuidedSetupStep.ACCESSIBILITY ->
+            !before.accessibilityEnabled &&
+                after.accessibilityEnabled
+        GuidedSetupStep.NOTIFICATIONS ->
+            !before.notificationsEnabled &&
+                after.notificationsEnabled
+        GuidedSetupStep.BATTERY ->
+            !before.batteryExempt && after.batteryExempt
+        else -> false
+    }
+
+    /**
      * خطوة الاستئناف: المحفوظة إن بقيت غير محسومة، وإلا
      * أول غير محسومة، وإلا الأخيرة (ملخص الإكمال يعرضها
      * محسومة). إعادة الفتح بعد الإكمال تبدأ من الأولى
