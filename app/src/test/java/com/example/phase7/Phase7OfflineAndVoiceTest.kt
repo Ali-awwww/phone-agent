@@ -309,17 +309,31 @@ class Phase7OfflineAndVoiceTest {
         return Triple(vm, networkMonitor, floatingManager)
     }
 
+    // 1.1.1 (إصلاح Phase7 item b): كانت المهلة 4 ثوانٍ وتنقضي
+    // صامتة فيسقط التأكيد التالي بلا سبب ظاهر — تحت حمل آلة
+    // البناء (استعلام حزم وفكّ أيقونات Robolectric) تجاوز تحميل
+    // قائمة التطبيقات المهلة ففشل «فتح تطبيق غير موجود» رغم أن
+    // سلوك التطبيق صحيح عند إعطائه وقته. الآن مهلة أوسع
+    // وانقضاؤها فشل مصرّح بذاته، لا مرور صامت.
     private suspend fun awaitCondition(
-        timeoutMs: Long = 4000L,
+        timeoutMs: Long = 15_000L,
         predicate: suspend () -> Boolean
     ) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            // ساعة Robolectric الظلية لا تتقدم بـ delay الحقيقي:
+            // تأخيرات إعادة محاولة النموذج (delay على Main) كانت
+            // تعلّق بلا نهاية في الاختبار رغم انقضائها على الجهاز.
+            Shadows.shadowOf(Looper.getMainLooper())
+                .idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
             if (predicate()) return
             delay(25)
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(
+            "awaitCondition timed out after ${timeoutMs}ms",
+            predicate()
+        )
     }
 
     // ==================== (a) الأوامر المحلية بلا نموذج ====================
@@ -490,7 +504,13 @@ class Phase7OfflineAndVoiceTest {
 
         val (vm, _, _) = buildTestEnvironment(initialTier = NetworkTier.OFFLINE)
         vm.refreshInstalledAppsCache(forceRefresh = true)
-        delay(200)
+        // 1.1.1: انتظار حقيقي لاكتمال تحميل قائمة التطبيقات بدل
+        // delay ثابت كان ينقضي قبل جاهزية الذاكرة تحت الحمل.
+        awaitCondition {
+            vm.installedAppsByPackage.value.keys.containsAll(
+                listOf("com.whatsapp", "com.whatsapp.w4b")
+            )
+        }
 
         vm.analyzeAndPlanCommand("افتح تطبيق غير موجود نهائيا")
         awaitCondition {
@@ -499,7 +519,10 @@ class Phase7OfflineAndVoiceTest {
             }
         }
         val msgs = chatHistoryRepo.messagesFlow.first()
-        assertTrue(msgs.any { it.messageType == ChatMessageType.ERROR.name && it.text.contains("لم أجد أي تطبيق") })
+        assertTrue(
+            "msgs=" + msgs.map { "${it.sender}/${it.messageType}: ${it.text}" },
+            msgs.any { it.messageType == ChatMessageType.ERROR.name && it.text.contains("لم أجد أي تطبيق") }
+        )
     }
 
     // ==================== (c) طابور Room + Lite على E/2G + مؤشر الاتصال ====================
@@ -663,23 +686,53 @@ class Phase7OfflineAndVoiceTest {
             liteCallCounter = liteCalls
         )
         vm.analyzeAndPlanCommand("ماذا في شاشتي؟")
-        awaitCondition {
-            chatHistoryRepo.messagesFlow.first().any {
-                it.messageType == ChatMessageType.SCREEN_READ.name && it.text.contains("ملخص الشاشة المحلي")
+        try {
+            // حدّ تحميل التطبيقات 10 ثوانٍ + سلسلة إعادة النموذج
+            awaitCondition(timeoutMs = 30_000L) {
+                chatHistoryRepo.messagesFlow.first().any {
+                    it.messageType == ChatMessageType.SCREEN_READ.name && it.text.contains("ملخص الشاشة المحلي")
+                }
             }
+        } catch (e: AssertionError) {
+            val msgs = chatHistoryRepo.messagesFlow.first()
+            throw AssertionError(
+                "msgs=" + msgs.map { "${it.sender}/${it.messageType}: ${it.text}" } +
+                    " busy=" + vm.state.value.isBusyWorking +
+                    " status=" + vm.state.value.statusNoticeAr +
+                    " apps=" + vm.installedAppsByPackage.value.size,
+                e
+            )
         }
         assertEquals(0, liteCalls.get())
 
         // وعند فشل Gemini على شبكة متصلة يسقط إلى LocalScreenSummarizer
+        // 1.1.1: اللقطة تُمسح عند انتهاء الأمر الأول (خصوصية
+        // مقصودة عند انتقال مهمة إلى خاملة) — ننتظر خموله أولًا
+        // حتى لا يصل مسحه بعد زرع لقطة الأمر الثاني، ثم تُزرع
+        // من جديد كما تفعل خدمة الوصول على الجهاز.
+        awaitCondition { !vm.state.value.isBusyWorking }
+        awaitCondition { ScreenStateBridge.latestSnapshot.value == null }
+        ScreenStateBridge.updateSnapshot(snapshot)
         val (vmFail, _, _) = buildTestEnvironment(
             initialTier = NetworkTier.NORMAL,
             failGemini = true
         )
         vmFail.analyzeAndPlanCommand("ماذا في شاشتي؟")
-        awaitCondition {
-            chatHistoryRepo.messagesFlow.first().any {
-                it.messageType == ChatMessageType.SCREEN_READ.name && it.text.contains("الملخص المحلي المرتّب")
+        try {
+            awaitCondition(timeoutMs = 30_000L) {
+                chatHistoryRepo.messagesFlow.first().any {
+                    it.messageType == ChatMessageType.SCREEN_READ.name && it.text.contains("الملخص المحلي المرتّب")
+                }
             }
+        } catch (e: AssertionError) {
+            val msgs = chatHistoryRepo.messagesFlow.first()
+            throw AssertionError(
+                "msgs=" + msgs.map { "${it.sender}/${it.messageType}: ${it.text}" } +
+                    " busy=" + vmFail.state.value.isBusyWorking +
+                    " status=" + vmFail.state.value.statusNoticeAr +
+                    " apps=" + vmFail.installedAppsByPackage.value.size,
+                e
+            )
         }
     }
 

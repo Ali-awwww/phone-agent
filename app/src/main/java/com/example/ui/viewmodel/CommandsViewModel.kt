@@ -1059,11 +1059,21 @@ class CommandsViewModel(
 
     private fun observeActiveTaskBridge() {
         viewModelScope.launch {
+            // 1.1.1: المسح عند انتقال مهمة جارية إلى خاملة فقط —
+            // أول انبعاث false عند الإقلاع كان يمسح لقطة شاشة
+            // قائمة أصلًا (من خدمة الوصول) قبل أن يقرأها أمر
+            // «ماذا في شاشتي؟»، فيرد الوكيل «لم تُلتقط شاشة بعد»
+            // رغم وجودها. الخصوصية محفوظة: انتهاء مهمة حقيقية
+            // ما زال يمسح اللقطة.
+            var wasActive = false
             _state
                 .map { it.isAnyTaskRunning }
                 .distinctUntilChanged()
                 .collect { active ->
-                    ScreenStateBridge.setTaskActive(active)
+                    if (active || wasActive) {
+                        ScreenStateBridge.setTaskActive(active)
+                    }
+                    wasActive = active
                 }
         }
     }
@@ -1112,9 +1122,19 @@ class CommandsViewModel(
 
     private suspend fun ensureInstalledAppsLoaded(): List<InstalledAppInfo> {
         if (cachedInstalledApps.isEmpty()) {
-            val loaded = appOrganizer.installedAppsFlow.first()
-            cachedInstalledApps = loaded
-            _installedAppsByPackage.value = loaded.associateBy { it.packageName }
+            // 1.1.1: انتظار محدود لتحميل قائمة التطبيقات — استعلام
+            // الحزم وفكّ الأيقونات قد يطول على جهاز مثقل، وأمر
+            // «افتح كذا» يجب ألا يعلّق بلا نهاية ولا يفشل صامتًا:
+            // عند تجاوز الحد نكمل بما في الذاكرة (قد يكون فارغًا
+            // فيُصرَّح «لم أجد أي تطبيق» بدل انتظار لا ينتهي)،
+            // والتحميل الخلفي يكمل فيملأ الذاكرة للأمر التالي.
+            val loaded = withTimeoutOrNull(INSTALLED_APPS_LOAD_TIMEOUT_MS) {
+                appOrganizer.installedAppsFlow.first()
+            }
+            if (loaded != null) {
+                cachedInstalledApps = loaded
+                _installedAppsByPackage.value = loaded.associateBy { it.packageName }
+            }
         }
         return cachedInstalledApps
     }
@@ -6921,6 +6941,8 @@ class CommandsViewModel(
         internal const val MAX_REPLANS_PER_TASK = 3
         // Slice 2: per-step loop step cap (decision budget caps cost).
         internal const val MAX_LOOP_STEPS = 20
+        /** 1.1.1: حدّ انتظار تحميل قائمة التطبيقات قبل أمر فتح. */
+        internal const val INSTALLED_APPS_LOAD_TIMEOUT_MS = 10_000L
 
         // Slice 5: wording lives in CommandsReplies; these wrappers keep
         // the companion API (and its tests) unchanged.
