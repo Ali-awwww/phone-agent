@@ -53,6 +53,17 @@ class DeleteAllDataTest {
         val db = PhoneAgentDatabase.getInstance(context)
         // زرع: سجل قاعدة + تفضيلات أسرار/سماح + ملفات محلية.
         runBlocking(Dispatchers.IO) {
+            // 1.1.17: رأس مهمة بسبب فشل — يجب أن يختفي
+            // مع الحذف الشامل (جدول task_runs كله).
+            db.taskRunDao().insertRun(
+                com.example.data.local.TaskRunEntity(
+                    taskId = "wipe-me",
+                    commandAr = "أمر سري",
+                    startedAtMs = 1_797_000_000_000L,
+                    failureReason = "QUOTA_EXHAUSTED",
+                    failureStage = "DECISION"
+                )
+            )
             db.actionLogDao().insertLog(
                 ActionLogEntity(
                     title = "مهمة سرية للاختبار",
@@ -117,6 +128,15 @@ class DeleteAllDataTest {
         )
         assertFalse(logs.single().details.contains("سرية"))
         assertEquals(1_797_000_000_000L, result.eventRecordedAtMs)
+        // أسباب فشل المهام ذهبت مع رؤوسها.
+        val runsAfter = runBlocking(Dispatchers.IO) {
+            db.taskRunDao().observeAllRuns().first()
+        }
+        assertTrue(runsAfter.isEmpty())
+        assertTrue(
+            DeleteAllDataPolicy.deletedInventoryAr
+                .any { it.contains("أسباب فشل المهام") }
+        )
         // Keystore غير موجود تحت Robolectric: إما حُذف
         // المفتاح أو فشله مصرّح بفئة — لا فشل صامت.
         assertTrue(

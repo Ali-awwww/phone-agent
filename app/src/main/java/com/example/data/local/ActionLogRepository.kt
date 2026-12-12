@@ -124,4 +124,24 @@ class ActionLogRepository(
 
     fun observeTaskRuns(): Flow<List<TaskRunEntity>> =
         taskRunDao?.observeAllRuns() ?: kotlinx.coroutines.flow.flowOf(emptyList())
+
+    /**
+     * 1.1.17: ختم سبب فشل/توقف المهمة على رأسها — اسما
+     * فئة فقط من المتصل، وفشل الكتابة لا يكسر التنفيذ.
+     */
+    suspend fun recordTaskFailure(
+        taskId: String,
+        reasonName: String,
+        stageName: String
+    ) {
+        runCatching {
+            taskRunDao?.recordFailure(taskId, reasonName, stageName)
+        }
+    }
+
+    /** رؤوس مهام منذ وقت — لبطاقة أسباب الفشل (30 يومًا). */
+    suspend fun getTaskRunsSince(sinceMs: Long): List<TaskRunEntity> =
+        runCatching {
+            taskRunDao?.getRunsSince(sinceMs).orEmpty()
+        }.getOrDefault(emptyList())
 }

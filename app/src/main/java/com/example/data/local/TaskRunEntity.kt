@@ -22,7 +22,14 @@ import kotlinx.coroutines.flow.Flow
 data class TaskRunEntity(
     @PrimaryKey val taskId: String,
     val commandAr: String,
-    val startedAtMs: Long
+    val startedAtMs: Long,
+    /**
+     * 1.1.17: سبب فشل/توقف المهمة الرئيسي ومرحلته —
+     * اسما فئة من تصنيف TaskFailure فقط، بلا أي محتوى.
+     * null في النجاح وفي مهام قبل 1.1.17 (غير مصنّفة).
+     */
+    val failureReason: String? = null,
+    val failureStage: String? = null
 )
 
 @Dao
@@ -32,6 +39,24 @@ interface TaskRunDao {
 
     @Query("SELECT * FROM task_runs ORDER BY startedAtMs DESC")
     fun observeAllRuns(): Flow<List<TaskRunEntity>>
+
+    @Query(
+        "SELECT * FROM task_runs WHERE startedAtMs >= :sinceMs " +
+            "ORDER BY startedAtMs DESC"
+    )
+    suspend fun getRunsSince(sinceMs: Long): List<TaskRunEntity>
+
+    // 1.1.17: ختم سبب الفشل/التوقف على رأس المهمة عند
+    // نهايتها — تحديث صف قائم فقط، فلا رأس يتيم جديد.
+    @Query(
+        "UPDATE task_runs SET failureReason = :reason, " +
+            "failureStage = :stage WHERE taskId = :taskId"
+    )
+    suspend fun recordFailure(
+        taskId: String,
+        reason: String,
+        stage: String
+    )
 
     @Query("DELETE FROM task_runs")
     suspend fun clearAllRuns()
@@ -48,5 +73,7 @@ object TaskRunTable {
             "`taskId` TEXT NOT NULL, " +
             "`commandAr` TEXT NOT NULL, " +
             "`startedAtMs` INTEGER NOT NULL, " +
+            "`failureReason` TEXT, " +
+            "`failureStage` TEXT, " +
             "PRIMARY KEY(`taskId`))"
 }

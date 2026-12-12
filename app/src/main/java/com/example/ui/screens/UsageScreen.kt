@@ -78,6 +78,10 @@ fun UsageScreen(
     var logStats by remember { mutableStateOf<ActionLogStats?>(null) }
     var taskStepStats by remember { mutableStateOf<TaskStepStats?>(null) }
     var dailyRecords by remember { mutableStateOf<List<DailyUsageRecord>?>(null) }
+    // 1.1.17: أسباب فشل/توقف المهام آخر 30 يومًا.
+    var failureStats by remember {
+        mutableStateOf<com.example.executor.TaskFailureStats?>(null)
+    }
     // 1.0.98: ملخص سرعة الخطوة من عينات مراحل محلية (أرقام فقط).
     val stepPhaseStats = remember(stepTimingStore) {
         stepTimingStore?.let {
@@ -96,6 +100,13 @@ fun UsageScreen(
                 it.timestamp, ActionStatus.fromName(it.status), it.taskId
             )
         }
+        val runs = withContext(Dispatchers.IO) {
+            actionLogRepository.getTaskRunsSince(
+                UsageStats.windowStartMs(now, ModelUsageDaily.RETENTION_DAYS)
+            )
+        }
+        failureStats = com.example.executor.TaskFailureStatsPolicy
+            .summarize(logs = logs, runs = runs, nowMs = now)
         logStats = UsageStats.summarizeActionLogs(logs = stats, nowMs = now)
         taskStepStats = UsageStats.summarizeTaskSteps(logs = stats, nowMs = now)
         dailyRecords = withContext(Dispatchers.IO) {
@@ -246,6 +257,106 @@ fun UsageScreen(
                         horizontal = 16.dp, vertical = 8.dp
                     )
                 )
+            }
+        }
+
+        // 1.1.17: لماذا تفشل مهامي؟ سبب رئيسي واحد لكل
+        // مهمة فاشلة/متوقفة آخر 30 يومًا مع شريط نسبة،
+        // وأكثر سبب مصنّف وخطوة علاجه. فئات فقط على
+        // الهاتف، خارج النسخ الاحتياطي، وتشملها
+        // «حذف كل بياناتي» مع سجل المهام نفسه.
+        item {
+            GroupedContainer(title = "لماذا تفشل مهامي؟ — آخر 30 يومًا") {
+                val failures = failureStats
+                when {
+                    failures == null ->
+                        LoadingState("جارٍ قراءة سجل المهام…")
+                    failures.totalFailedOrStopped == 0 ->
+                        EmptyState(
+                            icon = Icons.Rounded.BarChart,
+                            message = "لا مهام فاشلة أو متوقفة " +
+                                "مسجلة في آخر 30 يومًا — " +
+                                "إما نجحت مهامك أو لم تُنفَّذ " +
+                                "مهمة بعد. يبدأ تصنيف السبب " +
+                                "من هذا الإصدار."
+                        )
+                    else -> {
+                        UsageRow(
+                            "مهام فاشلة أو متوقفة",
+                            failures.totalFailedOrStopped
+                                .toString(),
+                            bold = true
+                        )
+                        failures.counts.forEach { row ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        horizontal = 16.dp,
+                                        vertical = 10.dp
+                                    )
+                            ) {
+                                Text(
+                                    row.labelAr + " — " +
+                                        row.count + " (" +
+                                        row.percent + "٪)",
+                                    style = MaterialTheme
+                                        .typography.bodyLarge,
+                                    fontWeight = if (
+                                        row.reason != null &&
+                                        row.reason ==
+                                        failures.topReason
+                                    ) {
+                                        FontWeight.Bold
+                                    } else {
+                                        FontWeight.Normal
+                                    },
+                                    color = AppleTextPrimary
+                                )
+                                com.ali.theme.AliLinearProgress(
+                                    progress = row.percent / 100f,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp)
+                                )
+                            }
+                            GroupDivider()
+                        }
+                        failures.topReason?.let { top ->
+                            Text(
+                                "أكثر سبب: " + top.labelAr +
+                                    ". خطوة عملية: " +
+                                    top.adviceAr,
+                                style = MaterialTheme
+                                    .typography.bodyLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = AppleTextPrimary,
+                                modifier = Modifier.padding(
+                                    horizontal = 16.dp,
+                                    vertical = 8.dp
+                                )
+                            )
+                            GroupDivider()
+                        }
+                        Text(
+                            "سبب رئيسي واحد لكل مهمة بدأ " +
+                                "تنفيذها، فئات فقط بلا نص " +
+                                "شاشة ولا محتوى مهمة، على " +
+                                "هاتفك وحده. مهام قبل هذا " +
+                                "الإصدار بلا سبب مسجل فتظهر " +
+                                "غير مصنّفة بصدق، وفشل " +
+                                "التخطيط قبل بدء تنفيذ خطة " +
+                                "لا يدخل هذا العدّ بعد.",
+                            style = MaterialTheme
+                                .typography.bodyMedium,
+                            color = AppleTextSecondary,
+                            modifier = Modifier.padding(
+                                horizontal = 16.dp,
+                                vertical = 8.dp
+                            )
+                        )
+                    }
+                }
             }
         }
 
@@ -579,6 +690,13 @@ fun UsageScreen(
                             "لكل مرحلة، وتشملها «حذف كل بياناتي». " +
                             "خطوات اللعب والمسارات المحلية خارج " +
                             "حلقة الخطة لا تدخلها بعد.\n" +
+                            "• أسباب الفشل من إصدار 1.1.17: " +
+                            "سبب رئيسي ومرحلة لكل مهمة فاشلة/" +
+                            "متوقفة بدأ تنفيذها، فئات فقط " +
+                            "خارج النسخ الاحتياطي وتشملها " +
+                            "«حذف كل بياناتي»؛ ما قبلها غير " +
+                            "مصنّف وفشل التخطيط قبل التنفيذ " +
+                            "خارج العدّ.\n" +
                             "• عدّادات الحصص من إصدار 1.1.13: " +
                             "محاولات الاحتياطي اليوم تشمل اختبار " +
                             "المفتاح، ونداءات Gemini اليوم ما " +

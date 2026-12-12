@@ -23,7 +23,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ModelUsageDailyEntity::class,
         TaskRunEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 abstract class PhoneAgentDatabase : RoomDatabase() {
@@ -305,6 +305,32 @@ abstract class PhoneAgentDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 1.1.17: سببا فشل/توقف المهمة على رأسها —
+                // عمودا TEXT قابلان للفراغ بلا DEFAULT يطابقان
+                // مخطط Room للكيان تمامًا. المهام القديمة تبقى
+                // null = غير مصنّفة بصدق. حارس فحص أولًا لأن
+                // قاعدة اختبار الهجرة تُبنى من الكيانات.
+                val existingColumns = db.query("PRAGMA table_info(`task_runs`)").use { cursor ->
+                    val names = mutableSetOf<String>()
+                    val nameIndex = cursor.getColumnIndexOrThrow("name")
+                    while (cursor.moveToNext()) names.add(cursor.getString(nameIndex))
+                    names
+                }
+                if ("failureReason" !in existingColumns) {
+                    db.execSQL(
+                        "ALTER TABLE `task_runs` ADD COLUMN `failureReason` TEXT"
+                    )
+                }
+                if ("failureStage" !in existingColumns) {
+                    db.execSQL(
+                        "ALTER TABLE `task_runs` ADD COLUMN `failureStage` TEXT"
+                    )
+                }
+            }
+        }
+
         fun getInstance(context: Context): PhoneAgentDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -312,7 +338,7 @@ abstract class PhoneAgentDatabase : RoomDatabase() {
                     PhoneAgentDatabase::class.java,
                     "phone_agent.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                     .build()
                     .also { INSTANCE = it }
             }

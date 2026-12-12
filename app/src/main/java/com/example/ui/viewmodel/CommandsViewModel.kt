@@ -5443,7 +5443,7 @@ class CommandsViewModel(
         val taskRunId = java.util.UUID.randomUUID().toString()
         // 1.0.57: رأس المهمة (الأمر + وقت البدء) لسجل «المهام»
         // المجمّع — كتابة IO محروسة، فشلها لا يوقف التنفيذ.
-        viewModelScope.launch(Dispatchers.IO) {
+        val taskRunJob = viewModelScope.launch(Dispatchers.IO) {
             actionLogRepository.recordTaskRun(
                 taskId = taskRunId,
                 commandAr = currentState.plan.originalCommand,
@@ -5521,6 +5521,14 @@ class CommandsViewModel(
             // 1.1.6: مرجع خطوات الخطة لتصل إليه كتلتا الإلغاء/
             // العطل في تقرير الاسترداد (نفس القائمة الحية).
             var recoverySteps: List<AgentPlanStep> = currentState.plan.steps
+            // 1.1.17: سبب نهاية المهمة المصنّف — أول سبب
+            // طرفي يختم، وآخر فشل خطوة احتياط إن انتهت
+            // الحلقة بفشل بلا سبب طرفي (إعادة تخطيط مستنفدة).
+            // يُكتب على رأس المهمة في finally فئات فقط.
+            var terminalFailure:
+                com.example.executor.TaskFailure? = null
+            var lastStepFailure:
+                com.example.executor.TaskFailure? = null
             try {
                 var plan = if (currentState.plan.isComplete && !singleStepOnly) {
                     currentState.plan.copy(
@@ -5567,6 +5575,10 @@ class CommandsViewModel(
                 while (index < steps.size) {
                     // حد الخطوات الأعلى (10): توقف بتقرير صادق بدل الاستمرار.
                     if (stepsExecuted >= MAX_LOOP_STEPS) {
+                        terminalFailure = com.example.executor.TaskFailure(
+                            com.example.executor.TaskFailureReason.STEP_CEILING,
+                            com.example.executor.TaskFailureStage.EXECUTION
+                        )
                         failedList.add(
                             "بلغت المهمة حد الخطوات ($MAX_LOOP_STEPS) دون اكتمال — توقفت. قل لي كيف أكمل أو أعد الأمر بخطوات أصغر."
                         )
@@ -5631,6 +5643,10 @@ class CommandsViewModel(
 
                     val stepPolicy = agentPolicy.validateStep(step)
                     if (!stepPolicy.allowed) {
+                        terminalFailure = com.example.executor.TaskFailure(
+                            com.example.executor.TaskFailureReason.POLICY_BLOCKED,
+                            com.example.executor.TaskFailureStage.GATE
+                        )
                         actionLogRepository.logAction(
                             title = "إيقاف خطوة مخالفة للسياسة: ${step.titleAr}",
                             details = stepPolicy.reasonAr,
@@ -5685,6 +5701,10 @@ class CommandsViewModel(
                             nextStep = step
                         )
                     if (!guardDecision.allowed) {
+                        terminalFailure = com.example.executor.TaskFailure(
+                            com.example.executor.TaskFailureReason.COMPLETION_GUARD,
+                            com.example.executor.TaskFailureStage.GATE
+                        )
                         steps[index] = step.copy(
                             status = StepStatus.CANCELLED,
                             verificationStatus =
@@ -5726,6 +5746,14 @@ class CommandsViewModel(
                             approvalWaitStartedMs
                         )
                         if (!gateResult.approved) {
+                            terminalFailure = com.example.executor.TaskFailure(
+                                if (gateResult.timedOut) {
+                                    com.example.executor.TaskFailureReason.APPROVAL_TIMEOUT
+                                } else {
+                                    com.example.executor.TaskFailureReason.APPROVAL_REJECTED
+                                },
+                                com.example.executor.TaskFailureStage.APPROVAL
+                            )
                             val cancelReason = gateResult.reasonAr.ifBlank {
                                 if (gateResult.timedOut) {
                                     "انتهت مهلة الموافقة (120 ثانية) على «${step.titleAr}» وأُلغي الإجراء احترازياً."
@@ -5859,6 +5887,13 @@ class CommandsViewModel(
                                     .FreshObservationGuard
                                     .MAX_INVALIDATIONS_PER_TASK
                             ) {
+                                terminalFailure =
+                                    com.example.executor.TaskFailure(
+                                        com.example.executor
+                                            .TaskFailureReason.STALE_SCREEN,
+                                        com.example.executor
+                                            .TaskFailureStage.OBSERVATION
+                                    )
                                 steps[index] = step.copy(
                                     status = StepStatus.CANCELLED,
                                     verificationStatus =
@@ -5914,6 +5949,13 @@ class CommandsViewModel(
                                 )
                             screenshotsUsed = usedAfterRedecision
                             if (redecided == null) {
+                                terminalFailure =
+                                    com.example.executor.TaskFailure(
+                                        com.example.executor
+                                            .TaskFailureReason.STALE_SCREEN,
+                                        com.example.executor
+                                            .TaskFailureStage.OBSERVATION
+                                    )
                                 steps[index] = step.copy(
                                     status = StepStatus.CANCELLED,
                                     verificationStatus =
@@ -6098,6 +6140,9 @@ class CommandsViewModel(
                         executeStartedMs
                     )
                     stepsExecuted++
+                    if (outcome.failure != null) {
+                        lastStepFailure = outcome.failure
+                    }
 
                     val resolvedStepStatus = when {
                         outcome.success -> StepStatus.COMPLETED
@@ -6336,6 +6381,13 @@ class CommandsViewModel(
                                 // نفس الشاشة بلا تغير يوقف بتقرير
                                 // صادق ويسأل علي — لا رجوع لخطة
                                 // قد تكرر الفعل نفسه ولا دوران.
+                                terminalFailure =
+                                    com.example.executor.TaskFailure(
+                                        com.example.executor
+                                            .TaskFailureReason.LOOP_DETECTED,
+                                        com.example.executor
+                                            .TaskFailureStage.DECISION
+                                    )
                                 failedList.add(
                                     "كشف حلقة: قرار الشاشة الحية كرر " +
                                         "نفس الإجراء «${decided.titleAr}» على " +
@@ -6433,10 +6485,18 @@ class CommandsViewModel(
                             }
                         )
                     } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                        // 1.1.17: مهلة إعادة التخطيط سببها
+                        // شبكة/مهلة لا فشل الخطوة الأصلي.
+                        terminalFailure = com.example.executor.TaskFailure(
+                            com.example.executor.TaskFailureReason.NETWORK_TIMEOUT,
+                            com.example.executor.TaskFailureStage.DECISION
+                        )
                         null
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
+                        terminalFailure = com.example.executor
+                            .TaskFailurePolicy.fromThrowable(e)
                         null
                     } finally {
                         recordStepPhase(
@@ -6455,6 +6515,10 @@ class CommandsViewModel(
                     replansForCurrentStep++
                     val nextStep = replanMeta.value
                     if (nextStep == null) {
+                        terminalFailure = com.example.executor.TaskFailure(
+                            com.example.executor.TaskFailureReason.MODEL_NO_NEXT_STEP,
+                            com.example.executor.TaskFailureStage.DECISION
+                        )
                         failedList.add(
                             "الخطوة ${step.stepNumber} (${step.titleAr}): لم يقترح Gemini خطوة تالية من الشاشة الحية — توقفت بتقرير صادق."
                         )
@@ -6463,6 +6527,10 @@ class CommandsViewModel(
                     // لا إعادة لنقرة فاشلة نفسها أبداً: نفس الإجراء ونفس
                     // الهدف = تكرار أعمى — توقف بدل النقر مرتين (160).
                     if (com.example.executor.isSameFailedTap(nextStep, step)) {
+                        terminalFailure = com.example.executor.TaskFailure(
+                            com.example.executor.TaskFailureReason.LOOP_DETECTED,
+                            com.example.executor.TaskFailureStage.DECISION
+                        )
                         failedList.add(
                             "الخطوة ${step.stepNumber} (${step.titleAr}): أعاد Gemini الخطوة الفاشلة نفسها — توقفت بدل تكرار نقرة فاشلة."
                         )
@@ -6536,6 +6604,16 @@ class CommandsViewModel(
                 val stopKind = pendingExecutionStopKind
                     ?: com.example.executor.ExecutionStopKind.USER_CANCELLED
                 pendingExecutionStopKind = null
+                terminalFailure = com.example.executor.TaskFailure(
+                    if (stopKind ==
+                        com.example.executor.ExecutionStopKind.USER_STOPPED
+                    ) {
+                        com.example.executor.TaskFailureReason.USER_STOPPED
+                    } else {
+                        com.example.executor.TaskFailureReason.USER_CANCELLED
+                    },
+                    com.example.executor.TaskFailureStage.USER
+                )
                 val recoveryReport =
                     com.example.executor.ExecutionRecoveryPolicy
                         .buildRecoveryReportAr(
@@ -6595,6 +6673,8 @@ class CommandsViewModel(
                 // لاستئناف الباقي، وإعادة كاملة فقط إن لم
                 // يُنجز ولم يُحاول شيء.
                 val classification = classifyModelError(e)
+                terminalFailure = com.example.executor
+                    .TaskFailurePolicy.fromThrowable(e)
                 val recoveryReport =
                     com.example.executor.ExecutionRecoveryPolicy
                         .buildRecoveryReportAr(
@@ -6672,6 +6752,31 @@ class CommandsViewModel(
                         )
                 )
             } finally {
+                // 1.1.17: ختم سبب الفشل/التوقف على رأس
+                // المهمة — السبب الطرفي أولًا، وإلا آخر فشل
+                // خطوة إن انتهت بفشل/غير موثق. نجاح نظيف
+                // بلا ختم. كتابة IO محروسة لا تكسر شيئًا،
+                // وفي الإلغاء تحتاج NonCancellable لتصل.
+                val failureToRecord = terminalFailure
+                    ?: lastStepFailure?.takeIf {
+                        failedList.isNotEmpty() ||
+                            unverifiedList.isNotEmpty()
+                    }
+                if (failureToRecord != null) {
+                    withContext(
+                        kotlinx.coroutines.NonCancellable +
+                            Dispatchers.IO
+                    ) {
+                        // رأس المهمة يُكتب غير متزامن عند
+                        // البدء؛ الختم قبله تحديث بلا صف.
+                        taskRunJob.join()
+                        actionLogRepository.recordTaskFailure(
+                            taskId = taskRunId,
+                            reasonName = failureToRecord.reason.name,
+                            stageName = failureToRecord.stage.name
+                        )
+                    }
+                }
                 // Slice 3: task ended (done/failed/cancelled in-process)
                 // — clear snapshot and drop the foreground service.
                 taskSurvivalStore.clear()

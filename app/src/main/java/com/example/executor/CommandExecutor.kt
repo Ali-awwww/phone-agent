@@ -57,7 +57,11 @@ data class StepExecutionOutcome(
     // 1.1.14: رصد ما بعد الخطوة المفصّل نفسه الذي تحقق به
     // المنفّذ — حلقة الخطة تعيد استخدامه لتحققها وقرار
     // التالية بدل التقاط شجرة ثانٍ. null عند رفض مبكر.
-    val afterObservation: GameScreenObservation? = null
+    val afterObservation: GameScreenObservation? = null,
+    // 1.1.17: سبب فشل الخطوة المصنّف إن لم تنجح — حلقة
+    // الخطة تختمه على رأس المهمة إن انتهت به. null عند
+    // النجاح. فئات فقط، بلا محتوى.
+    val failure: TaskFailure? = null
 )
 
 /**
@@ -223,7 +227,22 @@ class CommandExecutor(
                     explanationAr = reason,
                     sensitiveUiDetected = gateResult.blockedByPolicy || gateResult.requiresApproval
                 ),
-                logId = logId
+                logId = logId,
+                failure = TaskFailure(
+                    when {
+                        gateResult.blockedByPolicy ->
+                            TaskFailureReason.POLICY_BLOCKED
+                        gateResult.timedOut ->
+                            TaskFailureReason.APPROVAL_TIMEOUT
+                        else ->
+                            TaskFailureReason.APPROVAL_REJECTED
+                    },
+                    if (gateResult.blockedByPolicy) {
+                        TaskFailureStage.GATE
+                    } else {
+                        TaskFailureStage.APPROVAL
+                    }
+                )
             )
         }
 
@@ -249,7 +268,16 @@ class CommandExecutor(
                     status = preCheck.verificationStatus,
                     explanationAr = preCheck.reasonAr
                 ),
-                logId = logId
+                logId = logId,
+                failure = TaskFailurePolicy.fromStepOutcome(
+                    verificationStatus = preCheck.verificationStatus,
+                    sensitiveUiDetected =
+                        ScreenStateBridge.latestSnapshot.value
+                            ?.hasSensitiveSecurityField == true,
+                    unableToVerify = false,
+                    screenReadable =
+                        ScreenStateBridge.getService() != null
+                )
             )
         }
 
@@ -424,7 +452,19 @@ class CommandExecutor(
             undoPayload = undoPayload,
             rolledBack = rolledBack,
             unableToVerify = isUnableToVerify,
-            afterObservation = afterObservation
+            afterObservation = afterObservation,
+            failure = if (overallSuccess) {
+                null
+            } else {
+                TaskFailurePolicy.fromStepOutcome(
+                    verificationStatus = verification.status,
+                    sensitiveUiDetected =
+                        verification.sensitiveUiDetected,
+                    unableToVerify = isUnableToVerify,
+                    screenReadable =
+                        ScreenStateBridge.getService() != null
+                )
+            }
         )
     }
 

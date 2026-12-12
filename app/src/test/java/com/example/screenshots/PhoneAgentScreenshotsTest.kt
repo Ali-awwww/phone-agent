@@ -1192,7 +1192,8 @@ class PhoneAgentScreenshotsTest {
         name: String,
         theme: AliThemeData,
         fontScale: Float = 1f,
-        scrollToSpeed: Boolean = false
+        scrollToSpeed: Boolean = false,
+        scrollToFailure: Boolean = false
     ) {
         // قاعدة البيانات تبقى بين اختبارات اللقطة: امسح قبل الزرع
         // حتى لا تتضاعف الإجراءات بين الثيمين.
@@ -1203,7 +1204,8 @@ class PhoneAgentScreenshotsTest {
         val counter = seedUsageCounter()
         val db = PhoneAgentDatabase.getInstance(context)
         val repository = com.example.data.local.ActionLogRepository(
-            db.actionLogDao()
+            db.actionLogDao(),
+            taskRunDao = db.taskRunDao()
         )
         // تجميع دائم مزروع (اليوم + أيام سابقة) وخطوات مربوطة
         // بمهام حتى تظهر بطاقتا 1.0.56 بأرقام حقيقية الشكل.
@@ -1230,6 +1232,60 @@ class PhoneAgentScreenshotsTest {
                         promptTokens = calls * 900L,
                         candidatesTokens = calls * 120L,
                         totalTokens = calls * 1_020L
+                    )
+                )
+            }
+            // 1.1.17: مهام فاشلة/متوقفة بأسباب مصنّفة
+            // لبطاقة «لماذا تفشل مهامي؟» — مسح رؤوس قديمة
+            // أولًا حتى لا تتراكم بين اللقطات.
+            db.taskRunDao().clearAllRuns()
+            listOf(
+                Triple(
+                    "task-fail-quota-1",
+                    com.example.executor.TaskFailureReason
+                        .QUOTA_EXHAUSTED,
+                    ActionStatus.FAILED
+                ),
+                Triple(
+                    "task-fail-quota-2",
+                    com.example.executor.TaskFailureReason
+                        .QUOTA_EXHAUSTED,
+                    ActionStatus.FAILED
+                ),
+                Triple(
+                    "task-fail-element",
+                    com.example.executor.TaskFailureReason
+                        .ELEMENT_NOT_FOUND,
+                    ActionStatus.FAILED
+                ),
+                Triple(
+                    "task-fail-stale",
+                    com.example.executor.TaskFailureReason
+                        .STALE_SCREEN,
+                    ActionStatus.CANCELLED
+                ),
+                Triple(
+                    "task-fail-old",
+                    null,
+                    ActionStatus.FAILED
+                )
+            ).forEachIndexed { i, (taskId, reason, status) ->
+                db.taskRunDao().insertRun(
+                    com.example.data.local.TaskRunEntity(
+                        taskId = taskId,
+                        commandAr = "مهمة لقطة ${i + 1}",
+                        startedAtMs = now - (i + 2) * 3_600_000L,
+                        failureReason = reason?.name,
+                        failureStage = reason?.let { "DECISION" }
+                    )
+                )
+                db.actionLogDao().insertLog(
+                    ActionLogEntity(
+                        timestamp = now - (i + 2) * 3_600_000L,
+                        title = "خطوة فاشلة ${i + 1}",
+                        details = "تفاصيل",
+                        status = status.name,
+                        taskId = taskId
                     )
                 )
             }
@@ -1352,6 +1408,14 @@ class PhoneAgentScreenshotsTest {
             composeRule.onAllNodesWithText("إجراءات اليوم")
                 .fetchSemanticsNodes().isNotEmpty()
         }
+        if (scrollToFailure) {
+            composeRule.onNodeWithTag("usage_screen")
+                .performScrollToNode(
+                    androidx.compose.ui.test.hasText(
+                        "لماذا تفشل مهامي؟", substring = true
+                    )
+                )
+        }
         if (scrollToSpeed) {
             composeRule.onNodeWithTag("usage_screen")
                 .performScrollToNode(
@@ -1404,6 +1468,25 @@ class PhoneAgentScreenshotsTest {
     fun usageQuotaFont130() = usageShot(
         "usage-quota-font130", AliThemes.deepNight,
         fontScale = 1.3f
+    )
+
+    // 1.1.17: بطاقة أسباب الفشل — ثيمان متناقضان + خط 1.3.
+    @Test
+    fun usageFailureCyberpunk() = usageShot(
+        "usage-failure-cyberpunk-dark", AliThemes.cyberpunkDark,
+        scrollToFailure = true
+    )
+
+    @Test
+    fun usageFailureIosLight() = usageShot(
+        "usage-failure-ios-light", AliThemes.iosLight,
+        scrollToFailure = true
+    )
+
+    @Test
+    fun usageFailureFont130() = usageShot(
+        "usage-failure-font130", AliThemes.deepNight,
+        fontScale = 1.3f, scrollToFailure = true
     )
 
     @Test

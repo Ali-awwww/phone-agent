@@ -67,7 +67,7 @@ class NightMigrationTest {
     private val dbName = "night-migration-test.db"
 
     @Test
-    fun `v6 to v11 preserves tasks and messages and creates new tables`() = runBlocking {
+    fun `v6 to v13 preserves tasks and messages and creates new tables`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase(dbName)
 
@@ -102,7 +102,8 @@ class NightMigrationTest {
                 PhoneAgentDatabase.MIGRATION_8_9,
                 PhoneAgentDatabase.MIGRATION_9_10,
                 PhoneAgentDatabase.MIGRATION_10_11,
-                PhoneAgentDatabase.MIGRATION_11_12
+                PhoneAgentDatabase.MIGRATION_11_12,
+                PhoneAgentDatabase.MIGRATION_12_13
             )
             .allowMainThreadQueries()
             .build()
@@ -167,6 +168,16 @@ class NightMigrationTest {
         val runs = db.taskRunDao().observeAllRuns().first()
         assertEquals(1, runs.size)
         assertEquals("افتح واتساب", runs[0].commandAr)
+
+        // 7. أعمدة 1.1.17 (DB v13): رأس قديم بلا سبب =
+        //    غير مصنّف، وختم السبب يُكتب ويُقرأ فئات فقط.
+        assertEquals(null, runs[0].failureReason)
+        db.taskRunDao().recordFailure(
+            "task-run-1", "QUOTA_EXHAUSTED", "DECISION"
+        )
+        val stamped = db.taskRunDao().getRunsSince(0L)
+        assertEquals("QUOTA_EXHAUSTED", stamped[0].failureReason)
+        assertEquals("DECISION", stamped[0].failureStage)
 
         db.close()
         context.deleteDatabase(dbName)
