@@ -1159,6 +1159,14 @@ class GeminiRepository internal constructor(
             ) {
                 throw e
             }
+            // 1.1.13: نفاد حصة معروف من مسار الرؤية/الصوت
+            // يبدأ تهدئة الأساسي ويسجّل وقته لبطاقة الحصص،
+            // فتذهب النداءات النصية التالية للاحتياطي أولًا.
+            if (kind ==
+                com.example.providers.ProviderErrorKind.QUOTA
+            ) {
+                providerRouter?.startGeminiCooldown()
+            }
             throw IllegalStateException(
                 com.example.providers.FreeProviders
                     .switchReasonAr(kind) +

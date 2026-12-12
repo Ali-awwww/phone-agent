@@ -57,8 +57,17 @@ class AppContainer(context: Context) {
     // call is also forwarded once to the persistent daily store.
     val modelUsageCounter by lazy {
         com.example.data.ai.ModelUsageCounter(
-            onRecorded = { purpose, usedFallback, tokens ->
+            onRecorded = { purpose, usedFallback, tokens, modelUsed ->
                 modelUsageDailyStore.record(purpose, usedFallback, tokens)
+                // 1.1.13: نداء أكمله Gemini (اسم نموذجه بلا
+                // فاصل «المزوّد · النموذج» الخاص بالاحتياطي،
+                // الذي يعدّه موجّهه محاولاتٍ بنفسه) يدخل
+                // عدّاد حصته اليومي مرة واحدة — لا عدّ مزدوج.
+                if (!modelUsed.contains(" · ")) {
+                    providerStore.recordGeminiLogicalCall(
+                        System.currentTimeMillis()
+                    )
+                }
             }
         )
     }

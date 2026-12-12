@@ -71,7 +71,8 @@ fun UsageScreen(
     actionLogRepository: ActionLogRepository,
     modelUsageDailyStore: ModelUsageDailyStore,
     stepTimingStore: com.example.executor.StepTimingStore? = null,
-    providerStates: List<com.example.providers.ProviderUiState>? = null
+    providerStates: List<com.example.providers.ProviderUiState>? = null,
+    geminiQuotaState: com.example.providers.GeminiQuotaState? = null
 ) {
     val snapshot = remember { modelUsageCounter.snapshot() }
     var logStats by remember { mutableStateOf<ActionLogStats?>(null) }
@@ -115,6 +116,137 @@ fun UsageScreen(
                 shortLine = "أرقام حقيقية مقاسة — ما لا يُقاس مكتوب " +
                     "صراحة، ولا تكلفة ولا فوترة هنا"
             )
+        }
+
+        // 1.1.13: بطاقة الحصص أولًا — إجراءات اليوم/الأسبوع
+        // من سجل الإجراءات نفسه، وكل مزوّد مفعّل بنداءات
+        // اليوم وآخر نفاد حصة وحالة التبديل التلقائي.
+        item {
+            GroupedContainer(title = "الاستعمال والحصص") {
+                Text(
+                    com.example.providers.FreeProviders
+                        .NO_PAID_LIMIT_AR,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppleTextSecondary,
+                    modifier = Modifier.padding(
+                        horizontal = 16.dp, vertical = 8.dp
+                    )
+                )
+                GroupDivider()
+                val stats = logStats
+                if (stats == null) {
+                    LoadingState("جارٍ قراءة سجل الإجراءات…")
+                } else {
+                    UsageRow(
+                        "إجراءات اليوم",
+                        (stats.days.lastOrNull()?.total ?: 0)
+                            .toString(),
+                        bold = true
+                    )
+                    UsageRow(
+                        "إجراءات آخر 7 أيام",
+                        stats.total.toString()
+                    )
+                }
+                val now = System.currentTimeMillis()
+                geminiQuotaState?.let { gemini ->
+                    QuotaProviderRow(
+                        title = "Gemini (الأساسي) — " +
+                            if (gemini.inCooldown(now)) {
+                                "نفدت حصته — في تهدئة حتى " +
+                                    com.example.providers
+                                        .FreeProviders.quotaTimeAr(
+                                            gemini.cooldownUntilMs,
+                                            now
+                                        )
+                            } else {
+                                "جاهز"
+                            },
+                        detail = "أكمل اليوم: " +
+                            "${gemini.callsToday} نداءً • " +
+                            lastQuotaAr(gemini.lastQuotaMs, now) +
+                            " • عند نفاد حصته أبدّل للاحتياطي " +
+                            "النصي تلقائيًا وأعلن ذلك"
+                    )
+                }
+                val enabledProviders = providerStates
+                    ?.filter { it.config.enabled }
+                when {
+                    enabledProviders == null -> Text(
+                        "المزوّدات الاحتياطية غير مقاسة في " +
+                            "هذا العرض.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AppleTextSecondary,
+                        modifier = Modifier.padding(
+                            horizontal = 16.dp, vertical = 8.dp
+                        )
+                    )
+                    enabledProviders.isEmpty() -> Text(
+                        "لا مزوّد احتياطي مفعّل — فعّل واحدًا " +
+                            "مجانيًا من «المزوّدات المجانية» " +
+                            "ليتولى عند نفاد حصة Gemini.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AppleTextSecondary,
+                        modifier = Modifier.padding(
+                            horizontal = 16.dp, vertical = 8.dp
+                        )
+                    )
+                    else -> enabledProviders.forEach { uiState ->
+                        QuotaProviderRow(
+                            title = uiState.config.nameAr +
+                                " — " + uiState.status.labelAr +
+                                if (uiState.status ==
+                                    com.example.providers
+                                        .ProviderStatus
+                                        .QUOTA_COOLDOWN
+                                ) {
+                                    " حتى " + com.example.providers
+                                        .FreeProviders.quotaTimeAr(
+                                            uiState.state
+                                                .cooldownUntilMs,
+                                            now
+                                        )
+                                } else {
+                                    ""
+                                },
+                            detail = "محاولات اليوم: " +
+                                uiState.state.attemptsOn(now) +
+                                " (منها اختبار المفتاح) • " +
+                                "ناجحة إجمالًا: " +
+                                uiState.state.calls + " • " +
+                                lastQuotaAr(
+                                    uiState.state.lastQuotaMs, now
+                                ) +
+                                " • توكنات مُبلَّغة: " +
+                                if (uiState.state
+                                        .callsWithTokens == 0
+                                ) {
+                                    "غير مقاسة"
+                                } else {
+                                    formatCount(
+                                        uiState.state.totalTokens
+                                    )
+                                } +
+                                " • في سلسلة التبديل التلقائي " +
+                                "بترتيبها"
+                        )
+                    }
+                }
+                Text(
+                    "العدّادات أعداد وطوابع زمنية فقط على " +
+                        "هاتفك — بلا مفاتيح ولا محتوى مهام، " +
+                        "خارج النسخ الاحتياطي، وتشملها " +
+                        "«حذف كل بياناتي». عدّ اليوم يبدأ من " +
+                        "هذا الإصدار فلا أثر رجعي، وحصة " +
+                        "المزوّد نفسه عنده لا عندي: لا أعرف " +
+                        "المتبقي منها فلا أعرض رقمًا مخترعًا.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppleTextSecondary,
+                    modifier = Modifier.padding(
+                        horizontal = 16.dp, vertical = 8.dp
+                    )
+                )
+            }
         }
 
         item {
@@ -412,38 +544,6 @@ fun UsageScreen(
             }
         }
 
-        if (providerStates != null) {
-            item {
-                GroupedContainer(title = "المزوّدات المجانية الاحتياطية") {
-                        Text(
-                            "Gemini الأساسي في البطاقات أعلاه. " +
-                                "الاحتياطيون مجانيون بمفاتيحك: كلفة " +
-                                "صفر بلا فوترة، لكن حصصهم اليومية " +
-                                "محدودة وتتغير عند المزوّد.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AppleTextSecondary
-                        )
-                        providerStates.forEach { uiState ->
-                            UsageRow(
-                                uiState.config.nameAr + " — " +
-                                    uiState.status.labelAr,
-                                "نداءات ناجحة: " +
-                                    uiState.state.calls +
-                                    " — توكنات: " +
-                                    if (uiState.state
-                                            .callsWithTokens == 0
-                                    ) {
-                                        "غير مقاسة"
-                                    } else {
-                                        uiState.state.totalTokens
-                                            .toString()
-                                    }
-                            )
-                        }
-                    }
-            }
-        }
-
         item {
             GroupedContainer(title = "حدود القياس") {
                     Text(
@@ -461,7 +561,12 @@ fun UsageScreen(
                             "ومدة فقط على الجهاز، آخر عينات محدودة " +
                             "لكل مرحلة، وتشملها «حذف كل بياناتي». " +
                             "خطوات اللعب والمسارات المحلية خارج " +
-                            "حلقة الخطة لا تدخلها بعد.",
+                            "حلقة الخطة لا تدخلها بعد.\n" +
+                            "• عدّادات الحصص من إصدار 1.1.13: " +
+                            "محاولات الاحتياطي اليوم تشمل اختبار " +
+                            "المفتاح، ونداءات Gemini اليوم ما " +
+                            "أكمله فعلًا، والمتبقي من حصة كل " +
+                            "مزوّد عنده فلا يُعرض.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = AppleTextSecondary
                     )
@@ -469,6 +574,37 @@ fun UsageScreen(
         }
     }
 }
+
+/** صف مزوّد في بطاقة الحصص: عنوان حالة وسطر تفاصيل. */
+@Composable
+private fun QuotaProviderRow(title: String, detail: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Bold,
+            color = AppleTextPrimary
+        )
+        Text(
+            detail,
+            style = MaterialTheme.typography.bodyMedium,
+            color = AppleTextSecondary
+        )
+    }
+    GroupDivider()
+}
+
+private fun lastQuotaAr(lastQuotaMs: Long, nowMs: Long): String =
+    if (lastQuotaMs <= 0L) {
+        "لا نفاد حصة مسجل بعد"
+    } else {
+        "آخر نفاد حصة: " + com.example.providers.FreeProviders
+            .quotaTimeAr(lastQuotaMs, nowMs)
+    }
 
 @Composable
 private fun UsageRow(label: String, value: String, bold: Boolean = false) {

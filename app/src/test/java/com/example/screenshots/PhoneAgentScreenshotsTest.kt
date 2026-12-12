@@ -1279,15 +1279,77 @@ class PhoneAgentScreenshotsTest {
                             modelUsageCounter = counter,
                             actionLogRepository = repository,
                             modelUsageDailyStore = store,
-                            stepTimingStore = timingStore
+                            stepTimingStore = timingStore,
+                            // 1.1.13: حالات حصص مزروعة بشكل
+                            // حقيقي لبطاقة الاستعمال والحصص.
+                            providerStates = listOf(
+                                com.example.providers.ProviderUiState(
+                                    config = com.example.providers
+                                        .FreeProviders.PRESETS[0],
+                                    status = com.example.providers
+                                        .ProviderStatus.READY,
+                                    maskedKey = "",
+                                    state = com.example.providers
+                                        .ProviderRuntimeState(
+                                            calls = 23,
+                                            callsWithTokens = 20,
+                                            totalTokens = 31_400,
+                                            attemptsToday = 4,
+                                            attemptsDayStartMs =
+                                                com.example.data.ai
+                                                    .ModelUsageDaily
+                                                    .dayStartMs(
+                                                        System
+                                                            .currentTimeMillis()
+                                                    ),
+                                            lastQuotaMs = System
+                                                .currentTimeMillis() -
+                                                7_200_000L
+                                        )
+                                ),
+                                com.example.providers.ProviderUiState(
+                                    config = com.example.providers
+                                        .FreeProviders.PRESETS[1],
+                                    status = com.example.providers
+                                        .ProviderStatus
+                                        .QUOTA_COOLDOWN,
+                                    maskedKey = "",
+                                    state = com.example.providers
+                                        .ProviderRuntimeState(
+                                            cooldownUntilMs = System
+                                                .currentTimeMillis() +
+                                                600_000L,
+                                            calls = 9,
+                                            attemptsToday = 2,
+                                            attemptsDayStartMs =
+                                                com.example.data.ai
+                                                    .ModelUsageDaily
+                                                    .dayStartMs(
+                                                        System
+                                                            .currentTimeMillis()
+                                                    ),
+                                            lastQuotaMs = System
+                                                .currentTimeMillis() -
+                                                300_000L
+                                        )
+                                )
+                            ),
+                            geminiQuotaState = com.example.providers
+                                .GeminiQuotaState(
+                                    callsToday = 15,
+                                    lastQuotaMs = System
+                                        .currentTimeMillis() -
+                                        10_800_000L
+                                )
                         )
                     }
                 }
             }
         }
-        // التجميع الدائم يُحمَّل على IO — انتظر ظهور صف «اليوم».
+        // سجل الإجراءات يُحمَّل على IO — انتظر ظهور
+        // «إجراءات اليوم» في بطاقة الحصص أعلى الشاشة.
         composeRule.waitUntil(30_000) {
-            composeRule.onAllNodesWithText("اليوم — نداءات")
+            composeRule.onAllNodesWithText("إجراءات اليوم")
                 .fetchSemanticsNodes().isNotEmpty()
         }
         if (scrollToSpeed) {
@@ -1324,6 +1386,24 @@ class PhoneAgentScreenshotsTest {
     fun usageSpeedFont130() = usageShot(
         "usage-speed-font130", AliThemes.deepNight,
         fontScale = 1.3f, scrollToSpeed = true
+    )
+
+    // 1.1.13: بطاقة الاستعمال والحصص أعلى الشاشة —
+    // ثيمان متناقضان + خط 1.3.
+    @Test
+    fun usageQuotaCyberpunk() = usageShot(
+        "usage-quota-cyberpunk-dark", AliThemes.cyberpunkDark
+    )
+
+    @Test
+    fun usageQuotaIosLight() = usageShot(
+        "usage-quota-ios-light", AliThemes.iosLight
+    )
+
+    @Test
+    fun usageQuotaFont130() = usageShot(
+        "usage-quota-font130", AliThemes.deepNight,
+        fontScale = 1.3f
     )
 
     @Test

@@ -79,7 +79,8 @@ class ModelUsageCounter(
     private val onRecorded: ((
         purpose: ModelCallPurpose,
         usedFallback: Boolean,
-        tokens: ModelTokenUsage?
+        tokens: ModelTokenUsage?,
+        modelUsed: String
     ) -> Unit)? = null
 ) {
     private val perModelCalls = mutableMapOf<String, Int>()
@@ -125,7 +126,9 @@ class ModelUsageCounter(
         }
         // الحفظ الدائم اليومي: مرة واحدة لكل نداء منطقي، وأي فشل
         // فيه لا يكسر العدّ ولا العملية التي سجّلت النداء.
-        runCatching { onRecorded?.invoke(purpose, usedFallback, tokens) }
+        runCatching {
+            onRecorded?.invoke(purpose, usedFallback, tokens, modelUsed)
+        }
     }
 
     fun snapshot(): ModelUsageSnapshot = ModelUsageSnapshot(

@@ -577,7 +577,12 @@ fun PhoneAgentApp(
                                     stepTimingStore = appContainer
                                         .stepTimingStore,
                                     providerStates = appContainer
-                                        .providerStore.uiStates()
+                                        .providerStore.uiStates(),
+                                    geminiQuotaState = appContainer
+                                        .providerStore
+                                        .geminiQuotaState(
+                                            System.currentTimeMillis()
+                                        )
                                 )
                             }
                             composable(com.example.appmap.AppRoutes.RELIABILITY) {

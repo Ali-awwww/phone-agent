@@ -81,7 +81,7 @@ class PersistentUsageTest {
     fun `counter forwards each recorded call exactly once`() {
         val forwarded = mutableListOf<ModelCallPurpose>()
         val counter = ModelUsageCounter(
-            onRecorded = { purpose, _, _ -> forwarded.add(purpose) }
+            onRecorded = { purpose, _, _, _ -> forwarded.add(purpose) }
         )
         counter.recordCall("m", "سريع", false, ModelCallPurpose.PLANNING)
         counter.recordCall("m", "سريع", false, ModelCallPurpose.DECISION)

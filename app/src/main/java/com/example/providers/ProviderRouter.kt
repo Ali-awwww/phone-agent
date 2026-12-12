@@ -30,8 +30,17 @@ class ProviderRouter(
 
     /** بدء تهدئة الأساسي بعد نفاد حصته — عودة تلقائية بعدها. */
     fun startGeminiCooldown() {
-        store.setGeminiCooldown(clock() + FreeProviders.GEMINI_COOLDOWN_MS)
+        val now = clock()
+        store.recordGeminiQuota(now)
+        store.setGeminiCooldown(now + FreeProviders.GEMINI_COOLDOWN_MS)
     }
+
+    /** أقرب نهاية تهدئة مستقبلية معروفة (أساسي/احتياطي). */
+    private fun earliestRetryMs(nowMs: Long): Long? =
+        (listOf(store.geminiCooldownUntilMs()) +
+            store.configs().map { store.state(it.id).cooldownUntilMs })
+            .filter { it > nowMs }
+            .minOrNull()
 
     /** نجاح الأساسي ينهي تهدئته فورًا (عودة مثبتة لا منتظرة). */
     fun clearGeminiCooldown() {
@@ -54,14 +63,20 @@ class ProviderRouter(
             store.configs(), store::hasKey, store::state, clock()
         )
         check(chain.isNotEmpty()) {
-            "لا مزوّد احتياطي جاهز — تحقق من المفاتيح في «المزوّدات المجانية»."
+            // 1.1.13: التهدئة تُسمّى تهدئة لا مشكلة مفاتيح.
+            FreeProviders.noReadyProviderMessageAr(
+                statuses = store.uiStates(clock()).map { it.status },
+                earliestRetryMs = earliestRetryMs(clock()),
+                nowMs = clock()
+            )
         }
         onStatusUpdate?.invoke(
             "$switchReasonAr — أبدّل لمزوّد مجاني احتياطي " +
                 "(${chain.first().nameAr}) وأكمل نصيًا."
         )
         val failures = mutableListOf<String>()
-        for (config in chain) {
+        for ((index, config) in chain.withIndex()) {
+            val next = chain.getOrNull(index + 1)
             val key = store.keyFor(config.id)
             if (key == null) {
                 // مفتاح محفوظ تعذّر فكه (Keystore تغيّر): خطأ
@@ -98,6 +113,15 @@ class ProviderRouter(
                 // ثم تُجرَّب بقية السلسلة إن وجدت.
                 if (!FreeProviders.isSwitchable(e.kind)) {
                     onStatusUpdate?.invoke(e.message.orEmpty())
+                } else if (e.kind == ProviderErrorKind.QUOTA &&
+                    next != null
+                ) {
+                    // 1.1.13: من نفد ومن سيتولى — معلنًا قبل
+                    // تجربة التالي، لا فشل غامض ولا تبديل صامت.
+                    onStatusUpdate?.invoke(
+                        "نفدت حصة ${config.nameAr} المجانية " +
+                            "مؤقتًا — أجرّب ${next.nameAr} الآن."
+                    )
                 }
             } catch (e: Exception) {
                 val kind = FreeProviders.classifyThrowable(e)
@@ -111,8 +135,14 @@ class ProviderRouter(
             kind = ProviderErrorKind.TRANSIENT,
             providerNameAr = "المزوّدات الاحتياطية",
             httpStatus = null,
-            messageAr = "تعذّر إكمال النداء: $switchReasonAr، " +
-                "والاحتياطي لم ينجح — " + failures.joinToString("؛ ")
+            // 1.1.13: نفاد الكل برسالة صادقة وأقرب إعادة
+            // تجربة معروفة وخطوة تالية بلا دفع.
+            messageAr = FreeProviders.allExhaustedMessageAr(
+                switchReasonAr = switchReasonAr,
+                failuresAr = failures,
+                earliestRetryMs = earliestRetryMs(clock()),
+                nowMs = clock()
+            )
         )
     }
 

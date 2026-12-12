@@ -79,14 +79,46 @@ data class ProviderRuntimeState(
     val callsWithTokens: Int = 0,
     val promptTokens: Long = 0L,
     val candidatesTokens: Long = 0L,
-    val totalTokens: Long = 0L
+    val totalTokens: Long = 0L,
+    /**
+     * 1.1.13 شفافية الحصص: محاولات اليوم (نجاحًا وفشلًا،
+     * واختبار المفتاح منها) بيومها المحلي — يتصفّر العدّ
+     * عند تغيّر اليوم، ولا يُرجع بأثر رجعي لما قبل الإصدار.
+     */
+    val attemptsToday: Int = 0,
+    val attemptsDayStartMs: Long = 0L,
+    /** آخر نفاد حصة/429 مسجل، أو 0 إن لم يُسجَّل بعد. */
+    val lastQuotaMs: Long = 0L
 ) {
-    fun recordSuccess(tokens: ModelTokenUsage?, nowMs: Long): ProviderRuntimeState =
-        copy(
+    /** محاولات اليوم الحالي — صفر إن كان العدّ ليوم سابق. */
+    fun attemptsOn(nowMs: Long): Int =
+        if (attemptsDayStartMs ==
+            com.example.data.ai.ModelUsageDaily.dayStartMs(nowMs)
+        ) {
+            attemptsToday
+        } else {
+            0
+        }
+
+    private fun plusAttempt(nowMs: Long): Pair<Int, Long> {
+        val today = com.example.data.ai.ModelUsageDaily
+            .dayStartMs(nowMs)
+        return if (attemptsDayStartMs == today) {
+            attemptsToday + 1 to today
+        } else {
+            1 to today
+        }
+    }
+
+    fun recordSuccess(tokens: ModelTokenUsage?, nowMs: Long): ProviderRuntimeState {
+        val (attempts, dayStart) = plusAttempt(nowMs)
+        return copy(
             cooldownUntilMs = 0L,
             authError = false,
             lastSuccessMs = nowMs,
             lastErrorAr = "",
+            attemptsToday = attempts,
+            attemptsDayStartMs = dayStart,
             calls = calls + 1,
             callsWithTokens = callsWithTokens + if (tokens != null) 1 else 0,
             promptTokens = promptTokens + (tokens?.promptTokens ?: 0),
@@ -94,21 +126,32 @@ data class ProviderRuntimeState(
                 (tokens?.candidatesTokens ?: 0),
             totalTokens = totalTokens + (tokens?.totalTokens ?: 0)
         )
+    }
 
     fun recordFailure(
         kind: ProviderErrorKind,
         errorAr: String,
         nowMs: Long
-    ): ProviderRuntimeState = copy(
-        cooldownUntilMs = if (kind == ProviderErrorKind.QUOTA) {
-            nowMs + FreeProviders.PROVIDER_COOLDOWN_MS
-        } else {
-            cooldownUntilMs
-        },
-        authError = authError || kind == ProviderErrorKind.AUTH,
-        lastFailureMs = nowMs,
-        lastErrorAr = errorAr
-    )
+    ): ProviderRuntimeState {
+        val (attempts, dayStart) = plusAttempt(nowMs)
+        return copy(
+            cooldownUntilMs = if (kind == ProviderErrorKind.QUOTA) {
+                nowMs + FreeProviders.PROVIDER_COOLDOWN_MS
+            } else {
+                cooldownUntilMs
+            },
+            authError = authError || kind == ProviderErrorKind.AUTH,
+            lastFailureMs = nowMs,
+            lastErrorAr = errorAr,
+            attemptsToday = attempts,
+            attemptsDayStartMs = dayStart,
+            lastQuotaMs = if (kind == ProviderErrorKind.QUOTA) {
+                nowMs
+            } else {
+                lastQuotaMs
+            }
+        )
+    }
 }
 
 /** لقطة عرض مزوّد واحد في الشاشة والاستهلاك. */
@@ -119,6 +162,20 @@ data class ProviderUiState(
     val maskedKey: String,
     val state: ProviderRuntimeState
 )
+
+/**
+ * حالة حصة الأساسي Gemini لبطاقة «الاستعمال والحصص»
+ * (1.1.13): نداءات منطقية أكملها Gemini اليوم (من عدّاد
+ * الاستهلاك نفسه مرة واحدة لكل نداء)، وآخر نفاد حصة
+ * مسجل، ونهاية التهدئة إن كان فيها. أعداد وطوابع فقط.
+ */
+data class GeminiQuotaState(
+    val callsToday: Int = 0,
+    val lastQuotaMs: Long = 0L,
+    val cooldownUntilMs: Long = 0L
+) {
+    fun inCooldown(nowMs: Long): Boolean = cooldownUntilMs > nowMs
+}
 
 /** رد مزوّد احتياطي ناجح. */
 data class ProviderReply(
@@ -514,6 +571,103 @@ object FreeProviders {
         } else {
             ProviderErrorKind.PERMANENT
         }
+    }
+
+    /**
+     * النص الصريح لبطاقة الحصص (1.1.13): لا جدار دفع ولا
+     * حد إجراءات مدفوع أبدًا — الحدود الوحيدة حصص
+     * المزوّدين المجانية نفسها.
+     */
+    const val NO_PAID_LIMIT_AR =
+        "لا حد مدفوع هنا — الحدود الوحيدة حصص مزوّديك " +
+            "المجانية، وعند نفاد واحد أبدّل للتالي تلقائيًا " +
+            "وأقول لك من نفد ومن تولّى."
+
+    /** وقت قصير معزول الاتجاه: ساعة اليوم أو تاريخ وساعة. */
+    fun quotaTimeAr(
+        atMs: Long,
+        nowMs: Long,
+        timeZone: java.util.TimeZone =
+            java.util.TimeZone.getDefault()
+    ): String {
+        val sameDay = com.example.data.ai.ModelUsageDaily
+            .dayStartMs(atMs, timeZone) ==
+            com.example.data.ai.ModelUsageDaily
+                .dayStartMs(nowMs, timeZone)
+        val pattern = if (sameDay) "HH:mm" else "dd/MM HH:mm"
+        val format = java.text.SimpleDateFormat(
+            pattern, java.util.Locale.US
+        )
+        format.timeZone = timeZone
+        return "\u2066" + format.format(java.util.Date(atMs)) +
+            "\u2069"
+    }
+
+    /**
+     * رسالة نفاد الجميع الصادقة (1.1.13): من فشل ولماذا،
+     * وأقرب موعد إعادة تجربة معروف من التهدئات المسجلة
+     * إن وُجد (لا تخمين لتجدد حصة المزوّد نفسه)، والخطوة
+     * التالية — انتظار أو مزوّد مجاني آخر، لا دفع أبدًا.
+     */
+    fun allExhaustedMessageAr(
+        switchReasonAr: String,
+        failuresAr: List<String>,
+        earliestRetryMs: Long?,
+        nowMs: Long
+    ): String = buildString {
+        append("تعذّر إكمال النداء: ")
+        append(switchReasonAr)
+        append("، والاحتياطي لم ينجح")
+        if (failuresAr.isNotEmpty()) {
+            append(" — ")
+            append(failuresAr.joinToString("؛ "))
+        }
+        append(". ")
+        if (earliestRetryMs != null && earliestRetryMs > nowMs) {
+            append(
+                "أقرب إعادة تجربة معروفة عند " +
+                    quotaTimeAr(earliestRetryMs, nowMs) +
+                    " (نهاية تهدئة مسجلة؛ تجدد حصة المزوّد " +
+                    "نفسه عنده لا عندي). "
+            )
+        } else {
+            append("لا موعد تجدد معروف عندي. ")
+        }
+        append(
+            "الخطوة التالية: انتظر قليلًا وأعد المحاولة، أو " +
+                "فعّل/أضف مزوّدًا مجانيًا آخر من " +
+                "«المزوّدات المجانية» — لا حد مدفوع هنا."
+        )
+    }
+
+    /**
+     * سبب غياب أي احتياطي جاهز بلغة صادقة (1.1.13):
+     * التهدئة لا تُسمّى مشكلة مفاتيح، وخطأ المفتاح
+     * يُسمّى، وغياب المفتاح يُسمّى.
+     */
+    fun noReadyProviderMessageAr(
+        statuses: List<ProviderStatus>,
+        earliestRetryMs: Long?,
+        nowMs: Long
+    ): String = when {
+        statuses.any { it == ProviderStatus.QUOTA_COOLDOWN } ->
+            "لا مزوّد احتياطي جاهز الآن: الاحتياطي في " +
+                "تهدئة نفاد حصة" +
+                if (earliestRetryMs != null &&
+                    earliestRetryMs > nowMs
+                ) {
+                    " حتى " + quotaTimeAr(earliestRetryMs, nowMs)
+                } else {
+                    ""
+                } +
+                " — انتظر أو أضف مزوّدًا مجانيًا آخر من " +
+                "«المزوّدات المجانية»."
+        statuses.any { it == ProviderStatus.AUTH_ERROR } ->
+            "لا مزوّد احتياطي جاهز: مفتاح احتياطي مرفوض — " +
+                "راجعه في «المزوّدات المجانية»."
+        else ->
+            "لا مزوّد احتياطي جاهز — تحقق من المفاتيح في " +
+                "«المزوّدات المجانية»."
     }
 
     /** سبب تبديل بلغة علي — يُقال صراحة لا يُخفى. */

@@ -261,6 +261,55 @@ class ProviderStore(
         }
     }
 
+    // ---------- شفافية حصة Gemini (1.1.13) ----------
+    // أعداد وطوابع فقط في ملف المزوّدات نفسه: خارج النسخ
+    // الاحتياطي، وتشملها «حذف كل بياناتي» مع الملف كله.
+
+    /** نفاد حصة Gemini مسجل مع بدء تهدئته. */
+    fun recordGeminiQuota(nowMs: Long) {
+        prefs.edit {
+            putLong(KEY_GEMINI_LAST_QUOTA, nowMs)
+        }
+    }
+
+    /**
+     * نداء منطقي أكمله Gemini اليوم — يُستدعى مرة واحدة
+     * لكل نداء من مستمع عدّاد الاستهلاك، فلا عدّ مزدوج.
+     */
+    fun recordGeminiLogicalCall(nowMs: Long) {
+        val today = com.example.data.ai.ModelUsageDaily
+            .dayStartMs(nowMs)
+        val sameDay = prefs.getLong(KEY_GEMINI_CALLS_DAY, 0L) ==
+            today
+        prefs.edit {
+            putLong(KEY_GEMINI_CALLS_DAY, today)
+            putInt(
+                KEY_GEMINI_CALLS_TODAY,
+                if (sameDay) {
+                    prefs.getInt(KEY_GEMINI_CALLS_TODAY, 0) + 1
+                } else {
+                    1
+                }
+            )
+        }
+    }
+
+    fun geminiQuotaState(nowMs: Long): GeminiQuotaState {
+        val today = com.example.data.ai.ModelUsageDaily
+            .dayStartMs(nowMs)
+        return GeminiQuotaState(
+            callsToday = if (
+                prefs.getLong(KEY_GEMINI_CALLS_DAY, 0L) == today
+            ) {
+                prefs.getInt(KEY_GEMINI_CALLS_TODAY, 0)
+            } else {
+                0
+            },
+            lastQuotaMs = prefs.getLong(KEY_GEMINI_LAST_QUOTA, 0L),
+            cooldownUntilMs = geminiCooldownUntilMs()
+        )
+    }
+
     // ---------- تخزين داخلي ----------
 
     private fun savedConfigs(): List<FreeProviderConfig> {
@@ -328,7 +377,11 @@ class ProviderStore(
                     callsWithTokens = state.optInt("callsWithTokens"),
                     promptTokens = state.optLong("promptTokens"),
                     candidatesTokens = state.optLong("candidatesTokens"),
-                    totalTokens = state.optLong("totalTokens")
+                    totalTokens = state.optLong("totalTokens"),
+                    attemptsToday = state.optInt("attemptsToday"),
+                    attemptsDayStartMs =
+                        state.optLong("attemptsDayStartMs"),
+                    lastQuotaMs = state.optLong("lastQuotaMs")
                 )
             }
         }.getOrDefault(emptyMap())
@@ -350,6 +403,12 @@ class ProviderStore(
                     .put("promptTokens", state.promptTokens)
                     .put("candidatesTokens", state.candidatesTokens)
                     .put("totalTokens", state.totalTokens)
+                    .put("attemptsToday", state.attemptsToday)
+                    .put(
+                        "attemptsDayStartMs",
+                        state.attemptsDayStartMs
+                    )
+                    .put("lastQuotaMs", state.lastQuotaMs)
             )
         }
         prefs.edit {
@@ -371,5 +430,11 @@ class ProviderStore(
         private const val KEY_KEYS = "keys_encrypted"
         private const val KEY_STATES = "states"
         private const val KEY_GEMINI_COOLDOWN = "gemini_cooldown_until"
+        private const val KEY_GEMINI_LAST_QUOTA =
+            "gemini_last_quota_ms"
+        private const val KEY_GEMINI_CALLS_TODAY =
+            "gemini_calls_today"
+        private const val KEY_GEMINI_CALLS_DAY =
+            "gemini_calls_day_start"
     }
 }
