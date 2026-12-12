@@ -53,7 +53,7 @@ object DeleteAllDataPolicy {
         "النسخ الاحتياطية المحلية داخل التطبيق",
         "عينات كلمة التنبيه وسلة ملفات الوكيل والتسجيلات المؤقتة",
         "كل الإعدادات والثيم والقفل وساعات الهدوء — تعود للافتراضي",
-        "تقارير التطبيقات واستهلاك النموذج وعدّادات الحصص وأسباب فشل المهام وملخصات الليل"
+        "تقارير التطبيقات واستهلاك النموذج وعدّادات الحصص وأسباب فشل المهام ومدد عمل البطارية وملخصات الليل"
     )
 
     /** جرد مصرّح بما لا يملكه التطبيق فلا يصله الحذف. */
@@ -86,6 +86,7 @@ object DeleteAllDataPolicy {
         "data_retention",
         "wakeel_app_lock",
         "wakeel_auto_backup",
+        "wakeel_battery_runtime",
         "wakeel_chat_ui_settings",
         "wakeel_execution_arrow_settings",
         "wakeel_first_minutes",

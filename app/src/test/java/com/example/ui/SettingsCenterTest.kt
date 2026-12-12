@@ -56,12 +56,15 @@ class SettingsCenterTest {
         assertEquals(
             6, SettingsCenterCatalog.filter("").size
         )
+        // 1.1.20: بطارية تصل لموثوقية الخلفية وبطاقة
+        // «بطاريتي» في الاستهلاك معًا.
         val battery = SettingsCenterCatalog.filter("بطاريه")
-        assertEquals(1, battery.size)
-        assertEquals("الحالة والصحة", battery.single().titleAr)
         assertEquals(
-            SettingsCenterAction.RELIABILITY,
-            battery.single().items.single().action
+            setOf(
+                SettingsCenterAction.RELIABILITY,
+                SettingsCenterAction.USAGE
+            ),
+            battery.flatMap { it.items }.map { it.action }.toSet()
         )
         // عنوان المجموعة نفسه قابل للبحث.
         val privacy = SettingsCenterCatalog.filter("خصوصية")

@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.example.data.ai.ActionLogStat
 import com.example.data.ai.ActionLogStats
 import com.example.data.ai.DailyUsageRecord
@@ -72,8 +73,39 @@ fun UsageScreen(
     modelUsageDailyStore: ModelUsageDailyStore,
     stepTimingStore: com.example.executor.StepTimingStore? = null,
     providerStates: List<com.example.providers.ProviderUiState>? = null,
-    geminiQuotaState: com.example.providers.GeminiQuotaState? = null
+    geminiQuotaState: com.example.providers.GeminiQuotaState? = null,
+    // 1.1.20: لقطة بطاقة «بطاريتي» — null يعني قراءة حقيقية
+    // من المخزن وحالة الخدمتين، واللقطات تزرعها بشكل حقيقي.
+    batterySnapshot: com.example.system.BatterySnapshot? = null
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val battery = remember(batterySnapshot) {
+        batterySnapshot ?: run {
+            val now = System.currentTimeMillis()
+            val store = com.example.system.BatteryRuntimeStore(context)
+            val taskSince = com.example.service
+                .TaskExecutionService.runningSinceMs
+            val wakeSince = com.example.wakeword
+                .WakeWordService.listeningSinceMs
+            com.example.system.BatterySnapshot(
+                taskRunningSinceMs = taskSince,
+                wakeListeningSinceMs = wakeSince,
+                taskTodayMs = store.todayCompletedMs(
+                    com.example.system.BatterySource.TASK_SERVICE, now
+                ) + (taskSince?.let {
+                    com.example.system.BatteryRuntimePolicy
+                        .todayPortionMs(it, now, now)
+                } ?: 0L),
+                wakeTodayMs = store.todayCompletedMs(
+                    com.example.system.BatterySource.WAKE_LISTENING, now
+                ) + (wakeSince?.let {
+                    com.example.system.BatteryRuntimePolicy
+                        .todayPortionMs(it, now, now)
+                } ?: 0L),
+                nowMs = now
+            )
+        }
+    }
     val snapshot = remember { modelUsageCounter.snapshot() }
     var logStats by remember { mutableStateOf<ActionLogStats?>(null) }
     var taskStepStats by remember { mutableStateOf<TaskStepStats?>(null) }
@@ -356,6 +388,102 @@ fun UsageScreen(
                             )
                         )
                     }
+                }
+            }
+        }
+
+        // 1.1.20: بطاريتي — ما يعمل الآن ومدة عمل كل مصدر
+        // اليوم، مدد مقاسة فقط بلا نسبة مخترعة.
+        item {
+            GroupedContainer(title = "بطاريتي — ما يعمل وكم عمل اليوم") {
+                if (battery.nothingRunning) {
+                    UsageRow(
+                        "يعمل الآن",
+                        "لا شيء — لا خدمة تنفيذ ولا استماع",
+                        bold = true
+                    )
+                } else {
+                    battery.taskRunningSinceMs?.let { since ->
+                        UsageRow(
+                            "يعمل الآن — خدمة تنفيذ مهمة",
+                            "منذ " + com.example.system
+                                .BatteryRuntimePolicy
+                                .formatDurationAr(battery.nowMs - since),
+                            bold = true
+                        )
+                    }
+                    battery.wakeListeningSinceMs?.let { since ->
+                        UsageRow(
+                            "يعمل الآن — استماع كلمة التنبيه",
+                            "منذ " + com.example.system
+                                .BatteryRuntimePolicy
+                                .formatDurationAr(battery.nowMs - since),
+                            bold = true
+                        )
+                    }
+                }
+                GroupDivider()
+                UsageRow(
+                    "خدمة تنفيذ مهام اليوم",
+                    com.example.system.BatteryRuntimePolicy
+                        .formatDurationAr(battery.taskTodayMs)
+                )
+                UsageRow(
+                    "استماع كلمة التنبيه اليوم",
+                    com.example.system.BatteryRuntimePolicy
+                        .formatDurationAr(battery.wakeTodayMs)
+                )
+                battery.adviceAr?.let { advice ->
+                    GroupDivider()
+                    Text(
+                        advice,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = AppleTextPrimary,
+                        modifier = Modifier.padding(
+                            horizontal = 16.dp, vertical = 8.dp
+                        )
+                    )
+                }
+                GroupDivider()
+                Text(
+                    "هذه مدد عمل مقاسة على هاتفك، لا نسبة " +
+                        "بطارية: النسبة الحقيقية يحسبها نظام " +
+                        "الهاتف وحده وتظهر في صفحة التطبيق " +
+                        "بإعدادات النظام. لا قفل استيقاظ في " +
+                        "التطبيق، وخدمة التنفيذ تعمل أثناء " +
+                        "مهمة فقط وتُوقَف بإعلان إن صمتت " +
+                        "نصف ساعة بلا تقدم. مدة جارية يقطعها " +
+                        "موت العملية لا تُحسب، فلا رقم وهمي. " +
+                        "المدد خارج النسخ الاحتياطي وتشملها " +
+                        "«حذف كل بياناتي».",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppleTextSecondary,
+                    modifier = Modifier.padding(
+                        horizontal = 16.dp, vertical = 8.dp
+                    )
+                )
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                android.content.Intent(
+                                    android.provider.Settings
+                                        .ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    ("package:" +
+                                        context.packageName).toUri()
+                                )
+                            )
+                        }
+                    },
+                    shape = com.ali.theme.aliButtonShape(),
+                    border = com.ali.theme.aliAccentBorder(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .testTag("battery_system_settings_button")
+                ) {
+                    Text("نسبة البطارية الحقيقية من إعدادات النظام")
                 }
             }
         }

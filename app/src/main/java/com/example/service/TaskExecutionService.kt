@@ -25,7 +25,67 @@ import com.example.R
  */
 class TaskExecutionService : Service() {
 
+    private val idleHandler =
+        android.os.Handler(android.os.Looper.getMainLooper())
+
+    /**
+     * حارس خمول معلن (1.1.20): خدمة تنفيذ بلا أي نشاط
+     * تقدم نصف ساعة علقة لا عمل، فتُوقَف الخدمة ويُعلَن
+     * ذلك بإشعار وسجل — لا إيقاف صامت. التنفيذ نفسه في
+     * الـ ViewModel ولا يُلغى من هنا.
+     */
+    private val idleCheck = object : Runnable {
+        override fun run() {
+            val now = System.currentTimeMillis()
+            if (!isRunning) return
+            if (com.example.system.BatteryRuntimePolicy
+                    .shouldStopIdleTaskService(lastActivityMs, now)
+            ) {
+                android.util.Log.w(
+                    "TaskExecutionService",
+                    "Idle stop: no progress activity for " +
+                        "${now - lastActivityMs}ms"
+                )
+                notifyIdleStop()
+                stop(applicationContext)
+                return
+            }
+            idleHandler.postDelayed(this, IDLE_CHECK_MS)
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        idleHandler.removeCallbacks(idleCheck)
+        super.onDestroy()
+    }
+
+    private fun notifyIdleStop() {
+        ensureChannel()
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            this, NOTIFICATION_ID + 2, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("أوقفت خدمة التنفيذ")
+            .setContentText(
+                "لا تقدم منذ نصف ساعة فأوقفت الخدمة الأمامية " +
+                    "توفيرًا للبطارية — افتح الوكيل لترى حالة المهمة."
+            )
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        getSystemService(NotificationManager::class.java)
+            ?.notify(NOTIFICATION_ID + 2, notification)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -50,6 +110,8 @@ class TaskExecutionService : Service() {
         val title = intent?.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }
             ?: "الوكيل ينفّذ مهمة"
         ensureChannel()
+        idleHandler.removeCallbacks(idleCheck)
+        idleHandler.postDelayed(idleCheck, IDLE_CHECK_MS)
         val notification = buildNotification(title)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
@@ -130,9 +192,23 @@ class TaskExecutionService : Service() {
         @Volatile
         private var lastUpdateText: String? = null
 
+        /** آخر نشاط تقدم فعلي (لا آخر نشر إشعار مخنوق). */
+        @Volatile
+        private var lastActivityMs = 0L
+
+        /** بدء الفترة الجارية لقياس البطارية، أو null واقفة. */
+        @Volatile
+        var runningSinceMs: Long? = null
+            private set
+
+        private const val IDLE_CHECK_MS = 60_000L
+
         fun start(context: Context, titleAr: String) {
+            val now = System.currentTimeMillis()
+            if (!isRunning) runningSinceMs = now
             isRunning = true
-            lastUpdateMs = System.currentTimeMillis()
+            lastUpdateMs = now
+            lastActivityMs = now
             lastUpdateText = titleAr
             runCatching {
                 val intent = Intent(context, TaskExecutionService::class.java)
@@ -147,6 +223,7 @@ class TaskExecutionService : Service() {
         fun update(context: Context, titleAr: String) {
             if (!isRunning) return
             val now = System.currentTimeMillis()
+            lastActivityMs = now
             if (!com.example.system.NotificationUpdateThrottle.shouldUpdate(
                     lastUpdateMs, now, lastUpdateText, titleAr
                 )
@@ -162,6 +239,16 @@ class TaskExecutionService : Service() {
         }
 
         fun stop(context: Context) {
+            val since = runningSinceMs
+            if (since != null) {
+                com.example.system.BatteryRuntimeStore(context)
+                    .recordCompleted(
+                        com.example.system.BatterySource.TASK_SERVICE,
+                        since,
+                        System.currentTimeMillis()
+                    )
+            }
+            runningSinceMs = null
             isRunning = false
             lastUpdateText = null
             runCatching {

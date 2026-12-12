@@ -50,10 +50,18 @@ class WakeWordService : Service() {
             val intent = Intent(context, WakeWordService::class.java).setAction(ACTION_STOP)
             context.startService(intent)
         }
+
+        /** بدء الاستماع الجاري لقياس البطارية، أو null واقف. */
+        @Volatile
+        var listeningSinceMs: Long? = null
+            private set
     }
 
     private lateinit var preferences: WakeWordPreferences
     private var detector: WakeWordDetector? = null
+
+    /** جلسة استماع حقيقية جارية (كاشف بدأ فعلًا). */
+    private var sessionActive = false
 
     override fun onCreate() {
         super.onCreate()
@@ -114,24 +122,44 @@ class WakeWordService : Service() {
             stopSelf()
             return
         }
+        // إعادة بدء (تغيير حساسية مثلًا) تُغلق الكاشف القديم
+        // أولًا: قبل 1.1.20 كان بدء ثانٍ يترك كاشفًا قديمًا
+        // يمسك الميكروفون ويستهلك بلا مرجع يوقفه.
+        stopDetector()
         val modelsDir = File(filesDir, "wakeword")
         val d = OpenWakeWordDetector(
             modelsDir,
             scoreThreshold = preferences.sensitivity().threshold
         )
         detector = d
-        preferences.recordStarted()
         val started = d.start { onWakeDetected() }
         if (!started) {
             // NO_MODEL (or mic error): do NOT hold the microphone for a
             // detector that cannot detect. The UI shows the state.
+            detector = null
             stopSelf()
+            return
         }
+        sessionActive = true
+        listeningSinceMs = System.currentTimeMillis()
+        preferences.recordStarted()
     }
 
     private fun stopDetector() {
         detector?.stop()
         detector = null
+        if (!sessionActive) return
+        sessionActive = false
+        val since = listeningSinceMs
+        listeningSinceMs = null
+        if (since != null) {
+            com.example.system.BatteryRuntimeStore(this)
+                .recordCompleted(
+                    com.example.system.BatterySource.WAKE_LISTENING,
+                    since,
+                    System.currentTimeMillis()
+                )
+        }
         preferences.recordStopped()
     }
 

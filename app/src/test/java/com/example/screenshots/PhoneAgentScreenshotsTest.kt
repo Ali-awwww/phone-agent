@@ -1193,7 +1193,8 @@ class PhoneAgentScreenshotsTest {
         theme: AliThemeData,
         fontScale: Float = 1f,
         scrollToSpeed: Boolean = false,
-        scrollToFailure: Boolean = false
+        scrollToFailure: Boolean = false,
+        scrollToBattery: Boolean = false
     ) {
         // قاعدة البيانات تبقى بين اختبارات اللقطة: امسح قبل الزرع
         // حتى لا تتضاعف الإجراءات بين الثيمين.
@@ -1396,6 +1397,19 @@ class PhoneAgentScreenshotsTest {
                                     lastQuotaMs = System
                                         .currentTimeMillis() -
                                         10_800_000L
+                                ),
+                            // 1.1.20: استماع جارٍ منذ ساعتين
+                            // وربع ومدد يوم حقيقية الشكل.
+                            batterySnapshot = com.example.system
+                                .BatterySnapshot(
+                                    taskRunningSinceMs = null,
+                                    wakeListeningSinceMs = System
+                                        .currentTimeMillis() -
+                                        8_100_000L,
+                                    taskTodayMs = 1_500_000L,
+                                    wakeTodayMs = 11_700_000L,
+                                    nowMs = System
+                                        .currentTimeMillis()
                                 )
                         )
                     }
@@ -1421,6 +1435,14 @@ class PhoneAgentScreenshotsTest {
                 .performScrollToNode(
                     androidx.compose.ui.test.hasText(
                         "مراحل مقاسة على هاتفك", substring = true
+                    )
+                )
+        }
+        if (scrollToBattery) {
+            composeRule.onNodeWithTag("usage_screen")
+                .performScrollToNode(
+                    androidx.compose.ui.test.hasText(
+                        "استماع كلمة التنبيه اليوم", substring = true
                     )
                 )
         }
@@ -1487,6 +1509,25 @@ class PhoneAgentScreenshotsTest {
     fun usageFailureFont130() = usageShot(
         "usage-failure-font130", AliThemes.deepNight,
         fontScale = 1.3f, scrollToFailure = true
+    )
+
+    // 1.1.20: بطاقة بطاريتي — ثيمان متناقضان + خط 1.3.
+    @Test
+    fun usageBatteryCyberpunk() = usageShot(
+        "usage-battery-cyberpunk-dark", AliThemes.cyberpunkDark,
+        scrollToBattery = true
+    )
+
+    @Test
+    fun usageBatteryIosLight() = usageShot(
+        "usage-battery-ios-light", AliThemes.iosLight,
+        scrollToBattery = true
+    )
+
+    @Test
+    fun usageBatteryFont130() = usageShot(
+        "usage-battery-font130", AliThemes.deepNight,
+        fontScale = 1.3f, scrollToBattery = true
     )
 
     @Test
