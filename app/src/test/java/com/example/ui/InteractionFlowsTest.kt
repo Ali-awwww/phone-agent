@@ -21,6 +21,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -851,12 +852,17 @@ class InteractionFlowsTest {
             "مراحل مقاسة على هاتفك", substring = true
         ).assertExists()
         // وسيط النموذج 2.4 ث من العينات المزروعة، لا رقم مخترع.
-        composeRule.onNodeWithText(
+        composeRule.onAllNodesWithText(
             "نداء النموذج", substring = true
-        ).assertExists()
+        )[0].assertExists()
+        // 1.1.14: أبطأ مرحلة تُسمّى بخطوتها العملية.
         composeRule.onNodeWithText(
-            "2.4", substring = true
+            "أبطأ مرحلة مقاسة على هاتفك: نداء النموذج",
+            substring = true
         ).assertExists()
+        composeRule.onAllNodesWithText(
+            "2.4", substring = true
+        )[0].assertExists()
         composeRule.onNodeWithText(
             "ملاحظة الشاشة", substring = true
         ).assertExists()

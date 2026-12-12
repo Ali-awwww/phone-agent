@@ -253,6 +253,40 @@ data class ScreenSnapshot(
         }
     }
 
+    /**
+     * 1.1.14 حمولة قرار أخف بلا فقد معلومة: قائمة العناصر
+     * المرقّمة تحمل التسميات نفسها، فتكرارها في «النصوص
+     * الظاهرة/الأزرار» توكنات مدفوعة مرتين وانتظار نموذج
+     * أطول. هنا تبقى الحزمة وحقول الإدخال والتحذير، ونصوص
+     * ظاهرة ليست في المرقّمة فقط. بلا مرقّمة = النص الكامل.
+     */
+    fun toDecisionPromptText(indexedLabels: Set<String>): String {
+        if (indexedLabels.isEmpty()) return toCompactPromptText()
+        val pkg = packageName.ifBlank { "غير معروف" }
+        val extraTexts = visibleTexts
+            .filter { it.isNotBlank() && it !in indexedLabels }
+            .distinct().take(35)
+            .map { com.example.security.SensitiveDataScrubber.scrub(it) }
+        val inputs = editableHints.take(10)
+            .map { com.example.security.SensitiveDataScrubber.scrub(it) }
+        return buildString {
+            appendLine("التطبيق الحالي: $pkg")
+            if (extraTexts.isNotEmpty()) {
+                appendLine(
+                    "نصوص ظاهرة إضافية: " +
+                        extraTexts.joinToString(" | ")
+                )
+            }
+            appendLine(
+                "حقول الإدخال: " +
+                    inputs.joinToString(" | ").ifBlank { "لا يوجد" }
+            )
+            if (hasSensitiveSecurityField) {
+                appendLine("تحذير أمان: توجد حقول كلمة مرور أو بصمة أو دفع على الشاشة.")
+            }
+        }
+    }
+
     fun toMinimalPrivacyPromptText(): String {
         val pkg = packageName.ifBlank { "غير معروف" }
         val buttons = clickableLabels.take(6)

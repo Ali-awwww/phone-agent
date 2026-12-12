@@ -37,6 +37,8 @@ import com.example.organizer.InstalledAppInfo
 import com.example.policy.AgentPolicy
 import com.example.policy.GateApprovalToken
 import com.example.policy.SensitiveActionGate
+import com.example.model.ScreenSnapshot
+import com.example.service.GameScreenObservation
 import com.example.service.ScreenStateBridge
 import com.example.verifier.ScreenVerifier
 import kotlinx.coroutines.delay
@@ -51,7 +53,11 @@ data class StepExecutionOutcome(
     val canUndo: Boolean = false,
     val undoPayload: String? = null,
     val rolledBack: Boolean = false,
-    val unableToVerify: Boolean = verification.status == StepVerificationStatus.UNABLE_TO_VERIFY
+    val unableToVerify: Boolean = verification.status == StepVerificationStatus.UNABLE_TO_VERIFY,
+    // 1.1.14: رصد ما بعد الخطوة المفصّل نفسه الذي تحقق به
+    // المنفّذ — حلقة الخطة تعيد استخدامه لتحققها وقرار
+    // التالية بدل التقاط شجرة ثانٍ. null عند رفض مبكر.
+    val afterObservation: GameScreenObservation? = null
 )
 
 /**
@@ -177,7 +183,11 @@ class CommandExecutor(
         approvalToken: GateApprovalToken? = null,
         // معرّف تشغيل المهمة (خطة واحدة) لربط سجل الخطوة بمهمتها
         // وقياس متوسط الخطوات — null خارج تنفيذ خطة.
-        taskId: String? = null
+        taskId: String? = null,
+        // 1.1.14: لقطة قبل الخطوة التقطتها الحلقة للتو
+        // (حارس الرصد الحديث) — إعادة استخدامها بدل التقاط
+        // شجرة مكرر. null = التقاط جديد كالسابق.
+        preSnapshot: ScreenSnapshot? = null
     ): StepExecutionOutcome {
         // 0. فحص بوابة الموافقة والسياسة الموحّدة في طبقة التنفيذ قبل أي خطوة
         val gateResult = sensitiveActionGate.authorizeStep(
@@ -217,7 +227,8 @@ class CommandExecutor(
             )
         }
 
-        val preSnapshot = ScreenStateBridge.getService()?.captureCurrentScreen()
+        val preSnapshot = preSnapshot
+            ?: ScreenStateBridge.getService()?.captureCurrentScreen()
             ?: ScreenStateBridge.latestSnapshot.value
 
         // 1. طبقة التحقق الإجبارية قبل التنفيذ: عدم الثقة العمياء بـ Gemini
@@ -314,7 +325,11 @@ class CommandExecutor(
                 delay(850L)
             }
         }
-        val postSnapshot = ScreenStateBridge.getService()?.captureCurrentScreen()
+        // 1.1.14: رصد مفصّل واحد لما بعد الخطوة يخدم تحقق
+        // المنفّذ هنا وتحقق الحلقة وقرار التالية هناك.
+        val afterObservation = ScreenStateBridge.getService()
+            ?.captureDetailedScreenForGame()
+        val postSnapshot = afterObservation?.snapshot
             ?: ScreenStateBridge.latestSnapshot.value
 
         val verification = screenVerifier.verifyAfterStep(
@@ -408,7 +423,8 @@ class CommandExecutor(
             canUndo = canUndo && (overallSuccess || isUnableToVerify),
             undoPayload = undoPayload,
             rolledBack = rolledBack,
-            unableToVerify = isUnableToVerify
+            unableToVerify = isUnableToVerify,
+            afterObservation = afterObservation
         )
     }
 

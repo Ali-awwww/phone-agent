@@ -5267,7 +5267,13 @@ class CommandsViewModel(
             if (isOwnOverlay) {
                 appendLine("الشاشة الحالية هي شاشة Agent ai نفسه — لا عناصر تطبيق آخر ظاهرة.")
             } else {
-                appendLine(snapshot.toCompactPromptText())
+                // 1.1.14: بلا تكرار تسميات المرقّمة في الملخص.
+                appendLine(
+                    snapshot.toDecisionPromptText(
+                        effectiveObservation.indexedElements()
+                            .map { it.label }.toSet()
+                    )
+                )
             }
             if (taskState != null) appendLine(taskState.toPromptText())
             if (staleRedecision) {
@@ -5789,6 +5795,9 @@ class CommandsViewModel(
                     // الحارس نفسه خط أساس التحقق قبل/بعد، فلا
                     // التقاط إضافي في المسار الطبيعي.
                     var guardBeforeSnapshot: ScreenSnapshot? = null
+                    var guardObservationKept:
+                        com.example.service.GameScreenObservation? =
+                        null
                     if (com.example.executor.FreshObservationGuard
                             .isGuarded(step.actionType.name)
                     ) {
@@ -5796,6 +5805,7 @@ class CommandsViewModel(
                             .getService()
                             ?.captureDetailedScreenForGame()
                         guardBeforeSnapshot = guardObservation?.snapshot
+                        guardObservationKept = guardObservation
                         val freshVerdict = com.example.executor
                             .FreshObservationGuard.decide(
                                 actionName = step.actionType.name,
@@ -6000,7 +6010,9 @@ class CommandsViewModel(
                             val cy = (dm.heightPixels * coordParts[1]!! / 100f).toInt()
                             android.graphics.Rect(cx - 24, cy - 24, cx + 24, cy + 24)
                         } else if (step.targetQueryOrText.trim().lowercase().startsWith("index:")) {
-                            val observation = service?.captureDetailedScreenForGame()
+                            // 1.1.14: رصد الحارس للتو — لا التقاط مكرر.
+                            val observation = guardObservationKept
+                                ?: service?.captureDetailedScreenForGame()
                             val bound = com.example.game.PlayModeGates.resolveIndexElement(
                                 observation, step.targetQueryOrText
                             )
@@ -6064,17 +6076,22 @@ class CommandsViewModel(
                     val beforeSnapshot = guardBeforeSnapshot
                         ?: ScreenStateBridge.getService()
                             ?.captureCurrentScreen()
-                    recordStepPhase(
-                        com.example.executor.StepPhase.OBSERVE,
-                        observeBeforeStartedMs
-                    )
+                    // 1.1.14: عينة ملاحظة عند التقاط فعلي فقط —
+                    // إعادة الاستخدام ليست ملاحظة بصفر مللي.
+                    if (guardBeforeSnapshot == null) {
+                        recordStepPhase(
+                            com.example.executor.StepPhase.OBSERVE,
+                            observeBeforeStartedMs
+                        )
+                    }
                     val executeStartedMs =
                         android.os.SystemClock.elapsedRealtime()
                     val outcome = commandExecutor.executeStep(
                         step = steps[index],
                         installedApps = installed,
                         approvalToken = stepApprovalToken,
-                        taskId = taskRunId
+                        taskId = taskRunId,
+                        preSnapshot = beforeSnapshot
                     )
                     recordStepPhase(
                         com.example.executor.StepPhase.EXECUTE,
@@ -6154,8 +6171,10 @@ class CommandsViewModel(
                     // طازجة لقرار الخطوة التالية بدل التقاط ثانٍ.
                     val verifyStartedMs =
                         android.os.SystemClock.elapsedRealtime()
-                    val afterObservation = ScreenStateBridge.getService()
-                        ?.captureDetailedScreenForGame()
+                    // 1.1.14: رصد المنفّذ لما بعد الخطوة نفسه.
+                    val afterObservation = outcome.afterObservation
+                        ?: ScreenStateBridge.getService()
+                            ?.captureDetailedScreenForGame()
                     val afterSnapshot = afterObservation?.snapshot
                     val afterObservedAtMs =
                         android.os.SystemClock.elapsedRealtime()

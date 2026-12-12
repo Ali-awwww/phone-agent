@@ -500,8 +500,10 @@ fun UsageScreen(
                                         .typography.bodyLarge,
                                     fontWeight = if (
                                         stat.phase ==
-                                        com.example.executor
-                                            .StepPhase.MODEL
+                                        com.example.executor.StepTiming
+                                            .slowestPhase(
+                                                stepPhaseStats
+                                            )?.phase
                                     ) {
                                         FontWeight.Bold
                                     } else {
@@ -527,6 +529,21 @@ fun UsageScreen(
                             }
                             GroupDivider()
                         }
+                        // 1.1.14: أبطأ مرحلة مقاسة وخطوتها.
+                        Text(
+                            com.example.executor.StepTiming
+                                .slowestAdviceAr(
+                                    com.example.executor.StepTiming
+                                        .slowestPhase(stepPhaseStats)
+                                ),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = AppleTextPrimary,
+                            modifier = Modifier.padding(
+                                horizontal = 16.dp, vertical = 8.dp
+                            )
+                        )
+                        GroupDivider()
                         Text(
                             "آخر ${com.example.executor.StepTiming.MAX_SAMPLES_PER_PHASE} " +
                                 "عينة لكل مرحلة من مهامك الفعلية. " +

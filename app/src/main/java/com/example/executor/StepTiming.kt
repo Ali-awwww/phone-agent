@@ -58,6 +58,62 @@ object StepTiming {
     fun simulatedTreeCapturesPerDecidedStep(reuse: Boolean): Int =
         if (reuse) 2 else 3
 
+    /**
+     * 1.1.14 قياس محاكى مصرّح: التقاطات شجرة كاملة في خطوة
+     * محروسة بسهم مرئي وهدف مرقّم — قبل: حارس + سهم + قبل
+     * المنفّذ + داخل النقر + بعد المنفّذ + تحقق الحلقة = 6.
+     * بعد: حارس (يخدم السهم وقبل المنفّذ) + داخل النقر +
+     * بعد المنفّذ (يخدم تحقق الحلقة وقرار التالية) = 3.
+     * النقر الداخلي يبقى: يحلّ الهدف من شجرة لحظة اللمس.
+     */
+    fun simulatedTreeCapturesPerGuardedStep(reuse: Boolean): Int =
+        if (reuse) 3 else 6
+
+    /** أقل عينات قبل تسمية أبطأ مرحلة — عينة أو اثنتان صدفة. */
+    const val MIN_SAMPLES_FOR_SLOWEST = 3
+
+    /**
+     * أبطأ مرحلة مقاسة فعلًا على هاتف علي (بالوسيط، لا
+     * المتوسط الذي تجرّه قيمة شاذة)، أو null إن لم تكفِ
+     * العينات — لا تسمية بلا قياس.
+     */
+    fun slowestPhase(stats: List<StepPhaseStats>): StepPhaseStats? =
+        stats.filter { it.samples >= MIN_SAMPLES_FOR_SLOWEST }
+            .maxByOrNull { it.medianMs }
+
+    /** خطوة عملية واحدة مبنية على أبطأ مرحلة مقاسة. */
+    fun slowestAdviceAr(slowest: StepPhaseStats?): String =
+        if (slowest == null) {
+            "أجمع عينات بعد — بعد " +
+                "$MIN_SAMPLES_FOR_SLOWEST خطوات مقاسة على " +
+                "الأقل أسمّي أبطأ مرحلة وخطوتها العملية."
+        } else {
+            "أبطأ مرحلة مقاسة على هاتفك: " +
+                "${slowest.phase.labelAr} (وسيط " +
+                formatDurationAr(slowest.medianMs) +
+                " من ${slowest.samples} عينة). " +
+                when (slowest.phase) {
+                    StepPhase.MODEL ->
+                        "جرّب مستوى قرار أسرع أو مزوّدًا " +
+                            "مجانيًا آخر من الإعدادات — " +
+                            "النموذج يبقى صاحب القرار."
+                    StepPhase.OBSERVE, StepPhase.VERIFY ->
+                        "قراءة الشجرة ثقيلة على هذا الهاتف؛ " +
+                            "إغلاق تطبيقات الخلفية يخففها، " +
+                            "وأنا أعيد استخدام الرصد الطازج " +
+                            "بدل التقاط مكرر."
+                    StepPhase.EXECUTE ->
+                        "الفعل نفسه بطيء — غالبًا التطبيق " +
+                            "المستهدف يستقر ببطء؛ لا اختصار " +
+                            "آمنًا هنا بلا كسر التحقق."
+                    StepPhase.WAIT ->
+                        "الانتظار موافقتك على الحساس وسهم " +
+                            "التنفيذ المرئي — السماح الدائم " +
+                            "لنوع تثق به يقلله، والسهم " +
+                            "يُطفأ من الإعدادات إن أردت."
+                }
+        }
+
     fun summarize(
         samplesByPhase: Map<StepPhase, List<Long>>
     ): List<StepPhaseStats> = StepPhase.entries.mapNotNull { phase ->
