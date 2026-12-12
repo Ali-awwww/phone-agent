@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -805,5 +806,60 @@ class InteractionFlowsTest {
             .performClick()
         composeRule.waitForIdle()
         assertTrue(dismissed)
+    }
+
+    @Test
+    fun usageShowsMeasuredStepSpeedPhases() {
+        val context = ApplicationProvider
+            .getApplicationContext<Context>()
+        val timingStore = com.example.executor.StepTimingStore(context)
+        timingStore.clear()
+        // عينات مزروعة بشكل حقيقي: نموذج أبطأ مرحلة عادة.
+        listOf(1_800L, 2_400L, 3_000L).forEach {
+            timingStore.record(
+                com.example.executor.StepPhase.MODEL, it
+            )
+        }
+        listOf(120L, 180L).forEach {
+            timingStore.record(
+                com.example.executor.StepPhase.OBSERVE, it
+            )
+        }
+        timingStore.record(com.example.executor.StepPhase.WAIT, 400L)
+        val db = com.example.data.local.PhoneAgentDatabase
+            .getInstance(context)
+        setThemedContent {
+            com.example.ui.screens.UsageScreen(
+                modelUsageCounter =
+                    com.example.data.ai.ModelUsageCounter(),
+                actionLogRepository =
+                    com.example.data.local.ActionLogRepository(
+                        db.actionLogDao()
+                    ),
+                modelUsageDailyStore =
+                    com.example.data.local.ModelUsageDailyStore(
+                        db.modelUsageDailyDao()
+                    ),
+                stepTimingStore = timingStore
+            )
+        }
+        composeRule.onNodeWithTag("usage_screen")
+            .performScrollToNode(
+                hasText("مراحل مقاسة على هاتفك", substring = true)
+            )
+        composeRule.onNodeWithText(
+            "مراحل مقاسة على هاتفك", substring = true
+        ).assertExists()
+        // وسيط النموذج 2.4 ث من العينات المزروعة، لا رقم مخترع.
+        composeRule.onNodeWithText(
+            "نداء النموذج", substring = true
+        ).assertExists()
+        composeRule.onNodeWithText(
+            "2.4", substring = true
+        ).assertExists()
+        composeRule.onNodeWithText(
+            "ملاحظة الشاشة", substring = true
+        ).assertExists()
+        timingStore.clear()
     }
 }

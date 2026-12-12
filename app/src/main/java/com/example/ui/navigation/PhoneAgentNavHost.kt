@@ -574,6 +574,8 @@ fun PhoneAgentApp(
                                     modelUsageCounter = appContainer.modelUsageCounter,
                                     actionLogRepository = appContainer.actionLogRepository,
                                     modelUsageDailyStore = appContainer.modelUsageDailyStore,
+                                    stepTimingStore = appContainer
+                                        .stepTimingStore,
                                     providerStates = appContainer
                                         .providerStore.uiStates()
                                 )

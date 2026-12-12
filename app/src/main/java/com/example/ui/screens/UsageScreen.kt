@@ -70,12 +70,19 @@ fun UsageScreen(
     modelUsageCounter: ModelUsageCounter,
     actionLogRepository: ActionLogRepository,
     modelUsageDailyStore: ModelUsageDailyStore,
+    stepTimingStore: com.example.executor.StepTimingStore? = null,
     providerStates: List<com.example.providers.ProviderUiState>? = null
 ) {
     val snapshot = remember { modelUsageCounter.snapshot() }
     var logStats by remember { mutableStateOf<ActionLogStats?>(null) }
     var taskStepStats by remember { mutableStateOf<TaskStepStats?>(null) }
     var dailyRecords by remember { mutableStateOf<List<DailyUsageRecord>?>(null) }
+    // 1.0.98: ملخص سرعة الخطوة من عينات مراحل محلية (أرقام فقط).
+    val stepPhaseStats = remember(stepTimingStore) {
+        stepTimingStore?.let {
+            com.example.executor.StepTiming.summarize(it.load())
+        }.orEmpty()
+    }
     LaunchedEffect(Unit) {
         val now = System.currentTimeMillis()
         val logs = withContext(Dispatchers.IO) {
@@ -333,6 +340,78 @@ fun UsageScreen(
             }
         }
 
+        item {
+            GroupedContainer(title = "سرعة الخطوة — مراحل مقاسة على هاتفك") {
+                    if (stepPhaseStats.isEmpty()) {
+                        EmptyState(
+                            icon = Icons.Rounded.BarChart,
+                            message = "لا عينات سرعة بعد — نفّذ مهمة " +
+                                "بخطوات وستظهر هنا مدة كل مرحلة: " +
+                                "ملاحظة، نموذج، تنفيذ، تحقق، انتظار. " +
+                                "أرقام محلية فقط بلا أي محتوى."
+                        )
+                    } else {
+                        stepPhaseStats.forEach { stat ->
+                            // صف بسطرين: القيمة الطويلة في StatRow
+                            // تسحق عمود التسمية (رُصد في لقطة).
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        horizontal = 16.dp,
+                                        vertical = 10.dp
+                                    )
+                            ) {
+                                Text(
+                                    stat.phase.labelAr,
+                                    style = MaterialTheme
+                                        .typography.bodyLarge,
+                                    fontWeight = if (
+                                        stat.phase ==
+                                        com.example.executor
+                                            .StepPhase.MODEL
+                                    ) {
+                                        FontWeight.Bold
+                                    } else {
+                                        FontWeight.Normal
+                                    },
+                                    color = AppleTextPrimary
+                                )
+                                Text(
+                                    "وسيط " + com.example.executor
+                                        .StepTiming
+                                        .formatDurationAr(stat.medianMs) +
+                                        " • متوسط " +
+                                        com.example.executor
+                                            .StepTiming
+                                            .formatDurationAr(
+                                                stat.meanMs
+                                            ) +
+                                        " • عينات ${stat.samples}",
+                                    style = MaterialTheme
+                                        .typography.bodyMedium,
+                                    color = AppleTextSecondary
+                                )
+                            }
+                            GroupDivider()
+                        }
+                        Text(
+                            "آخر ${com.example.executor.StepTiming.MAX_SAMPLES_PER_PHASE} " +
+                                "عينة لكل مرحلة من مهامك الفعلية. " +
+                                "الانتظار يشمل موافقتك على الحساس " +
+                                "وسهم التنفيذ المرئي — لا يُختصر " +
+                                "صامتًا. النموذج صاحب القرار دائمًا؛ " +
+                                "القياس وحده لا يسرّع شيئًا.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppleTextSecondary,
+                            modifier = Modifier.padding(
+                                horizontal = 16.dp, vertical = 8.dp
+                            )
+                        )
+                    }
+            }
+        }
+
         if (providerStates != null) {
             item {
                 GroupedContainer(title = "المزوّدات المجانية الاحتياطية") {
@@ -377,7 +456,12 @@ fun UsageScreen(
                             "وتُستثنى، ومهمة امتدت عبر حد النافذة " +
                             "تُحسب بخطواتها داخلها.\n" +
                             "• التوكنات تُجمع فقط من ردود أبلغها الخادم؛ " +
-                            "لا تقدير ولا تكلفة مالية.",
+                            "لا تقدير ولا تكلفة مالية.\n" +
+                            "• سرعة الخطوة من إصدار 1.0.98: مرحلة " +
+                            "ومدة فقط على الجهاز، آخر عينات محدودة " +
+                            "لكل مرحلة، وتشملها «حذف كل بياناتي». " +
+                            "خطوات اللعب والمسارات المحلية خارج " +
+                            "حلقة الخطة لا تدخلها بعد.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = AppleTextSecondary
                     )

@@ -43,6 +43,13 @@ class AppContainer(context: Context) {
         com.example.data.local.ModelUsageDailyStore(database.modelUsageDailyDao())
     }
 
+    // 1.0.98 خطة القمة ٤: أزمنة مراحل الخطوة (أرقام محلية فقط)
+    // لملخص سرعة في الاستهلاك — القياس في CommandsViewModel
+    // بمخزنه على ملف التفضيلات نفسه.
+    val stepTimingStore by lazy {
+        com.example.executor.StepTimingStore(appContext)
+    }
+
     // v1.0.29 (133): ONE session usage counter for the whole app. The
     // ViewModel, the executor and the organizer all count into it (the
     // ViewModel owns the display strings and re-reads them from here on

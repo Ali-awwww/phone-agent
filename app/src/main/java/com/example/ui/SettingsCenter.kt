@@ -121,8 +121,8 @@ object SettingsCenterCatalog {
                 SettingsCenterItem(
                     SettingsCenterAction.USAGE,
                     "الاستهلاك",
-                    "نداءات النموذج والتوكنات كما أُبلغت",
-                    "توكنات نداءات نموذج تكلفة إحصاء",
+                    "نداءات النموذج والتوكنات وسرعة الخطوة",
+                    "توكنات نداءات نموذج تكلفة إحصاء سرعة خطوة زمن مراحل أداء",
                     "open_usage_button"
                 ),
                 SettingsCenterItem(

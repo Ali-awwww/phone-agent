@@ -1143,7 +1143,12 @@ class PhoneAgentScreenshotsTest {
         return counter
     }
 
-    private fun usageShot(name: String, theme: AliThemeData) {
+    private fun usageShot(
+        name: String,
+        theme: AliThemeData,
+        fontScale: Float = 1f,
+        scrollToSpeed: Boolean = false
+    ) {
         // قاعدة البيانات تبقى بين اختبارات اللقطة: امسح قبل الزرع
         // حتى لا تتضاعف الإجراءات بين الثيمين.
         runBlocking {
@@ -1199,18 +1204,37 @@ class PhoneAgentScreenshotsTest {
         }
         val seededDaily = runBlocking { store.loadLastDays(30) }
         check(seededDaily.isNotEmpty()) { "seeded daily rows not readable" }
+        // 1.0.98: عينات سرعة خطوة مزروعة بشكل حقيقي لبطاقة
+        // المراحل (نموذج أبطأ، انتظار السهم ٤٠٠ مللي).
+        val timingStore = com.example.executor.StepTimingStore(context)
+        timingStore.clear()
+        mapOf(
+            com.example.executor.StepPhase.OBSERVE to
+                listOf(110L, 150L, 190L),
+            com.example.executor.StepPhase.MODEL to
+                listOf(1_800L, 2_400L, 3_100L),
+            com.example.executor.StepPhase.EXECUTE to
+                listOf(320L, 450L, 610L),
+            com.example.executor.StepPhase.VERIFY to
+                listOf(130L, 170L, 230L),
+            com.example.executor.StepPhase.WAIT to
+                listOf(400L, 400L, 1_200L)
+        ).forEach { (phase, samples) ->
+            samples.forEach { timingStore.record(phase, it) }
+        }
         composeRule.setContent {
             CompositionLocalProvider(
                 LocalLayoutDirection provides LayoutDirection.Rtl,
                 androidx.compose.ui.platform.LocalDensity provides
-                    androidx.compose.ui.unit.Density(2f, 1f)
+                    androidx.compose.ui.unit.Density(2f, fontScale)
             ) {
                 AliTheme(theme = theme) {
                     AliScreen {
                         com.example.ui.screens.UsageScreen(
                             modelUsageCounter = counter,
                             actionLogRepository = repository,
-                            modelUsageDailyStore = store
+                            modelUsageDailyStore = store,
+                            stepTimingStore = timingStore
                         )
                     }
                 }
@@ -1221,6 +1245,14 @@ class PhoneAgentScreenshotsTest {
             composeRule.onAllNodesWithText("اليوم — نداءات")
                 .fetchSemanticsNodes().isNotEmpty()
         }
+        if (scrollToSpeed) {
+            composeRule.onNodeWithTag("usage_screen")
+                .performScrollToNode(
+                    androidx.compose.ui.test.hasText(
+                        "مراحل مقاسة على هاتفك", substring = true
+                    )
+                )
+        }
         composeRule.waitForIdle()
         savePng(name)
     }
@@ -1230,6 +1262,24 @@ class PhoneAgentScreenshotsTest {
 
     @Test
     fun usageIosLight() = usageShot("usage-ios-light", AliThemes.iosLight)
+
+    @Test
+    fun usageSpeedCyberpunk() = usageShot(
+        "usage-speed-cyberpunk-dark", AliThemes.cyberpunkDark,
+        scrollToSpeed = true
+    )
+
+    @Test
+    fun usageSpeedIosLight() = usageShot(
+        "usage-speed-ios-light", AliThemes.iosLight,
+        scrollToSpeed = true
+    )
+
+    @Test
+    fun usageSpeedFont130() = usageShot(
+        "usage-speed-font130", AliThemes.deepNight,
+        fontScale = 1.3f, scrollToSpeed = true
+    )
 
     @Test
     fun guideDeepNight() {
@@ -3399,6 +3449,12 @@ class PhoneAgentScreenshotsTest {
     fun accessibilityAuditUsage() {
         val counter = seedUsageCounter()
         val db = PhoneAgentDatabase.getInstance(context)
+        // 1.0.98: بطاقة سرعة الخطوة حاضرة في التدقيق بعينات.
+        val timingStore = com.example.executor.StepTimingStore(context)
+        timingStore.clear()
+        com.example.executor.StepPhase.entries.forEach { phase ->
+            timingStore.record(phase, 500L)
+        }
         composeRule.setContent {
             CompositionLocalProvider(
                 LocalLayoutDirection provides LayoutDirection.Rtl,
@@ -3416,12 +3472,19 @@ class PhoneAgentScreenshotsTest {
                             modelUsageDailyStore =
                                 com.example.data.local.ModelUsageDailyStore(
                                     db.modelUsageDailyDao()
-                                )
+                                ),
+                            stepTimingStore = timingStore
                         )
                     }
                 }
             }
         }
+        composeRule.onNodeWithTag("usage_screen")
+            .performScrollToNode(
+                androidx.compose.ui.test.hasText(
+                    "مراحل مقاسة على هاتفك", substring = true
+                )
+            )
         assertNoA11yViolations("usage")
     }
 

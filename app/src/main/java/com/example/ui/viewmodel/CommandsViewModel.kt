@@ -214,6 +214,10 @@ class CommandsViewModel(
     private val queuedCommandDao: QueuedCommandDao = PhoneAgentDatabase.getInstance(appContext).queuedCommandDao(),
     private val taskSurvivalStore: com.example.executor.TaskSurvivalStore =
         com.example.executor.TaskSurvivalStore(appContext),
+    // 1.0.98 خطة القمة ٤: أزمنة مراحل الخطوة محليًا فقط
+    // (مرحلة + مدة، بلا محتوى) لملخص سرعة صادق في الاستهلاك.
+    private val stepTimingStore: com.example.executor.StepTimingStore =
+        com.example.executor.StepTimingStore(appContext),
     // 1.0.66: ساعات الهدوء — تكتم سرد الخطوات فقط أثناء
     // النافذة؛ الموافقات والتنفيذ وردود أوامر علي لا تُكتم.
     private val quietHoursStore: com.example.quiet.QuietHoursStore =
@@ -4791,6 +4795,17 @@ class CommandsViewModel(
         }.getOrDefault("")
     }
 
+    /** قياس مرحلة خطوة واحدة: مدة فقط، بلا أي محتوى. */
+    private fun recordStepPhase(
+        phase: com.example.executor.StepPhase,
+        startedElapsedMs: Long
+    ) {
+        stepTimingStore.record(
+            phase,
+            android.os.SystemClock.elapsedRealtime() - startedElapsedMs
+        )
+    }
+
     private suspend fun tryToolStepAfterFailure(
         goal: String,
         completedStepsAr: List<String>,
@@ -4802,7 +4817,12 @@ class CommandsViewModel(
         onStatusUpdate: (suspend (String) -> Unit)? = null,
         // Slice 2: primary per-step decision (not only rescue).
         taskState: com.example.executor.TaskLoopState? = null,
-        primaryDecision: Boolean = false
+        primaryDecision: Boolean = false,
+        // 1.0.98: ملاحظة التحقق الطازجة تُعاد للقرار بدل التقاط
+        // الشجرة من جديد (بشرط العمر وعدم فتح تطبيق — يُفحص عند
+        // النداء). null = التقاط جديد كالسابق.
+        preCapturedObservation:
+            com.example.service.GameScreenObservation? = null
     ): Pair<AgentPlanStep?, Int> {
         // رجوع صامت للخطة كان يخفي عن علي لماذا توقف قرار الشاشة
         // الحية؛ في المسار الأساسي نُعلمه بالسبب قبل الرجوع.
@@ -4818,7 +4838,14 @@ class CommandsViewModel(
             notifyFallback("خدمة إمكانية الوصول غير متصلة")
             return null to screenshotsUsed
         }
-        val observation = service.captureDetailedScreenForGame()
+        val observeStartedMs = android.os.SystemClock.elapsedRealtime()
+        val observation = preCapturedObservation
+            ?: service.captureDetailedScreenForGame()
+        if (preCapturedObservation == null) {
+            recordStepPhase(
+                com.example.executor.StepPhase.OBSERVE, observeStartedMs
+            )
+        }
         if (observation == null) {
             notifyFallback("تعذّرت قراءة الشاشة الحالية")
             return null to screenshotsUsed
@@ -4884,6 +4911,7 @@ class CommandsViewModel(
         // screen — the model must not defer to the (empty) tree.
         val screenshotIsPrimary = screenshot != null &&
             (stats.isWebViewOrGame || (stats.clickableCount == 0 && stats.namedNodeCount == 0))
+        val modelStartedMs = android.os.SystemClock.elapsedRealtime()
         val meta = try {
             geminiRepository.decideNextToolCallWithMeta(
                 goal = goal,
@@ -4903,6 +4931,10 @@ class CommandsViewModel(
         } catch (e: Exception) {
             notifyFallback(classifyModelError(e).category.titleAr)
             return null to used
+        } finally {
+            recordStepPhase(
+                com.example.executor.StepPhase.MODEL, modelStartedMs
+            )
         }
         recordModelRouteUsage(meta, if (primaryDecision) "قرار لكل خطوة" else "أداة بعد فشل خطوة")
         val call = meta.value
@@ -5191,10 +5223,16 @@ class CommandsViewModel(
                             )
                         }
 
+                        val approvalWaitStartedMs =
+                            android.os.SystemClock.elapsedRealtime()
                         val gateResult = sensitiveActionGate.authorizeStep(
                             step = steps[index],
                             plan = plan,
                             nextStep = upcomingStep
+                        )
+                        recordStepPhase(
+                            com.example.executor.StepPhase.WAIT,
+                            approvalWaitStartedMs
                         )
                         if (!gateResult.approved) {
                             val cancelReason = gateResult.reasonAr.ifBlank {
@@ -5294,7 +5332,15 @@ class CommandsViewModel(
                             target = targetRect,
                             stepAr = "الخطوة ${step.stepNumber}: ${step.titleAr}"
                         )
+                        // سهم مرئي بقرار علي — يُقاس انتظارًا ولا
+                        // يُختصر صامتًا؛ رقمه يظهر في الاستهلاك.
+                        val arrowWaitStartedMs =
+                            android.os.SystemClock.elapsedRealtime()
                         delay(400L)
+                        recordStepPhase(
+                            com.example.executor.StepPhase.WAIT,
+                            arrowWaitStartedMs
+                        )
                         // Slice 1 / play-mode لعب-1: ring flash at the
                         // tap point / line along the drag, synced with
                         // the gesture that follows immediately.
@@ -5324,12 +5370,24 @@ class CommandsViewModel(
                         }
                     }
 
+                    val observeBeforeStartedMs =
+                        android.os.SystemClock.elapsedRealtime()
                     val beforeSnapshot = ScreenStateBridge.getService()?.captureCurrentScreen()
+                    recordStepPhase(
+                        com.example.executor.StepPhase.OBSERVE,
+                        observeBeforeStartedMs
+                    )
+                    val executeStartedMs =
+                        android.os.SystemClock.elapsedRealtime()
                     val outcome = commandExecutor.executeStep(
                         step = steps[index],
                         installedApps = installed,
                         approvalToken = stepApprovalToken,
                         taskId = taskRunId
+                    )
+                    recordStepPhase(
+                        com.example.executor.StepPhase.EXECUTE,
+                        executeStartedMs
                     )
                     stepsExecuted++
 
@@ -5401,10 +5459,37 @@ class CommandsViewModel(
                     }
                     // Slice 2: deterministic before/after verification
                     // (no model call) + task-state memory across steps.
-                    val afterSnapshot = ScreenStateBridge.getService()?.captureCurrentScreen()
+                    // 1.0.98: ملاحظة مفصلة واحدة للتحقق، تُسلَّم
+                    // طازجة لقرار الخطوة التالية بدل التقاط ثانٍ.
+                    val verifyStartedMs =
+                        android.os.SystemClock.elapsedRealtime()
+                    val afterObservation = ScreenStateBridge.getService()
+                        ?.captureDetailedScreenForGame()
+                    val afterSnapshot = afterObservation?.snapshot
+                    val afterObservedAtMs =
+                        android.os.SystemClock.elapsedRealtime()
                     val deterministic = com.example.executor.verifyDeterministically(
                         beforeSnapshot, afterSnapshot, step.expectedScreenHint
                     )
+                    recordStepPhase(
+                        com.example.executor.StepPhase.VERIFY,
+                        verifyStartedMs
+                    )
+                    // الطزاجة تُفحص لحظة النداء لا لحظة الالتقاط:
+                    // تقرير تطبيق أو نداء بطيء يجعلها قديمة فتُلتقط
+                    // من جديد كالسابق.
+                    val reusableObservationNow = {
+                        afterObservation?.takeIf {
+                            com.example.executor.StepTiming
+                                .canReuseObservation(
+                                    ageMs = android.os.SystemClock
+                                        .elapsedRealtime() -
+                                        afterObservedAtMs,
+                                    openedApp = step.actionType ==
+                                        StepActionType.OPEN_APP
+                                )
+                        }
+                    }
                     if (outcome.success) {
                         taskState = taskState.recordCompleted(
                             "${step.titleAr} [تحقق حتمي: ${deterministic.explanationAr}]"
@@ -5481,7 +5566,9 @@ class CommandsViewModel(
                                     }
                                 },
                                 taskState = taskState,
-                                primaryDecision = true
+                                primaryDecision = true,
+                                preCapturedObservation =
+                                    reusableObservationNow()
                             )
                             screenshotsUsed = usedAfterDecision
                             if (decided != null) {
@@ -5571,7 +5658,8 @@ class CommandsViewModel(
                         screenshotsUsed = screenshotsUsed,
                         onStatusUpdate = { statusMsg ->
                             _state.update { it.copy(statusNoticeAr = statusMsg, liveDoingNowAr = statusMsg) }
-                        }
+                        },
+                        preCapturedObservation = reusableObservationNow()
                     )
                     screenshotsUsed = usedAfterTool
                     if (toolStep != null) {
@@ -5584,7 +5672,11 @@ class CommandsViewModel(
                         index++
                         continue
                     }
-                    val liveSnapshot = ScreenStateBridge.getService()?.captureCurrentScreen()
+                    // 1.0.98: لقطة التحقق نفسها إن بقيت طازجة،
+                    // وإلا التقاط جديد — لا ملخص من شاشة قديمة.
+                    val liveSnapshot = reusableObservationNow()?.snapshot
+                        ?: ScreenStateBridge.getService()
+                            ?.captureCurrentScreen()
                     val liveSummary = when {
                         liveSnapshot == null -> "تعذّر قراءة الشاشة الحالية."
                         // v1.0.31 (P0-4): an own-package tree is the
@@ -5593,6 +5685,8 @@ class CommandsViewModel(
                             "الشاشة الحالية هي شاشة Agent ai نفسه — لا عناصر تطبيق آخر ظاهرة."
                         else -> liveSnapshot.toCompactPromptText()
                     }
+                    val replanModelStartedMs =
+                        android.os.SystemClock.elapsedRealtime()
                     val replanMeta = try {
                         geminiRepository.replanNextStepWithMeta(
                             goal = plan.originalCommand,
@@ -5611,6 +5705,11 @@ class CommandsViewModel(
                         throw e
                     } catch (e: Exception) {
                         null
+                    } finally {
+                        recordStepPhase(
+                            com.example.executor.StepPhase.MODEL,
+                            replanModelStartedMs
+                        )
                     }
                     if (replanMeta == null) {
                         failedList.add(
