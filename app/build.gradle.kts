@@ -28,8 +28,8 @@ android {
         applicationId = "com.aistudio.phoneagent.wakeel"
         minSdk = 24
         targetSdk = 36
-        versionCode = 97
-        versionName = "1.0.96"
+        versionCode = 98
+        versionName = "1.0.97"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
