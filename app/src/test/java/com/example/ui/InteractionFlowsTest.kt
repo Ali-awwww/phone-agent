@@ -1487,6 +1487,10 @@ class InteractionFlowsTest {
                 )
             }
         }
+        // 1.1.11: سقف الخطوات معلن في بطاقة الخطة.
+        composeRule.onNodeWithText(
+            "سقف التنفيذ: 1/20", substring = true
+        ).performScrollTo().assertExists()
         composeRule.onNodeWithText(
             "ما لم يُنجز", substring = true
         ).performScrollTo().assertExists()

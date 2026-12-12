@@ -27,7 +27,9 @@ data class TaskLoopState(
     /** action+screen fingerprints, for loop detection. */
     val actionFingerprints: List<String> = emptyList(),
     val decisionsUsed: Int = 0,
-    val maxDecisions: Int = DEFAULT_MAX_DECISIONS
+    val maxDecisions: Int = DEFAULT_MAX_DECISIONS,
+    /** 1.1.11: إعادة تحقق هدف واجبة بعد مدمر/متكرر. */
+    val pendingGoalRecheckAr: String = ""
 ) {
     fun recordCompleted(stepAr: String): TaskLoopState =
         copy(completedAr = (completedAr + stepAr).takeLast(MAX_HISTORY))
@@ -62,6 +64,9 @@ data class TaskLoopState(
             appendLine("- قيم قُرئت من الشاشات: ${readValuesAr.joinToString("؛ ")}")
         }
         appendLine("- قرارات مستخدمة: $decisionsUsed/$maxDecisions")
+        if (pendingGoalRecheckAr.isNotBlank()) {
+            appendLine("- $pendingGoalRecheckAr")
+        }
     }.trim()
 
     companion object {

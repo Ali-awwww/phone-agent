@@ -126,6 +126,22 @@ fun ApplePlanCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = AppleTextSecondary
             )
+            Spacer(modifier = Modifier.height(6.dp))
+            // 1.1.11 سقف معلن: منفذة/السقف، وعند بلوغه
+            // توقف بتقرير صادق لا تجاوز صامت.
+            val executedSteps = plan.steps.count {
+                it.status == StepStatus.COMPLETED ||
+                    it.status == StepStatus.FAILED ||
+                    it.status == StepStatus.UNVERIFIED
+            }
+            Text(
+                text = "سقف التنفيذ: $executedSteps/" +
+                    "${com.example.executor.CompletionGuard.MAX_TASK_STEPS} " +
+                    "خطوة منفذة كحد أقصى — عند بلوغه أتوقف " +
+                    "بتقرير صادق وأسألك.",
+                style = MaterialTheme.typography.labelMedium,
+                color = AppleTextSecondary
+            )
             Spacer(modifier = Modifier.height(10.dp))
 
 

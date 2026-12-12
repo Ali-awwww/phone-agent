@@ -5526,6 +5526,8 @@ class CommandsViewModel(
                     goalAr = plan.originalCommand,
                     subgoalsAr = steps.map { it.titleAr }
                 )
+                // 1.1.11 حارس الانتهاء: مفاتيح مدمر/متكرر نُفّذ فعلًا.
+                val executedRepeatableKeys = mutableListOf<String>()
                 var currentAppReportText: String? = null
                 var currentAppReportPackage: String? = null
                 while (index < steps.size) {
@@ -5547,7 +5549,8 @@ class CommandsViewModel(
                     }
 
                     val upcomingStep = steps.drop(index + 1).firstOrNull()
-                    val stepNotice = "الخطوة ${step.stepNumber}/${steps.size}: ${step.titleAr}"
+                    val stepNotice = "الخطوة ${step.stepNumber}/${steps.size}: ${step.titleAr} " +
+                        "(منفذة $stepsExecuted/$MAX_LOOP_STEPS)"
                     _state.update {
                         it.copy(
                             statusNoticeAr = stepNotice,
@@ -5636,6 +5639,33 @@ class CommandsViewModel(
                         }
                         speakIfEnabled(stepPolicy.reasonAr)
                         return@launch
+                    }
+
+                    // 1.1.11 حارس الانتهاء: تكرار مدمر مشابه بلا
+                    // تصريح تعدد في الهدف يوقف ويسأل علي قبل
+                    // أي موافقة أو تنفيذ — لا حذف متتابع أعمى.
+                    val guardDecision = com.example.executor
+                        .CompletionGuard.decide(
+                            goalAr = plan.originalCommand,
+                            executedRepeatableKeys = executedRepeatableKeys,
+                            nextStep = step
+                        )
+                    if (!guardDecision.allowed) {
+                        steps[index] = step.copy(
+                            status = StepStatus.CANCELLED,
+                            verificationStatus =
+                                StepVerificationStatus.VERIFICATION_FAILED,
+                            verificationResultAr = guardDecision.reasonAr
+                        )
+                        failedList.add(
+                            "الخطوة ${step.stepNumber} (${step.titleAr}): " +
+                                guardDecision.reasonAr
+                        )
+                        plan = plan.copy(steps = steps.toList())
+                        _state.update {
+                            it.copy(uiState = CommandsUiState.PlanActive(plan))
+                        }
+                        break
                     }
 
                     var stepApprovalToken: com.example.policy.GateApprovalToken? = null
@@ -5930,6 +5960,25 @@ class CommandsViewModel(
                         taskState = taskState.recordCompleted(
                             "${step.titleAr} [تحقق حتمي: ${deterministic.explanationAr}]"
                         )
+                        // 1.1.11: مدمر نُفّذ — سجّل مفتاحه واطلب
+                        // من قرار النموذج التالي إعادة تحقق صريحة
+                        // من تحقق الهدف الأصلي قبل أي مشابه.
+                        // نجاح أو تعذّر تحقق: المدمر قد يكون
+                        // وقع فعلًا في الحالتين، فيُسجَّل.
+                        if (outcome.success || outcome.unableToVerify) {
+                            com.example.executor.CompletionGuard
+                                .similarityKey(step)?.let { key ->
+                                executedRepeatableKeys += key
+                                taskState = taskState.copy(
+                                    pendingGoalRecheckAr = com.example
+                                        .executor.CompletionGuard
+                                        .goalRecheckPromptAr(
+                                            plan.originalCommand,
+                                            step.titleAr
+                                        )
+                                )
+                                }
+                        }
                         if (step.actionType == StepActionType.READ_SCREEN_AND_SUMMARIZE ||
                             step.actionType == StepActionType.CONNECTOR_TOOL
                         ) {
@@ -6039,13 +6088,17 @@ class CommandsViewModel(
                                     index++
                                     continue
                                 }
-                                // Looping decision: fall back to plan.
-                                _state.update {
-                                    it.copy(
-                                        statusNoticeAr = "قرار الشاشة الحية يكرر نفس الفعل على نفس الشاشة — أكمل بالخطة الأصلية بدل التكرار.",
-                                        liveDoingNowAr = "أكمل بالخطة الأصلية بدل تكرار نفس الفعل."
-                                    )
-                                }
+                                // 1.1.11 كشف حلقة: نفس الإجراء على
+                                // نفس الشاشة بلا تغير يوقف بتقرير
+                                // صادق ويسأل علي — لا رجوع لخطة
+                                // قد تكرر الفعل نفسه ولا دوران.
+                                failedList.add(
+                                    "كشف حلقة: قرار الشاشة الحية كرر " +
+                                        "نفس الإجراء «${decided.titleAr}» على " +
+                                        "نفس الشاشة بلا تغير — توقفت " +
+                                        "وسألتك بدل الدوران أو التكرار."
+                                )
+                                break
                             }
                             // No/refused decision: fallback = planned next
                             // (سبب الرجوع أُعلن داخل tryToolStepAfterFailure).
@@ -7449,8 +7502,9 @@ class CommandsViewModel(
         internal const val KEEP_AFTER_TRUNCATION_TURNS = 20
         /** v1.0.29 (160): أقصى إعادة تخطيط حي لكل مهمة (واحدة لكل خطوة). */
         internal const val MAX_REPLANS_PER_TASK = 3
-        // Slice 2: per-step loop step cap (decision budget caps cost).
-        internal const val MAX_LOOP_STEPS = 20
+        // 1.1.11: سقف خطوات معلن — مصدره حارس الانتهاء.
+        internal const val MAX_LOOP_STEPS =
+            com.example.executor.CompletionGuard.MAX_TASK_STEPS
         /** 1.1.1: حدّ انتظار تحميل قائمة التطبيقات قبل أمر فتح. */
         internal const val INSTALLED_APPS_LOAD_TIMEOUT_MS = 10_000L
 
