@@ -4892,129 +4892,84 @@ class CommandsViewModel(
     }
 
     /**
-     * 1.1.8: تعديل أيام التكرار من منتقي البطاقة — تعديل يدوي
-     * من علي نفسه فقط (إنشاء التكرار بالأمر يبقى قرار النموذج).
-     * كل الأيام = يومي، وإلغاء الكل = إيقاف التكرار مع بقاء
-     * الوقوع التالي مرة واحدة. يعيد حساب الاستحقاق (الفائت
-     * يتقدّم)، يلغي المنبه القديم بمعرّف الصف ويجدول الجديد،
-     * والموقوف لا يُوقظ ولا يُجدول حتى الاستئناف.
+     * 1.1.10: حفظ مسودة جدولة البطاقة (أيام + ساعة) دفعة
+     * واحدة — تعديل يدوي من علي فقط (إنشاء الموعد والتكرار
+     * بالأمر يبقى قرار النموذج). تحديث صف واحد، إلغاء المنبه
+     * القديم وجدولة الجديد مرة واحدة، رسالة محادثة واحدة
+     * وسجل إجراء واحد مهما عدّلت من أيام. الحفظ بلا تغيير
+     * فعلي صامت، والموقوف يبقى موقوفًا لا يُجدول ولا يُوقظ
+     * حتى الاستئناف، والنقل لغدٍ/بقاء الفائت معلنان في
+     * معاينة اللوحة قبل الحفظ وفي الرسالة بعده.
      */
-    fun setTaskRecurrenceDays(taskId: Long, days: Set<Int>) {
+    fun setTaskSchedule(
+        taskId: Long,
+        days: Set<Int>,
+        hour: Int,
+        minute: Int
+    ) {
         viewModelScope.launch {
             val task = chatHistoryRepository.getTaskById(taskId) ?: return@launch
             if (task.isCompleted || task.isCancelled) return@launch
+            if (task.dueAtMillis == null) return@launch
             val policy = com.example.executor.ScheduledTaskPolicy
             val newPattern = policy.patternForDays(days)
-            if (newPattern == policy.canonicalRecurrence(task.recurrencePattern)) {
-                return@launch
-            }
-            val now = System.currentTimeMillis()
+            val oldPattern = policy.canonicalRecurrence(
+                task.recurrencePattern
+            )
             val dueCal = java.util.Calendar.getInstance().apply {
-                if (task.dueAtMillis != null) timeInMillis = task.dueAtMillis
+                timeInMillis = task.dueAtMillis
             }
-            val hour = task.hour ?: dueCal.get(java.util.Calendar.HOUR_OF_DAY)
-            val minute = task.minute ?: dueCal.get(java.util.Calendar.MINUTE)
-            val nextDue = policy.recurrenceEditDueMillis(
-                task.recurrencePattern, newPattern, hour, minute,
-                task.dueAtMillis, now
-            )
-            val updated = task.copy(
-                recurrencePattern = newPattern,
-                dueAtMillis = nextDue ?: task.dueAtMillis,
-                hour = if (newPattern != null) hour else task.hour,
-                minute = if (newPattern != null) minute else task.minute,
-                isMissed = if (nextDue != null && nextDue > now) {
-                    false
-                } else {
-                    task.isMissed
-                }
-            )
-            chatHistoryRepository.createTask(updated)
-            // إلغاء صريح للمنبه القديم بمعرّف الصف قبل أي جدولة
-            // جديدة — لا منبه يتيم على الوقوع السابق.
-            val code = task.alarmRequestCode ?: alarmRequestCodeForRowId(taskId)
-            commandExecutor.cancelScheduledReminder(code)
-            if (!task.isPaused) rescheduleTaskAlarm(updated)
-            val whatAr = when {
-                newPattern == null -> "أوقفت تكرار «${task.title}» — " +
-                    "يبقى وقوعه التالي تذكير مرة واحدة"
-                else -> "صار «${task.title}» " +
-                    policy.recurrenceLabelAr(newPattern)
-            }
-            val nextAr = when {
-                task.isPaused ->
-                    "وهو موقوف مؤقتًا فلن يعمل حتى تستأنفه من بطاقته."
-                nextDue != null && nextDue > now ->
-                    "و${policy.nextRunLabelAr(nextDue, false, false, false, now)}."
-                else -> "ووقوعه فائت كما هو بلا موعد مخترع."
-            }
-            actionLogRepository.logAction(
-                title = "تغيير تكرار «${task.title}»",
-                details = "$whatAr $nextAr",
-                status = ActionStatus.SUCCESS,
-                actionType = "SCHEDULED_RECURRENCE_EDIT"
-            )
-            chatHistoryRepository.addAgentMessage(
-                text = "$whatAr، $nextAr",
-                type = ChatMessageType.TEXT
-            )
-        }
-    }
-
-    /**
-     * 1.1.9: تعديل ساعة/دقيقة من منتقي البطاقة — تعديل يدوي
-     * من علي نفسه فقط (إنشاء الموعد بالأمر يبقى قرار النموذج).
-     * مرة واحدة تبقى بنفس يومها، وإن فاتت الساعة الجديدة اليوم
-     * نُقلت لغدٍ بإعلان صريح، والفائت أصلًا يبقى فائتًا معلنًا؛
-     * المتكرر أقرب وقوع بيوم مختار وساعة جديدة بعد الآن. يلغي
-     * المنبه القديم بمعرّف الصف ويجدول الجديد، والموقوف لا
-     * يُوقظ ولا يُجدول حتى الاستئناف.
-     */
-    fun setTaskTime(taskId: Long, hour: Int, minute: Int) {
-        viewModelScope.launch {
-            val task = chatHistoryRepository.getTaskById(taskId) ?: return@launch
-            if (task.isCompleted || task.isCancelled) return@launch
-            val policy = com.example.executor.ScheduledTaskPolicy
+            val patternChanged = newPattern != oldPattern
+            val timeChanged = hour != dueCal.get(
+                java.util.Calendar.HOUR_OF_DAY
+            ) || minute != dueCal.get(java.util.Calendar.MINUTE)
+            if (!patternChanged && !timeChanged) return@launch
             val now = System.currentTimeMillis()
-            val dueCal = java.util.Calendar.getInstance().apply {
-                if (task.dueAtMillis != null) timeInMillis = task.dueAtMillis
-            }
-            val currentHour = task.hour
-                ?: dueCal.get(java.util.Calendar.HOUR_OF_DAY)
-            val currentMinute = task.minute
-                ?: dueCal.get(java.util.Calendar.MINUTE)
-            if (hour == currentHour && minute == currentMinute) {
-                return@launch
-            }
-            val result = policy.timeEditDueMillis(
-                task.recurrencePattern, hour, minute,
+            val result = policy.scheduleEditDueMillis(
+                oldPattern, newPattern, hour, minute,
                 task.dueAtMillis, now
             ) ?: return@launch
             val updated = task.copy(
+                recurrencePattern = newPattern,
                 dueAtMillis = result.dueMillis,
                 hour = hour,
                 minute = minute,
                 isMissed = result.keptMissed
             )
             chatHistoryRepository.createTask(updated)
-            // إلغاء صريح للمنبه القديم بمعرّف الصف قبل أي جدولة
-            // جديدة — لا منبه يتيم على الساعة السابقة.
+            // إلغاء صريح للمنبه القديم بمعرّف الصف مرة واحدة
+            // قبل جدولة الجديد — لا منبه يتيم على الجدولة السابقة.
             val code = task.alarmRequestCode ?: alarmRequestCodeForRowId(taskId)
             commandExecutor.cancelScheduledReminder(code)
             if (!task.isPaused && !result.keptMissed) {
                 rescheduleTaskAlarm(updated)
             }
-            val timeAr = policy.timeLabelAr(result.dueMillis)
-            val whatAr = "غيّرت ساعة «${task.title}» إلى $timeAr"
+            val parts = mutableListOf<String>()
+            if (patternChanged) {
+                parts += when {
+                    newPattern == null ->
+                        "أوقفت تكرار «${task.title}» — " +
+                            "يبقى وقوعه التالي تذكير مرة واحدة"
+                    else -> "صار «${task.title}» " +
+                        policy.recurrenceLabelAr(newPattern)
+                }
+            }
+            if (timeChanged) {
+                parts += "غيّرت ساعة «${task.title}» إلى " +
+                    policy.timeLabelAr(result.dueMillis)
+            }
+            val whatAr = parts.joinToString("، و")
             val nextAr = when {
                 result.keptMissed ->
                     "ووقوعه فائت أصلًا فبقي فائتًا معلنًا بلا " +
                         "موعد مخترع — ألغه واطلب تذكيرًا جديدًا " +
                         "إن أردته قادمًا."
                 task.isPaused ->
-                    "ووقوعه المحسوب ${policy.dayLabelAr(result.dueMillis, now)} " +
-                        "$timeAr، لكنه موقوف مؤقتًا فلن يُجدول " +
-                        "ولا يعمل حتى تستأنفه من بطاقته."
+                    "ووقوعه المحسوب " +
+                        "${policy.dayLabelAr(result.dueMillis, now)} " +
+                        "${policy.timeLabelAr(result.dueMillis)}، " +
+                        "لكنه موقوف مؤقتًا فلن يُجدول ولا يعمل " +
+                        "حتى تستأنفه من بطاقته."
                 result.movedToTomorrow ->
                     "الساعة الجديدة فاتت اليوم فنقلته لغدًا " +
                         "بنفس الساعة — " +
@@ -5023,24 +4978,16 @@ class CommandsViewModel(
                     "و${policy.nextRunLabelAr(result.dueMillis, false, false, false, now)}."
             }
             actionLogRepository.logAction(
-                title = "تغيير ساعة «${task.title}»",
+                title = "تعديل جدولة «${task.title}»",
                 details = "$whatAr، $nextAr",
                 status = ActionStatus.SUCCESS,
-                actionType = "SCHEDULED_TIME_EDIT"
+                actionType = "SCHEDULED_SCHEDULE_EDIT"
             )
             chatHistoryRepository.addAgentMessage(
                 text = "$whatAr، $nextAr",
                 type = ChatMessageType.TEXT
             )
         }
-    }
-
-    /** توافق 1.1.7: يومي/إيقاف عبر منتقي الأيام نفسه. */
-    fun setTaskRecurrenceDaily(taskId: Long, makeDaily: Boolean) {
-        setTaskRecurrenceDays(
-            taskId,
-            if (makeDaily) (1..7).toSet() else emptySet()
-        )
     }
 
     /** 1.1.5: إيقاف/استئناف بضغطة من بطاقة المهمة المجدولة. */

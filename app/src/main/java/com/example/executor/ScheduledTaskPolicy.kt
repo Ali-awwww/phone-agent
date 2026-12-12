@@ -298,6 +298,113 @@ object ScheduledTaskPolicy {
         }
     }
 
+    // ---- 1.1.10: مسودة جدولة (ساعة + أيام) تُحفظ دفعة واحدة ----
+
+    /**
+     * استحقاق مسودة اللوحة المجمّعة بعد حفظ واحد (ساعة وأيام
+     * معًا، تعديل يدوي من علي فقط):
+     * - صارت متكررة: الوقوع الحالي المستقبلي يبقى إن كان يومه
+     *   مختارًا وساعته هي ساعة المسودة، وإلا أقرب وقوع مختار
+     *   بساعة المسودة بعد الآن.
+     * - صارت مرة واحدة وكانت متكررة: يبقى وقوعها التالي مرة
+     *   واحدة بساعة المسودة (يوم الوقوع الحالي إن مستقبلي،
+     *   وإلا أقرب وقوع كان قادمًا)؛ إن فاتت ساعة المسودة اليوم
+     *   نُقل لغدٍ بعلم [TimeEditResult.movedToTomorrow].
+     * - مرة واحدة بقيت مرة واحدة: قواعد 1.1.9 نفسها (نفس
+     *   اليوم، نقل لغدٍ معلن، فائت قبل اليوم يبقى فائتًا).
+     */
+    fun scheduleEditDueMillis(
+        oldPattern: String?,
+        newPattern: String?,
+        hour: Int,
+        minute: Int,
+        currentDueMillis: Long?,
+        nowMillis: Long
+    ): TimeEditResult? {
+        if (hour !in 0..23 || minute !in 0..59) return null
+        if (currentDueMillis == null) return null
+        if (isRecurring(newPattern)) {
+            val dueCal = Calendar.getInstance().apply {
+                timeInMillis = currentDueMillis
+            }
+            if (currentDueMillis > nowMillis &&
+                dueCal.get(Calendar.DAY_OF_WEEK) in daysOf(newPattern) &&
+                dueCal.get(Calendar.HOUR_OF_DAY) == hour &&
+                dueCal.get(Calendar.MINUTE) == minute
+            ) {
+                return TimeEditResult(currentDueMillis)
+            }
+            val next = nextOccurrenceMillis(
+                newPattern, hour, minute, nowMillis, inclusive = false
+            ) ?: return null
+            return TimeEditResult(next)
+        }
+        if (!isRecurring(oldPattern)) {
+            return timeEditDueMillis(
+                null, hour, minute, currentDueMillis, nowMillis
+            )
+        }
+        if (currentDueMillis <= nowMillis) {
+            val next = nextOccurrenceMillis(
+                oldPattern, hour, minute, nowMillis, inclusive = false
+            ) ?: return TimeEditResult(currentDueMillis, keptMissed = true)
+            return TimeEditResult(next)
+        }
+        val candidate = Calendar.getInstance().apply {
+            timeInMillis = currentDueMillis
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        if (candidate.timeInMillis > nowMillis) {
+            return TimeEditResult(candidate.timeInMillis)
+        }
+        candidate.add(Calendar.DAY_OF_YEAR, 1)
+        return TimeEditResult(candidate.timeInMillis, movedToTomorrow = true)
+    }
+
+    /**
+     * معاينة صريحة لما سيصير قبل حفظ المسودة: التكرار الجديد
+     * والتشغيل التالي المتوقع، مع إعلان النقل لغدٍ والفائت
+     * والموقوف (لا يُجدول حتى الاستئناف) قبل أي حفظ.
+     */
+    fun schedulePreviewLabelAr(
+        oldPattern: String?,
+        newPattern: String?,
+        hour: Int,
+        minute: Int,
+        currentDueMillis: Long?,
+        isPaused: Boolean,
+        nowMillis: Long
+    ): String {
+        val recurrenceAr = recurrenceLabelAr(newPattern)
+            .ifBlank { "تذكير مرة واحدة" }
+        val result = scheduleEditDueMillis(
+            oldPattern, newPattern, hour, minute,
+            currentDueMillis, nowMillis
+        ) ?: return "معاينة قبل الحفظ: $recurrenceAr، " +
+            "ولا موعد محسوب بعد."
+        val nextAr = when {
+            result.keptMissed ->
+                "وقوعه فائت أصلًا وسيبقى فائتًا معلنًا " +
+                    "بلا موعد مخترع"
+            isPaused ->
+                "الوقوع المحسوب ${dayLabelAr(result.dueMillis, nowMillis)} " +
+                    "${timeLabelAr(result.dueMillis)}، لكنه موقوف " +
+                    "مؤقتًا فلن يُجدول ولا يعمل حتى تستأنفه"
+            result.movedToTomorrow ->
+                "الساعة فاتت اليوم فينتقل لغدٍ بنفس الساعة — " +
+                    nextRunLabelAr(
+                        result.dueMillis, false, false, false, nowMillis
+                    )
+            else -> nextRunLabelAr(
+                result.dueMillis, false, false, false, nowMillis
+            )
+        }
+        return "معاينة قبل الحفظ: سيصير $recurrenceAr، $nextAr."
+    }
+
     /** «يتكرر يوميًا» / «يتكرر أسبوعيًا: الاثنين، الأربعاء» / فارغ. */
     fun recurrenceLabelAr(pattern: String?): String =
         when (val parsed = parseRecurrence(pattern)) {

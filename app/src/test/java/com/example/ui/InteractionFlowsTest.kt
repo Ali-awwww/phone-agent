@@ -1010,12 +1010,13 @@ class InteractionFlowsTest {
         assertEquals(false, paused)
     }
 
-    // 1.1.8: منتقي أيام في البطاقة — فتح بالزر، ضغط أيام
-    // فعلي يحوّل مرة واحدة لأسبوعي، تعديل أيام قائم، كل
-    // الأيام = يومي، إلغاء الكل = إيقاف تكرار.
+    // 1.1.10: مسودة أيام+ساعة — ضغطات عدة تعدّل المسودة
+    // فقط بلا أي حفظ، ومعاينة تعلن النتيجة، و«حفظ» واحد
+    // يطبق الكل بنداء واحد. كل الأيام/إيقاف داخل المسودة.
     @Test
     fun recurringTaskCardDayPickerByTap() {
         var recurrence by androidx.compose.runtime.mutableStateOf<String?>(null)
+        val saves = mutableListOf<Triple<Set<Int>, Int, Int>>()
         setThemedContent {
             Column(modifier = Modifier.padding(16.dp)) {
                 com.example.ui.components.ChatTaskCardRow(
@@ -1029,14 +1030,15 @@ class InteractionFlowsTest {
                     ),
                     onToggleComplete = {},
                     onCancel = {},
-                    onRecurrenceDaysChange = { days ->
+                    onScheduleSave = { days, hour, minute ->
+                        saves += Triple(days, hour, minute)
                         recurrence = com.example.executor.ScheduledTaskPolicy
                             .patternForDays(days)
                     }
                 )
             }
         }
-        // فتح المنتقي بزر التكرار.
+        // فتح لوحة المسودة بزر الجدولة.
         composeRule.onNodeWithTag("chat_task_schedule_43")
             .assertIsDisplayed().performClick()
         composeRule.waitForIdle()
@@ -1044,32 +1046,49 @@ class InteractionFlowsTest {
         composeRule.onNodeWithText(
             "بلا أيام مختارة", substring = true
         ).assertExists()
-        // مرة واحدة -> أسبوعي الاثنين والأربعاء بضغط اليومين.
+        // أيام عدة + ساعة في المسودة: لا حفظ بعد، والمعاينة تعلن.
         composeRule.onNodeWithTag("chat_task_day_43_2").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("chat_task_day_43_4").performClick()
         composeRule.waitForIdle()
-        assertEquals("WEEKLY:2,4", recurrence)
+        composeRule.onNodeWithTag("chat_task_time_hour_plus_43")
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, saves.size)
+        assertEquals(null, recurrence)
         composeRule.onNodeWithText(
-            "يتكرر أسبوعيًا: الاثنين، الأربعاء", substring = true
+            "معاينة قبل الحفظ: سيصير يتكرر أسبوعيًا: الاثنين، الأربعاء",
+            substring = true
         ).assertExists()
-        // تعديل قائم: إلغاء الأربعاء وإضافة الجمعة.
+        // تعديل المسودة: إلغاء الأربعاء وإضافة الجمعة، بلا حفظ.
         composeRule.onNodeWithTag("chat_task_day_43_4").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("chat_task_day_43_6").performClick()
         composeRule.waitForIdle()
-        assertEquals("WEEKLY:2,6", recurrence)
-        // كل الأيام = يومي.
+        assertEquals(0, saves.size)
+        // كل الأيام في المسودة = معاينة يومي، ثم إيقاف التكرار.
         composeRule.onNodeWithTag("chat_task_days_all_43").performClick()
         composeRule.waitForIdle()
-        assertEquals("DAILY", recurrence)
         composeRule.onNodeWithText(
             "كل الأيام مختارة", substring = true
         ).assertExists()
-        // إلغاء الكل = إيقاف التكرار (يبقى مرة واحدة).
+        assertEquals(0, saves.size)
         composeRule.onNodeWithTag("chat_task_days_none_43").performClick()
         composeRule.waitForIdle()
-        assertEquals(null, recurrence)
+        composeRule.onNodeWithTag("chat_task_day_43_2").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_task_day_43_6").performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, saves.size)
+        // حفظ واحد يطبق الكل بنداء واحد ويغلق اللوحة.
+        composeRule.onNodeWithTag("chat_task_schedule_save_43")
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, saves.size)
+        assertEquals(setOf(2, 6), saves[0].first)
+        assertEquals("WEEKLY:2,6", recurrence)
+        composeRule.onNodeWithTag("chat_task_schedule_panel_43")
+            .assertDoesNotExist()
     }
 
     // 1.1.8: تعديل أيام موقوف لا يوقظه — المنتقي يصرّح بذلك.
@@ -1090,7 +1109,7 @@ class InteractionFlowsTest {
                     ),
                     onToggleComplete = {},
                     onCancel = {},
-                    onRecurrenceDaysChange = { days ->
+                    onScheduleSave = { days, _, _ ->
                         recurrence = com.example.executor.ScheduledTaskPolicy
                             .patternForDays(days)
                     },
@@ -1102,6 +1121,14 @@ class InteractionFlowsTest {
             "تغيير الأيام لا يوقظها", substring = true
         ).assertExists()
         composeRule.onNodeWithTag("chat_task_day_44_4").performClick()
+        composeRule.waitForIdle()
+        // المسودة لم تُحفظ بعد، والمعاينة تعلن لا جدولة للموقوف.
+        assertEquals("WEEKLY:2", recurrence)
+        composeRule.onNodeWithText(
+            "لن يُجدول", substring = true
+        ).assertExists()
+        composeRule.onNodeWithTag("chat_task_schedule_save_44")
+            .performClick()
         composeRule.waitForIdle()
         assertEquals("WEEKLY:2,4", recurrence)
         composeRule.onNodeWithText(
@@ -1134,7 +1161,7 @@ class InteractionFlowsTest {
                     ),
                     onToggleComplete = {},
                     onCancel = {},
-                    onTimeChange = { hour, minute ->
+                    onScheduleSave = { _, hour, minute ->
                         confirmed = hour to minute
                         due = com.example.executor.ScheduledTaskPolicy
                             .timeEditDueMillis(
@@ -1159,7 +1186,7 @@ class InteractionFlowsTest {
         composeRule.onNodeWithTag("chat_task_time_minute_plus5_45")
             .performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("chat_task_time_confirm_45")
+        composeRule.onNodeWithTag("chat_task_schedule_save_45")
             .performClick()
         composeRule.waitForIdle()
         assertEquals(10 to 5, confirmed)
@@ -1198,7 +1225,7 @@ class InteractionFlowsTest {
                     ),
                     onToggleComplete = {},
                     onCancel = {},
-                    onTimeChange = { hour, minute ->
+                    onScheduleSave = { _, hour, minute ->
                         due = com.example.executor.ScheduledTaskPolicy
                             .timeEditDueMillis(
                                 "WEEKLY:$tomorrowDow", hour, minute,
@@ -1216,7 +1243,7 @@ class InteractionFlowsTest {
         // 9 صباحًا -> مساءً بضغط «م» ثم تأكيد.
         composeRule.onNodeWithTag("chat_task_time_pm_46").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("chat_task_time_confirm_46")
+        composeRule.onNodeWithTag("chat_task_schedule_save_46")
             .performClick()
         composeRule.waitForIdle()
         assertEquals(dueTomorrow9 + 12 * 3_600_000L, due)
@@ -1260,7 +1287,7 @@ class InteractionFlowsTest {
                     ),
                     onToggleComplete = {},
                     onCancel = {},
-                    onTimeChange = { hour, minute ->
+                    onScheduleSave = { _, hour, minute ->
                         calls++
                         result = com.example.executor.ScheduledTaskPolicy
                             .timeEditDueMillis(
@@ -1270,10 +1297,10 @@ class InteractionFlowsTest {
                 )
             }
         }
-        // تأكيد بلا تغيير: لا نداء.
+        // حفظ بلا تغيير: صامت، لا نداء.
         composeRule.onNodeWithTag("chat_task_schedule_47").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("chat_task_time_confirm_47")
+        composeRule.onNodeWithTag("chat_task_schedule_save_47")
             .performClick()
         composeRule.waitForIdle()
         assertEquals(0, calls)
@@ -1285,11 +1312,11 @@ class InteractionFlowsTest {
         composeRule.onNodeWithTag("chat_task_time_hour_minus_47")
             .performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("chat_task_time_cancel_47")
+        composeRule.onNodeWithTag("chat_task_schedule_cancel_47")
             .performClick()
         composeRule.waitForIdle()
         assertEquals(0, calls)
-        // نفس الإنقاص مع تأكيد: غدًا 7 بعلم النقل الصريح.
+        // نفس الإنقاص مع حفظ: غدًا 7 بعلم النقل الصريح.
         composeRule.onNodeWithTag("chat_task_schedule_47").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("chat_task_time_hour_minus_47")
@@ -1297,7 +1324,7 @@ class InteractionFlowsTest {
         composeRule.onNodeWithTag("chat_task_time_hour_minus_47")
             .performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("chat_task_time_confirm_47")
+        composeRule.onNodeWithTag("chat_task_schedule_save_47")
             .performClick()
         composeRule.waitForIdle()
         assertEquals(1, calls)
@@ -1324,7 +1351,7 @@ class InteractionFlowsTest {
                     ),
                     onToggleComplete = {},
                     onCancel = {},
-                    onTimeChange = { hour, minute ->
+                    onScheduleSave = { _, hour, minute ->
                         confirmed = hour to minute
                     },
                     initialTimePickerOpen = true
@@ -1337,13 +1364,67 @@ class InteractionFlowsTest {
         composeRule.onNodeWithTag("chat_task_time_hour_plus_48")
             .performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("chat_task_time_confirm_48")
+        composeRule.onNodeWithTag("chat_task_schedule_save_48")
             .performClick()
         composeRule.waitForIdle()
         assertEquals(true, confirmed != null)
         composeRule.onNodeWithText(
             "موقوف مؤقتًا", substring = true
         ).assertExists()
+    }
+
+    // 1.1.10: معاينة النقل لغدٍ ظاهرة قبل الحفظ، والإلغاء
+    // يرمي المسودة بلا أي نداء.
+    @Test
+    fun scheduleDraftPreviewDeclaresMoveToTomorrow() {
+        val nowCal = java.util.Calendar.getInstance()
+        org.junit.Assume.assumeTrue(
+            nowCal.get(java.util.Calendar.HOUR_OF_DAY) in 1..22
+        )
+        val dueToday = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 23)
+            set(java.util.Calendar.MINUTE, 59)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        var calls = 0
+        setThemedContent {
+            Column(modifier = Modifier.padding(16.dp)) {
+                com.example.ui.components.ChatTaskCardRow(
+                    task = com.example.ui.components.ChatTaskCardItem(
+                        id = 49,
+                        title = "اتصال",
+                        taskType = com.example.data.local.AgentTaskType.TASK,
+                        dueAtMillis = dueToday,
+                        isCompleted = false
+                    ),
+                    onToggleComplete = {},
+                    onCancel = {},
+                    onScheduleSave = { _, _, _ -> calls++ },
+                    initialTimePickerOpen = true
+                )
+            }
+        }
+        // إنقاص الساعة لما قبل الآن اليوم: المعاينة تعلن النقل.
+        val taps = 23 - nowCal.get(java.util.Calendar.HOUR_OF_DAY) + 1
+        repeat(taps) {
+            composeRule.onNodeWithTag("chat_task_time_hour_minus_49")
+                .performClick()
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithText(
+            "معاينة قبل الحفظ", substring = true
+        ).assertExists()
+        composeRule.onNodeWithText(
+            "الساعة فاتت اليوم فينتقل لغدٍ", substring = true
+        ).assertExists()
+        assertEquals(0, calls)
+        composeRule.onNodeWithTag("chat_task_schedule_cancel_49")
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, calls)
+        composeRule.onNodeWithTag("chat_task_schedule_panel_49")
+            .assertDoesNotExist()
     }
 
     // 1.1.6: بطاقة خطة بعد إيقاف وسط التنفيذ — تقرير

@@ -407,4 +407,81 @@ class ScheduledTaskPolicyTest {
             )
         )
     }
+
+    // 1.1.10: مسودة ساعة+أيام تُحسب دفعة واحدة.
+    @Test
+    fun scheduleEditCombinedDaysAndTime() {
+        val policy = ScheduledTaskPolicy
+        val now = at(0, 8, 0)
+        val todayDow = Calendar.getInstance().apply {
+            timeInMillis = now
+        }.get(Calendar.DAY_OF_WEEK)
+        val tomorrowDow = todayDow % 7 + 1
+        // مرة واحدة اليوم 9 -> أسبوعي غدًا 10:30: غدًا بها.
+        assertEquals(
+            ScheduledTaskPolicy.TimeEditResult(at(1, 10, 30)),
+            policy.scheduleEditDueMillis(
+                null, "WEEKLY:$tomorrowDow", 10, 30, at(0, 9, 0), now
+            )
+        )
+        // متكرر يبقى وقوعه إن يومه مختار وساعته هي المسودة.
+        assertEquals(
+            ScheduledTaskPolicy.TimeEditResult(at(1, 9, 0)),
+            policy.scheduleEditDueMillis(
+                "DAILY", "WEEKLY:$tomorrowDow", 9, 0, at(1, 9, 0), now
+            )
+        )
+        // إيقاف تكرار مع ساعة جديدة: الوقوع التالي مرة واحدة بها.
+        assertEquals(
+            ScheduledTaskPolicy.TimeEditResult(at(1, 11, 15)),
+            policy.scheduleEditDueMillis(
+                "WEEKLY:$tomorrowDow", null, 11, 15, at(1, 9, 0), now
+            )
+        )
+        // إيقاف تكرار اليوم وساعة فاتت: نقل لغدٍ معلن.
+        assertEquals(
+            ScheduledTaskPolicy.TimeEditResult(
+                at(1, 7, 0), movedToTomorrow = true
+            ),
+            policy.scheduleEditDueMillis(
+                "DAILY", null, 7, 0, at(0, 9, 0), now
+            )
+        )
+        // فائت مرة واحدة يبقى فائتًا، ومتكرر فائت يتقدّم.
+        assertEquals(
+            ScheduledTaskPolicy.TimeEditResult(
+                at(-1, 10, 0), keptMissed = true
+            ),
+            policy.scheduleEditDueMillis(
+                null, null, 10, 0, at(-1, 9, 0), now
+            )
+        )
+        assertEquals(
+            ScheduledTaskPolicy.TimeEditResult(at(0, 10, 0)),
+            policy.scheduleEditDueMillis(
+                "DAILY", "DAILY", 10, 0, at(-1, 9, 0), now
+            )
+        )
+    }
+
+    @Test
+    fun schedulePreviewDeclaresOutcomeBeforeSave() {
+        val policy = ScheduledTaskPolicy
+        val now = at(0, 8, 0)
+        val moved = policy.schedulePreviewLabelAr(
+            null, null, 7, 0, at(0, 9, 0), false, now
+        )
+        org.junit.Assert.assertTrue(moved.contains("معاينة قبل الحفظ"))
+        org.junit.Assert.assertTrue(moved.contains("ينتقل لغدٍ"))
+        org.junit.Assert.assertTrue(moved.contains("تذكير مرة واحدة"))
+        val paused = policy.schedulePreviewLabelAr(
+            "DAILY", "DAILY", 10, 0, at(0, 9, 0), true, now
+        )
+        org.junit.Assert.assertTrue(paused.contains("يتكرر يوميًا"))
+        org.junit.Assert.assertTrue(paused.contains("لن يُجدول"))
+        val missed = policy.schedulePreviewLabelAr(
+            null, null, 10, 0, at(-1, 9, 0), false, now
+        )
+        org.junit.Assert.assertTrue(missed.contains("فائتًا معلنًا"))
+    }
 }

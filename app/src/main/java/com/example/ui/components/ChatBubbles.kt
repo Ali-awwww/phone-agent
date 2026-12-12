@@ -488,11 +488,10 @@ fun ChatMessageBubble(
     onToggleTaskCompleted: (taskId: Long, completed: Boolean) -> Unit,
     onCancelTask: (taskId: Long) -> Unit,
     onToggleTaskPaused: (taskId: Long, paused: Boolean) -> Unit = { _, _ -> },
-    /** 1.1.8: أيام التكرار المختارة من منتقي البطاقة. */
-    onTaskRecurrenceDays: (taskId: Long, days: Set<Int>) -> Unit = { _, _ -> },
-    /** 1.1.9: ساعة/دقيقة جديدتان من منتقي البطاقة. */
-    onTaskTimeChange: (taskId: Long, hour: Int, minute: Int) -> Unit =
-        { _, _, _ -> },
+    /** 1.1.10: حفظ مسودة الجدولة (أيام + ساعة) دفعة واحدة. */
+    onTaskScheduleSave: (
+        taskId: Long, days: Set<Int>, hour: Int, minute: Int
+    ) -> Unit = { _, _, _, _ -> },
     onTakeOverPlayClick: () -> Unit,
     onExplainFeatureClick: () -> Unit,
     // 1.0.61: تثبيت أمر علي كمفضلة من رسالته نفسها.
@@ -678,11 +677,10 @@ fun ChatMessageBubble(
                                     onToggleComplete = { onToggleTaskCompleted(task.id, !task.isCompleted) },
                                     onCancel = { onCancelTask(task.id) },
                                     onTogglePaused = { onToggleTaskPaused(task.id, !task.isPaused) },
-                                    onRecurrenceDaysChange = { days ->
-                                        onTaskRecurrenceDays(task.id, days)
-                                    },
-                                    onTimeChange = { hour, minute ->
-                                        onTaskTimeChange(task.id, hour, minute)
+                                    onScheduleSave = { days, hour, minute ->
+                                        onTaskScheduleSave(
+                                            task.id, days, hour, minute
+                                        )
                                     }
                                 )
                             }
@@ -831,8 +829,9 @@ internal fun ChatTaskCardRow(
     onToggleComplete: () -> Unit,
     onCancel: () -> Unit,
     onTogglePaused: () -> Unit = {},
-    onRecurrenceDaysChange: (Set<Int>) -> Unit = {},
-    onTimeChange: (hour: Int, minute: Int) -> Unit = { _, _ -> },
+    onScheduleSave: (
+        days: Set<Int>, hour: Int, minute: Int
+    ) -> Unit = { _, _, _ -> },
     initialRecurrencePickerOpen: Boolean = false,
     initialTimePickerOpen: Boolean = false
 ) {
@@ -1002,19 +1001,17 @@ internal fun ChatTaskCardRow(
         if (schedulePickerOpen && task.dueAtMillis != null &&
             !task.isCompleted
         ) {
-            TaskTimePicker(
+            // 1.1.10: مسودة محلية — ضغطات الساعة والأيام
+            // تعدّل المسودة فقط مع معاينة، و«حفظ» واحد
+            // يطبق الكل، و«إلغاء» يرميها بلا أي تغيير.
+            ScheduleDraftPanel(
                 task = task,
-                onConfirm = { hour, minute ->
+                initialDays = selectedDays,
+                onSave = { days, hour, minute ->
                     schedulePickerOpen = false
-                    onTimeChange(hour, minute)
+                    onScheduleSave(days, hour, minute)
                 },
                 onCancel = { schedulePickerOpen = false }
-            )
-            RecurrenceDayPicker(
-                taskId = task.id,
-                selectedDays = selectedDays,
-                isPaused = task.isPaused,
-                onDaysChange = onRecurrenceDaysChange
             )
         }
         }
@@ -1022,18 +1019,23 @@ internal fun ChatTaskCardRow(
 }
 
 /**
- * 1.1.9: منتقي ساعة/دقيقة داخل بطاقة المهمة — خطوات ساعة
- * (±1 مع ص/م) ودقيقة (±1/±5) بأهداف لمس ≥48dp ووصف وصول
- * صريح لكل زر وقيمة، بهوية الثيم (شكل أزراره وألوانه).
- * التأكيد وحده يغيّر؛ الإلغاء أو تأكيد بلا تغيير لا يمس شيئًا.
- * تعديل يدوي من علي فقط.
+ * 1.1.10: لوحة مسودة الجدولة المجمّعة — ساعة وأيام في
+ * مسودة محلية واحدة: كل ضغطة تعدّل المسودة فقط، ومعاينة
+ * صريحة تقول ما سيصير (التكرار والتشغيل التالي والنقل
+ * لغدٍ والموقوف) قبل الحفظ. «حفظ» واحد يطبق الكل مرة
+ * واحدة (رسالة ومنبه وسجل واحد)، و«إلغاء» يرمي المسودة
+ * بلا أي تغيير، والحفظ بلا تغيير فعلي صامت. «كل الأيام»
+ * و«إيقاف التكرار» بقيتا بضغطة واحدة داخل المسودة.
+ * تعديل يدوي من علي فقط؛ إنشاء الموعد بالأمر قرار النموذج.
  */
 @Composable
-internal fun TaskTimePicker(
+internal fun ScheduleDraftPanel(
     task: ChatTaskCardItem,
-    onConfirm: (hour: Int, minute: Int) -> Unit,
+    initialDays: Set<Int>,
+    onSave: (days: Set<Int>, hour: Int, minute: Int) -> Unit,
     onCancel: () -> Unit
 ) {
+    val policy = com.example.executor.ScheduledTaskPolicy
     val initial = remember(task.id, task.dueAtMillis) {
         java.util.Calendar.getInstance().apply {
             timeInMillis = task.dueAtMillis ?: System.currentTimeMillis()
@@ -1042,16 +1044,118 @@ internal fun TaskTimePicker(
                 it.get(java.util.Calendar.MINUTE)
         }
     }
-    var hour by remember(task.id, task.dueAtMillis) {
-        mutableStateOf(initial.first)
+    var hour by remember(task.id) { mutableStateOf(initial.first) }
+    var minute by remember(task.id) { mutableStateOf(initial.second) }
+    var days by remember(task.id) { mutableStateOf(initialDays) }
+    val changed = days != initialDays ||
+        hour != initial.first || minute != initial.second
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("chat_task_schedule_panel_${task.id}")
+    ) {
+        TaskTimePicker(
+            task = task,
+            hour = hour,
+            minute = minute,
+            draftRecurring = days.isNotEmpty(),
+            onHourChange = { hour = it },
+            onMinuteChange = { minute = it }
+        )
+        RecurrenceDayPicker(
+            taskId = task.id,
+            selectedDays = days,
+            isPaused = task.isPaused,
+            onDaysChange = { days = it }
+        )
+        Text(
+            text = if (changed) {
+                policy.schedulePreviewLabelAr(
+                    oldPattern = task.recurrencePattern,
+                    newPattern = policy.patternForDays(days),
+                    hour = hour,
+                    minute = minute,
+                    currentDueMillis = task.dueAtMillis,
+                    isPaused = task.isPaused,
+                    nowMillis = System.currentTimeMillis()
+                )
+            } else {
+                "لا تغيير بعد — عدّل الساعة أو الأيام ثم احفظ."
+            },
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = AppleTealSoft,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .semantics {
+                    contentDescription = "معاينة جدولة ${task.title} قبل الحفظ"
+                }
+                .testTag("chat_task_schedule_preview_${task.id}")
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(top = 6.dp)
+        ) {
+            FilledTonalButton(
+                shape = aliButtonShape(),
+                onClick = {
+                    if (changed) onSave(days, hour, minute)
+                    else onCancel()
+                },
+                modifier = Modifier
+                    .height(48.dp)
+                    .semantics {
+                        contentDescription =
+                            "حفظ جدولة ${task.title} دفعة واحدة"
+                    }
+                    .testTag("chat_task_schedule_save_${task.id}")
+            ) {
+                Text(
+                    "حفظ",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            TextButton(
+                shape = aliButtonShape(),
+                onClick = onCancel,
+                modifier = Modifier
+                    .height(48.dp)
+                    .semantics {
+                        contentDescription =
+                            "إلغاء تعديل جدولة ${task.title} بلا تغيير"
+                    }
+                    .testTag("chat_task_schedule_cancel_${task.id}")
+            ) {
+                Text(
+                    "إلغاء",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = AppleTextSecondary
+                )
+            }
+        }
     }
-    var minute by remember(task.id, task.dueAtMillis) {
-        mutableStateOf(initial.second)
-    }
+}
+
+/**
+ * 1.1.9/1.1.10: قسم ساعة/دقيقة في مسودة الجدولة — خطوات
+ * ساعة (±1 مع ص/م) ودقيقة (±1/±5) بأهداف لمس ≥48dp ووصف
+ * وصول صريح لكل زر وقيمة، بهوية الثيم. يعدّل المسودة فقط.
+ */
+@Composable
+internal fun TaskTimePicker(
+    task: ChatTaskCardItem,
+    hour: Int,
+    minute: Int,
+    draftRecurring: Boolean,
+    onHourChange: (Int) -> Unit,
+    onMinuteChange: (Int) -> Unit
+) {
     val isAm = hour < 12
     val hour12 = (hour + 11) % 12 + 1
-    val isRecurring = com.example.executor.ScheduledTaskPolicy
-        .isRecurring(task.recurrencePattern)
+    val isRecurring = draftRecurring
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1060,7 +1164,7 @@ internal fun TaskTimePicker(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
-            text = "ساعة التذكير — عدّل ثم أكّد",
+            text = "ساعة التذكير — عدّل المسودة ثم احفظ",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             color = AppleTextPrimary
@@ -1073,7 +1177,7 @@ internal fun TaskTimePicker(
                 label = "−",
                 description = "إنقاص ساعة ${task.title}",
                 tag = "chat_task_time_hour_minus_${task.id}"
-            ) { hour = (hour + 23) % 24 }
+            ) { onHourChange((hour + 23) % 24) }
             TimeValueBox(
                 text = String.format(java.util.Locale.US, "%02d", hour12),
                 description = "الساعة المختارة: $hour12 " +
@@ -1083,7 +1187,7 @@ internal fun TaskTimePicker(
                 label = "+",
                 description = "زيادة ساعة ${task.title}",
                 tag = "chat_task_time_hour_plus_${task.id}"
-            ) { hour = (hour + 1) % 24 }
+            ) { onHourChange((hour + 1) % 24) }
             listOf(true to "ص", false to "م").forEach { (am, label) ->
                 val selected = isAm == am
                 Surface(
@@ -1099,11 +1203,13 @@ internal fun TaskTimePicker(
                             value = selected,
                             role = Role.RadioButton
                         ) {
-                            hour = if (am) {
-                                if (hour >= 12) hour - 12 else hour
-                            } else {
-                                if (hour < 12) hour + 12 else hour
-                            }
+                            onHourChange(
+                                if (am) {
+                                    if (hour >= 12) hour - 12 else hour
+                                } else {
+                                    if (hour < 12) hour + 12 else hour
+                                }
+                            )
                         }
                         .semantics {
                             contentDescription =
@@ -1138,12 +1244,12 @@ internal fun TaskTimePicker(
                 label = "−5",
                 description = "إنقاص خمس دقائق من ساعة ${task.title}",
                 tag = "chat_task_time_minute_minus5_${task.id}"
-            ) { minute = (minute + 55) % 60 }
+            ) { onMinuteChange((minute + 55) % 60) }
             TimeStepButton(
                 label = "−",
                 description = "إنقاص دقيقة من ساعة ${task.title}",
                 tag = "chat_task_time_minute_minus_${task.id}"
-            ) { minute = (minute + 59) % 60 }
+            ) { onMinuteChange((minute + 59) % 60) }
             TimeValueBox(
                 text = String.format(java.util.Locale.US, "%02d", minute),
                 description = "الدقيقة المختارة: $minute"
@@ -1152,12 +1258,12 @@ internal fun TaskTimePicker(
                 label = "+",
                 description = "زيادة دقيقة على ساعة ${task.title}",
                 tag = "chat_task_time_minute_plus_${task.id}"
-            ) { minute = (minute + 1) % 60 }
+            ) { onMinuteChange((minute + 1) % 60) }
             TimeStepButton(
                 label = "+5",
                 description = "زيادة خمس دقائق على ساعة ${task.title}",
                 tag = "chat_task_time_minute_plus5_${task.id}"
-            ) { minute = (minute + 5) % 60 }
+            ) { onMinuteChange((minute + 5) % 60) }
         }
         Text(
             text = (if (isRecurring) {
@@ -1174,43 +1280,6 @@ internal fun TaskTimePicker(
             style = MaterialTheme.typography.labelSmall,
             color = AppleTextSecondary
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilledTonalButton(
-                shape = aliButtonShape(),
-                onClick = {
-                    if (hour == initial.first &&
-                        minute == initial.second
-                    ) {
-                        onCancel()
-                    } else {
-                        onConfirm(hour, minute)
-                    }
-                },
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("chat_task_time_confirm_${task.id}")
-            ) {
-                Text(
-                    "تأكيد الساعة",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            TextButton(
-                shape = aliButtonShape(),
-                onClick = onCancel,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("chat_task_time_cancel_${task.id}")
-            ) {
-                Text(
-                    "إلغاء",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = AppleTextSecondary
-                )
-            }
-        }
     }
 }
 
@@ -1287,7 +1356,7 @@ internal fun RecurrenceDayPicker(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
-            text = "أيام التكرار — المس يومًا لاختياره أو إلغائه",
+            text = "أيام التكرار — المس يومًا لاختياره أو إلغائه في المسودة",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             color = AppleTextPrimary
