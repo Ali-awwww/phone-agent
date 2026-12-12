@@ -317,6 +317,11 @@ class CommandsViewModel(
 
     private var activeTaskJob: Job? = null
     private var executionJob: Job? = null
+    // 1.1.6: نوع إيقاف التنفيذ الجاري (إيقاف/إلغاء) ليقرر
+    // تقرير الاسترداد إحياء الخطة للاستئناف أم تقريرًا فقط.
+    @Volatile
+    private var pendingExecutionStopKind:
+        com.example.executor.ExecutionStopKind? = null
     private var lastNarrationAtMs: Long = 0L
     // v1.0.29 (146): عدد خطوات آخر خطة نُفذت — يُقرأ عند إرسال نتيجة
     // طلب وارد إلى متصله (0 إن لم تُنفَّذ خطة).
@@ -1037,13 +1042,17 @@ class CommandsViewModel(
         contextTag: String,
         e: Exception,
         retryType: ErrorRetryType = ErrorRetryType.CONNECTION_CHECK,
-        retryCommand: String? = null
+        retryCommand: String? = null,
+        // 1.1.6: عطل وسط تنفيذ خطة — الخطة تبقى للاستئناف
+        // الباقي فقط بدل مسحها وإعادة الأمر كاملًا.
+        keepCurrentPlan: Boolean = false,
+        recoverySummaryAr: String? = null
     ) {
         Log.e(TAG, "$contextTag failed", e)
         val classification = classifyModelError(e)
         val compactError = CompactErrorState(
             titleAr = classification.category.titleAr,
-            summaryAr = classification.explanationAr,
+            summaryAr = recoverySummaryAr ?: classification.explanationAr,
             technicalDetails = classification.exactErrorMessage,
             isAppCheckDebugError = classification.category == DisconnectionCategory.APP_CHECK_INVALID,
             retryCommand = retryCommand,
@@ -1053,7 +1062,11 @@ class CommandsViewModel(
             it.copy(
                 isBusyWorking = false,
                 statusNoticeAr = "",
-                uiState = CommandsUiState.Idle,
+                uiState = if (keepCurrentPlan) {
+                    it.uiState
+                } else {
+                    CommandsUiState.Idle
+                },
                 activeError = compactError,
                 isErrorDetailsExpanded = false,
                 modelConnectionStatus = ModelConnectionStatus.Disconnected(
@@ -5165,11 +5178,53 @@ class CommandsViewModel(
         return step.copy(targetLabelAr = label) to used
     }
 
+    /**
+     * 1.1.6: عناوين ما لم يُنجز من خطوات الخطة الحية —
+     * كل ما ليس ناجحًا موثّقًا (بما فيه الفاشل القابل
+     * لإعادة محاولة بضغطة علي وحده).
+     */
+    private fun notDoneStepTitles(
+        steps: List<AgentPlanStep>
+    ): List<String> = steps
+        .filter { it.status != StepStatus.COMPLETED }
+        .map { "الخطوة ${it.stepNumber}: ${it.titleAr}" }
+
+    /** 1.1.6: عناوين حساسة مؤكدة من لقطة النجاة. */
+    private fun sensitiveConfirmedTitles(
+        confirmedStepsAr: List<String>
+    ): List<String> = confirmedStepsAr
+        .filter { it.startsWith("حساسة مؤكدة: ") }
+        .map { it.removePrefix("حساسة مؤكدة: ") }
+
+    /**
+     * 1.1.6: ذيل استرداد يُلحق بتقرير صدق منتهٍ بفشل —
+     * ما لم يُنجز والخطوة التالية، بلا لمس تقرير النجاح.
+     */
+    private fun appendRecoveryTail(
+        report: String?,
+        steps: List<AgentPlanStep>,
+        succeededCount: Int,
+        unverifiedCount: Int,
+        confirmedStepsAr: List<String>
+    ): String? {
+        if (report.isNullOrBlank()) return report
+        val tail = com.example.executor.ExecutionRecoveryPolicy
+            .recoveryTailAr(
+                notDoneTitlesAr = notDoneStepTitles(steps),
+                succeededCount = succeededCount,
+                unverifiedCount = unverifiedCount,
+                sensitiveConfirmedTitlesAr =
+                    sensitiveConfirmedTitles(confirmedStepsAr)
+            ) ?: return report
+        return report + "\n\n" + tail
+    }
+
     fun executePlanStepByStep(singleStepOnly: Boolean = false) {
         val currentState = _state.value.uiState
         if (currentState !is CommandsUiState.PlanActive) return
         if (_state.value.isExecuting) return
 
+        pendingExecutionStopKind = null
         executionController.reset()
         // 1.0.56: معرّف تشغيل واحد لهذه الخطة — تُربط به سجلات
         // خطواتها في action_logs لقياس متوسط خطوات المهمة بصدق.
@@ -5251,6 +5306,9 @@ class CommandsViewModel(
             // v1.0.29 compile fix: stepsExecuted is read in the finally
             // below, so it must live outside the try block.
             var stepsExecuted = 0
+            // 1.1.6: مرجع خطوات الخطة لتصل إليه كتلتا الإلغاء/
+            // العطل في تقرير الاسترداد (نفس القائمة الحية).
+            var recoverySteps: List<AgentPlanStep> = currentState.plan.steps
             try {
                 var plan = if (currentState.plan.isComplete && !singleStepOnly) {
                     currentState.plan.copy(
@@ -5268,6 +5326,7 @@ class CommandsViewModel(
                     currentState.plan
                 }
                 val steps = plan.steps.toMutableList()
+                recoverySteps = steps
                 val installed = ensureInstalledAppsLoaded()
 
                 // v1.0.29 (160): observe-decide-act — حلقة while على قائمة
@@ -5369,7 +5428,11 @@ class CommandsViewModel(
                         )
                         failedList.add("الخطوة ${step.stepNumber} (${step.titleAr}): ${stepPolicy.reasonAr}")
                         plan = plan.copy(steps = steps.toList(), isCancelled = true)
-                        val report = buildTruthReport(succeededList, unverifiedList, failedList, rolledBackList)
+                        val report = appendRecoveryTail(
+                            buildTruthReport(succeededList, unverifiedList, failedList, rolledBackList),
+                            steps, succeededList.size, unverifiedList.size,
+                            confirmedStepsAr
+                        )
                         chatHistoryRepository.addAgentMessage(stepPolicy.reasonAr, ChatMessageType.ERROR)
                         if (!report.isNullOrBlank()) {
                             chatHistoryRepository.addAgentMessage(report, ChatMessageType.TEXT)
@@ -5433,7 +5496,11 @@ class CommandsViewModel(
                             )
                             failedList.add("الخطوة ${step.stepNumber} (${step.titleAr}): $cancelReason")
                             plan = plan.copy(steps = steps.toList(), isCancelled = true)
-                            val report = buildTruthReport(succeededList, unverifiedList, failedList, rolledBackList)
+                            val report = appendRecoveryTail(
+                                buildTruthReport(succeededList, unverifiedList, failedList, rolledBackList),
+                                steps, succeededList.size, unverifiedList.size,
+                                confirmedStepsAr
+                            )
                             chatHistoryRepository.addAgentMessage(cancelReason, ChatMessageType.TEXT)
                             if (!report.isNullOrBlank()) {
                                 chatHistoryRepository.addAgentMessage(report, ChatMessageType.TEXT)
@@ -5938,7 +6005,18 @@ class CommandsViewModel(
                     index++
                 }
 
-                val report = buildTruthReport(succeededList, unverifiedList, failedList, rolledBackList)
+                val baseReport = buildTruthReport(succeededList, unverifiedList, failedList, rolledBackList)
+                // 1.1.6: انتهاء بفشل/حد خطوات/إعادة تخطيط
+                // مستنفدة لا يترك الباقي صامتًا — ما لم يُنجز
+                // والخطوة التالية يلحقان التقرير.
+                val report = if (failedList.isNotEmpty()) {
+                    appendRecoveryTail(
+                        baseReport, steps, succeededList.size,
+                        unverifiedList.size, confirmedStepsAr
+                    )
+                } else {
+                    baseReport
+                }
                 if (!report.isNullOrBlank()) {
                     chatHistoryRepository.addAgentMessage(report, ChatMessageType.TEXT)
                     recordConversationTurn("تقرير تنفيذ: ${plan.originalCommand}", report)
@@ -5953,13 +6031,148 @@ class CommandsViewModel(
                     )
                 }
             } catch (e: CancellationException) {
+                // 1.1.6: إيقاف علي/إلغاؤه/أمر جديد قاطع لا
+                // يختفي بصمت — تقرير استرداد بما أُنجز فعلًا
+                // وما لم يُنجز والخطوة التالية. الإيقاف وحده
+                // يُبقي الخطة قابلة لاستئناف الباقي فقط؛
+                // الإلغاء الصريح لا يُحييها.
+                val stopKind = pendingExecutionStopKind
+                    ?: com.example.executor.ExecutionStopKind.USER_CANCELLED
+                pendingExecutionStopKind = null
+                val recoveryReport =
+                    com.example.executor.ExecutionRecoveryPolicy
+                        .buildRecoveryReportAr(
+                            kind = stopKind,
+                            reasonAr = "",
+                            succeededAr = succeededList,
+                            unverifiedAr = unverifiedList,
+                            failedAr = failedList,
+                            notDoneTitlesAr =
+                                notDoneStepTitles(recoverySteps),
+                            sensitiveConfirmedTitlesAr =
+                                sensitiveConfirmedTitles(confirmedStepsAr)
+                        )
+                withContext(NonCancellable) {
+                    chatHistoryRepository.addAgentMessage(
+                        recoveryReport, ChatMessageType.TEXT
+                    )
+                }
+                if (stopKind ==
+                    com.example.executor.ExecutionStopKind.USER_STOPPED
+                ) {
+                    val resumableSteps = recoverySteps.map { step ->
+                        if (step.status == StepStatus.PENDING ||
+                            step.status == StepStatus.RUNNING ||
+                            step.status == StepStatus.VERIFYING ||
+                            step.status == StepStatus.AWAITING_APPROVAL ||
+                            step.status == StepStatus.CANCELLED
+                        ) {
+                            step.copy(status = StepStatus.PENDING)
+                        } else {
+                            step
+                        }
+                    }
+                    _state.update {
+                        it.copy(
+                            uiState = CommandsUiState.PlanActive(
+                                currentState.plan.copy(
+                                    steps = resumableSteps,
+                                    isComplete = false,
+                                    isCancelled = false
+                                )
+                            ),
+                            executionTruthReportAr = recoveryReport,
+                            lastExecutionOutcome =
+                                ExecutionOutcome.fromLists(
+                                    succeededList, unverifiedList,
+                                    failedList, rolledBackList
+                                )
+                        )
+                    }
+                }
                 throw e
             } catch (e: Exception) {
+                // 1.1.6: عطل وسط التنفيذ (شبكة/حصة/غير
+                // متوقع) لا يمسح الخطة ولا يعيد الأمر كاملًا
+                // إن أُنجز شيء — تقرير استرداد، خطة باقية
+                // لاستئناف الباقي، وإعادة كاملة فقط إن لم
+                // يُنجز ولم يُحاول شيء.
+                val classification = classifyModelError(e)
+                val recoveryReport =
+                    com.example.executor.ExecutionRecoveryPolicy
+                        .buildRecoveryReportAr(
+                            kind = com.example.executor
+                                .ExecutionStopKind.UNEXPECTED_ERROR,
+                            reasonAr = classification.explanationAr,
+                            succeededAr = succeededList,
+                            unverifiedAr = unverifiedList,
+                            failedAr = failedList,
+                            notDoneTitlesAr =
+                                notDoneStepTitles(recoverySteps),
+                            sensitiveConfirmedTitlesAr =
+                                sensitiveConfirmedTitles(confirmedStepsAr)
+                        )
+                chatHistoryRepository.addAgentMessage(
+                    recoveryReport, ChatMessageType.TEXT
+                )
+                val resumableSteps = recoverySteps.map { step ->
+                    if (step.status == StepStatus.RUNNING ||
+                        step.status == StepStatus.VERIFYING ||
+                        step.status == StepStatus.AWAITING_APPROVAL
+                    ) {
+                        step.copy(status = StepStatus.PENDING)
+                    } else {
+                        step
+                    }
+                }
+                _state.update {
+                    it.copy(
+                        uiState = CommandsUiState.PlanActive(
+                            currentState.plan.copy(
+                                steps = resumableSteps,
+                                isComplete = false,
+                                isCancelled = false
+                            )
+                        ),
+                        executionTruthReportAr = recoveryReport,
+                        lastExecutionOutcome =
+                            ExecutionOutcome.fromLists(
+                                succeededList, unverifiedList,
+                                failedList, rolledBackList
+                            )
+                    )
+                }
+                val canRetryWhole = com.example.executor
+                    .ExecutionRecoveryPolicy.canRetryWholeCommand(
+                        succeededList.size, unverifiedList.size
+                    )
                 handleGeminiFailure(
                     contextTag = "Step execution",
                     e = e,
-                    retryType = ErrorRetryType.COMMAND,
-                    retryCommand = lastSubmittedCommand
+                    retryType = if (canRetryWhole) {
+                        ErrorRetryType.COMMAND
+                    } else {
+                        ErrorRetryType.CONNECTION_CHECK
+                    },
+                    retryCommand = if (canRetryWhole) {
+                        lastSubmittedCommand
+                    } else {
+                        null
+                    },
+                    keepCurrentPlan = true,
+                    recoverySummaryAr = classification.explanationAr +
+                        " " + com.example.executor
+                        .ExecutionRecoveryPolicy.nextStepAr(
+                            kind = com.example.executor
+                                .ExecutionStopKind.UNEXPECTED_ERROR,
+                            succeededCount = succeededList.size,
+                            unverifiedCount = unverifiedList.size,
+                            sensitiveConfirmedTitlesAr =
+                                sensitiveConfirmedTitles(confirmedStepsAr),
+                            hasRemainingSteps =
+                                notDoneStepTitles(recoverySteps)
+                                    .isNotEmpty()
+                        )
                 )
             } finally {
                 // Slice 3: task ended (done/failed/cancelled in-process)
@@ -6605,6 +6818,13 @@ class CommandsViewModel(
         logTitle: String,
         logActionType: String
     ) {
+        // 1.1.6: الإيقاف يُبقي الخطة لاستئناف الباقي،
+        // والإلغاء الصريح تقرير فقط بلا إحياء.
+        pendingExecutionStopKind = if (clearPlan) {
+            com.example.executor.ExecutionStopKind.USER_CANCELLED
+        } else {
+            com.example.executor.ExecutionStopKind.USER_STOPPED
+        }
         activeTaskJob?.cancel()
         executionJob?.cancel()
         gameLoopJob?.cancel()
@@ -6884,6 +7104,8 @@ class CommandsViewModel(
     }
 
     fun resetToIdle() {
+        pendingExecutionStopKind =
+            com.example.executor.ExecutionStopKind.USER_CANCELLED
         executionJob?.cancel()
         geminiTimerJob?.cancel()
         geminiTimerJob = null

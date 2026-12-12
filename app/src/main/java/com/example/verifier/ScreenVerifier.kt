@@ -32,7 +32,8 @@ class ScreenVerifier(
     private val geminiRepository: GeminiRepository
 ) {
     companion object {
-        const val MSG_ELEMENT_NOT_FOUND = "لم أجد هذا العنصر على الشاشة، لن أخترع خطوة غير موجودة"
+        const val MSG_ELEMENT_NOT_FOUND = "لم أجد هذا العنصر على الشاشة، لن أخترع خطوة غير موجودة — " +
+            "افتح الشاشة المقصودة أو صِف العنصر بكلمات أخرى وأعد الأمر"
         private val PHONE_NUMBER_REGEX = Regex("""\+?\d[\d\s\-]{5,}\d""")
     }
 

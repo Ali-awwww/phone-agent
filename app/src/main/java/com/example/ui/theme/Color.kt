@@ -25,3 +25,9 @@ val StatusCancelledContainer = Color(0xFF381512)
 
 val StatusCyanInfo = Color(0xFF0A84FF)         // iOS systemBlue
 val StatusCyanInfoContainer = Color(0xFF0A2E38)
+
+// 1.1.6: حاويات الحالة ثابتة داكنة في كل الثيمات، فنصها
+// فاتح ثابت — كان نص الثيم الفاتح داكنًا عليها فلا يُقرأ
+// (رُصد في لقطة recovery-ios-light).
+val OnStatusContainer = Color(0xFFF2F7F5)
+val OnStatusContainerSecondary = Color(0xFFC7D2CE)

@@ -482,7 +482,8 @@ class CommandExecutor(
         installedApps: List<InstalledAppInfo>
     ): Pair<Boolean, String> {
         val targetApp = findMatchingAppPackage(step.targetAppName, installedApps)
-            ?: return false to "لم أجد التطبيق «${step.targetAppName}» مثبتاً على الجهاز."
+            ?: return false to "لم أجد التطبيق «${step.targetAppName}» مثبتاً على الجهاز — " +
+                "تأكد من اسمه أو قل لي اسمًا آخر، أو اطلب تثبيته من المتجر."
 
         val gameGate = com.example.game.GameAccessGate.checkBeforeOpeningApp(
             context = context,
@@ -894,7 +895,8 @@ class CommandExecutor(
         installedApps: List<InstalledAppInfo>
     ): Pair<Boolean, String> {
         val targetApp = findMatchingAppPackage(step.targetAppName, installedApps)
-            ?: return false to "لم أجد التطبيق «${step.targetAppName}» مثبتاً على الجهاز."
+            ?: return false to "لم أجد التطبيق «${step.targetAppName}» مثبتاً على الجهاز — " +
+                "تأكد من اسمه أو قل لي اسمًا آخر، أو اطلب تثبيته من المتجر."
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.fromParts("package", targetApp.packageName, null)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

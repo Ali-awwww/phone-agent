@@ -1473,6 +1473,93 @@ class PhoneAgentScreenshotsTest {
         assertNoA11yViolations("scheduled")
     }
 
+    // 1.1.6: بطاقة خطة بعد إيقاف وسط التنفيذ — تقرير
+    // استرداد (أُنجز/لم يُنجز/الخطوة التالية) وزر تنفيذ
+    // يستأنف الباقي فقط.
+    private fun recoveryShot(
+        name: String, theme: AliThemeData, fontScale: Float = 1f
+    ) {
+        directShot(name, theme, fontScale) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                val plan = com.example.model.AgentPlan(
+                    originalCommand = "افتح واتساب وأرسل لمعاذ أني قادم",
+                    understandingSummaryAr = "فتح واتساب ثم إرسال رسالة",
+                    spokenReplyAr = "",
+                    steps = listOf(
+                        com.example.model.AgentPlanStep(
+                            stepNumber = 1,
+                            titleAr = "فتح واتساب",
+                            descriptionAr = "فتح التطبيق",
+                            actionType =
+                                com.example.model.StepActionType.OPEN_APP,
+                            targetAppName = "واتساب",
+                            status =
+                                com.example.model.StepStatus.COMPLETED
+                        ),
+                        com.example.model.AgentPlanStep(
+                            stepNumber = 2,
+                            titleAr = "إرسال الرسالة لمعاذ",
+                            descriptionAr = "إرسال نص الرسالة",
+                            actionType =
+                                com.example.model.StepActionType
+                                    .SEND_MESSAGE,
+                            targetAppName = "واتساب",
+                            requiresApproval = true,
+                            status =
+                                com.example.model.StepStatus.PENDING
+                        )
+                    )
+                )
+                com.example.ui.components.ApplePlanCard(
+                    plan = plan,
+                    isExecuting = false,
+                    isPlanComplete = false,
+                    executionMessage = com.example.executor
+                        .ExecutionRecoveryPolicy.buildRecoveryReportAr(
+                            kind = com.example.executor
+                                .ExecutionStopKind.USER_STOPPED,
+                            reasonAr = "",
+                            succeededAr = listOf(
+                                "الخطوة 1 (فتح واتساب): نجح"
+                            ),
+                            unverifiedAr = emptyList(),
+                            failedAr = emptyList(),
+                            notDoneTitlesAr = listOf(
+                                "الخطوة 2: إرسال الرسالة لمعاذ"
+                            ),
+                            sensitiveConfirmedTitlesAr = emptyList()
+                        ),
+                    onNewPlan = {},
+                    onExecutePlan = {},
+                    onCancelExecution = {}
+                )
+            }
+        }
+    }
+
+    @Test
+    fun recoveryCyberpunkDark() {
+        recoveryShot("recovery-cyberpunk-dark", AliThemes.cyberpunkDark)
+    }
+
+    @Test
+    fun recoveryIosLight() {
+        recoveryShot("recovery-ios-light", AliThemes.iosLight)
+    }
+
+    @Test
+    fun recoveryFont130() {
+        recoveryShot(
+            "recovery-font130", AliThemes.deepNight, fontScale = 1.3f
+        )
+        assertNoA11yViolations("recovery")
+    }
+
     // الحوار نافذة منفصلة: رسم decorView النشاط لا يلتقطه،
     // فنرسم نافذة الحوار نفسها فوق خلفية الثيم.
     private fun playDialogShot(name: String, theme: AliThemeData) =

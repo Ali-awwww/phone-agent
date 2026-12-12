@@ -1009,4 +1009,77 @@ class InteractionFlowsTest {
         composeRule.waitForIdle()
         assertEquals(false, paused)
     }
+
+    // 1.1.6: بطاقة خطة بعد إيقاف وسط التنفيذ — تقرير
+    // الاسترداد ظاهر (أُنجز/لم يُنجز/التالي)، وزر التنفيذ
+    // يستأنف بضغطة علي وحدها لا تلقائيًا.
+    @Test
+    fun recoveryPlanCardShowsReportAndResumesByTap() {
+        var resumeTaps = 0
+        val plan = com.example.model.AgentPlan(
+            originalCommand = "افتح واتساب وأرسل لمعاذ أني قادم",
+            understandingSummaryAr = "فتح واتساب ثم إرسال رسالة",
+            spokenReplyAr = "",
+            steps = listOf(
+                AgentPlanStep(
+                    stepNumber = 1,
+                    titleAr = "فتح واتساب",
+                    descriptionAr = "فتح التطبيق",
+                    actionType = StepActionType.OPEN_APP,
+                    targetAppName = "واتساب",
+                    status = com.example.model.StepStatus.COMPLETED
+                ),
+                AgentPlanStep(
+                    stepNumber = 2,
+                    titleAr = "إرسال الرسالة لمعاذ",
+                    descriptionAr = "إرسال نص الرسالة",
+                    actionType = StepActionType.SEND_MESSAGE,
+                    targetAppName = "واتساب",
+                    requiresApproval = true
+                )
+            )
+        )
+        setThemedContent {
+            Column(
+                modifier = Modifier
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                com.example.ui.components.ApplePlanCard(
+                    plan = plan,
+                    isExecuting = false,
+                    isPlanComplete = false,
+                    executionMessage = com.example.executor
+                        .ExecutionRecoveryPolicy.buildRecoveryReportAr(
+                            kind = com.example.executor
+                                .ExecutionStopKind.USER_STOPPED,
+                            reasonAr = "",
+                            succeededAr = listOf(
+                                "الخطوة 1 (فتح واتساب): نجح"
+                            ),
+                            unverifiedAr = emptyList(),
+                            failedAr = emptyList(),
+                            notDoneTitlesAr = listOf(
+                                "الخطوة 2: إرسال الرسالة لمعاذ"
+                            ),
+                            sensitiveConfirmedTitlesAr = emptyList()
+                        ),
+                    onNewPlan = {},
+                    onExecutePlan = { resumeTaps++ },
+                    onCancelExecution = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText(
+            "ما لم يُنجز", substring = true
+        ).performScrollTo().assertExists()
+        composeRule.onNodeWithText(
+            "إكمال الباقي فقط", substring = true
+        ).performScrollTo().assertExists()
+        assertEquals(0, resumeTaps)
+        composeRule.onNodeWithTag("execute_plan_button")
+            .performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, resumeTaps)
+    }
 }

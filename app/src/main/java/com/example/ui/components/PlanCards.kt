@@ -77,6 +77,8 @@ import com.example.ui.theme.StatusPending
 import com.example.ui.theme.StatusPendingContainer
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusSuccessContainer
+import com.example.ui.theme.OnStatusContainer
+import com.example.ui.theme.OnStatusContainerSecondary
 import com.ali.theme.aliButtonShape
 import com.ali.theme.aliCardBorderStroke
 import com.ali.theme.aliPersonalityShape
@@ -139,7 +141,9 @@ fun ApplePlanCard(
                     Text(
                         text = executionMessage,
                         style = MaterialTheme.typography.labelSmall,
-                        color = AppleTextPrimary,
+                        // 1.1.6: الحاوية داكنة ثابتة فنصها فاتح
+                        // ثابت — نص الثيم الفاتح كان لا يُقرأ.
+                        color = OnStatusContainer,
                         modifier = Modifier.padding(10.dp)
                     )
                 }
@@ -356,18 +360,30 @@ private fun AppleStepRow(step: AgentPlanStep, isExecuting: Boolean) {
                 }
             }
             Spacer(modifier = Modifier.width(10.dp))
+            // 1.1.6: حاويات الحالة داكنة ثابتة — نص فاتح
+            // ثابت عليها، ونص الثيم على الحاوية العادية فقط.
+            val onDarkStatus = isDone || isFailed ||
+                isUnverified || isCurrent
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "${step.stepNumber}. ${step.titleAr}",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
-                    color = AppleTextPrimary
+                    color = if (onDarkStatus) {
+                        OnStatusContainer
+                    } else {
+                        AppleTextPrimary
+                    }
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = step.descriptionAr,
                     style = MaterialTheme.typography.labelSmall,
-                    color = AppleTextSecondary
+                    color = if (onDarkStatus) {
+                        OnStatusContainerSecondary
+                    } else {
+                        AppleTextSecondary
+                    }
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -385,7 +401,11 @@ private fun AppleStepRow(step: AgentPlanStep, isExecuting: Boolean) {
                     Text(
                         text = step.verificationResultAr,
                         style = MaterialTheme.typography.labelSmall,
-                        color = AppleTextSecondary
+                        color = if (onDarkStatus) {
+                            OnStatusContainerSecondary
+                        } else {
+                            AppleTextSecondary
+                        }
                     )
                 }
                 if (step.requiresApproval) {
