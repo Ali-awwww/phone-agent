@@ -169,7 +169,13 @@ data class AgentPlanStep(
      */
     val connectorId: String = "",
     val connectorToolName: String = "",
-    val connectorArgsJson: String = ""
+    val connectorArgsJson: String = "",
+    /**
+     * 1.1.7: تكرار التذكير كما قرره النموذج — «DAILY» أو
+     * «WEEKLY:2,4» (1=الأحد … 7=السبت). فارغ = مرة واحدة.
+     * صيغة غير مفهومة يرفضها المنفّذ صراحة لا ينزّلها صامتًا.
+     */
+    val recurrencePattern: String = ""
 )
 
 /**

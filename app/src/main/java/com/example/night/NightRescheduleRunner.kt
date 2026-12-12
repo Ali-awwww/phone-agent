@@ -88,10 +88,28 @@ object NightRescheduleRunner {
                     when (decision) {
                         is BootDecision.Reschedule -> {
                             try {
+                                // 1.1.7: متكرر تقدّم استحقاقه (فائت
+                                // مُعلَن أو بلا استحقاق) — احفظ
+                                // الاستحقاق الجديد وامسح علم الفوات
+                                // قبل الجدولة فلا يرجع فائتًا.
+                                val entity = entitiesById[decision.task.id]
+                                if (entity != null &&
+                                    entity.dueAtMillis != decision.triggerAtMillis &&
+                                    com.example.executor.ScheduledTaskPolicy
+                                        .isRecurring(entity.recurrencePattern)
+                                ) {
+                                    dao.insertTask(
+                                        entity.copy(
+                                            dueAtMillis = decision.triggerAtMillis,
+                                            isMissed = false
+                                        )
+                                    )
+                                }
                                 scheduleReminderAlarm(
                                     appContext, alarmManager, exactAlarmAvailable,
                                     decision.requestCode, decision.triggerAtMillis,
-                                    decision.title, decision.message
+                                    decision.title, decision.message,
+                                    decision.task.id
                                 )
                                 rescheduled++
                             } catch (e: Exception) {
@@ -111,7 +129,8 @@ object NightRescheduleRunner {
                                 scheduleReminderAlarm(
                                     appContext, alarmManager, exactAlarmAvailable,
                                     decision.requestCode, decision.fireAtMillis,
-                                    decision.title, decision.message
+                                    decision.title, decision.message,
+                                    decision.task.id
                                 )
                                 missed++
                             } catch (e: Exception) {
@@ -168,13 +187,15 @@ object NightRescheduleRunner {
         requestCode: Int,
         triggerAtMillis: Long,
         title: String,
-        message: String
+        message: String,
+        taskId: Long = -1L
     ) {
         ReminderReceiver.ensureReminderChannel(context)
         val receiverIntent = Intent(context, ReminderReceiver::class.java).apply {
             putExtra(ReminderReceiver.EXTRA_TITLE, title)
             putExtra(ReminderReceiver.EXTRA_MESSAGE, message)
             putExtra(ReminderReceiver.EXTRA_NOTIFICATION_ID, requestCode)
+            putExtra(ReminderReceiver.EXTRA_TASK_ID, taskId)
         }
         val pendingIntent = PendingIntent.getBroadcast(
             context,
@@ -203,7 +224,8 @@ object NightRescheduleRunner {
             isPaused = isPaused,
             // O5: الاحتياط «+10 دقائق» للمهمة بلا وقت مقصور على التذكير/المنبه.
             isReminderOrAlarm = taskType == AgentTaskType.REMINDER.name ||
-                taskType == AgentTaskType.ALARM.name
+                taskType == AgentTaskType.ALARM.name,
+            recurrencePattern = recurrencePattern
         )
     }
 

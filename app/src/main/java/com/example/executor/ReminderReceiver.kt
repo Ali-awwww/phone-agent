@@ -14,14 +14,35 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val title = intent.getStringExtra(EXTRA_TITLE) ?: "تذكير من Agent ai"
         val message = intent.getStringExtra(EXTRA_MESSAGE) ?: "حان موعد التذكير الذي طلبته."
         val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, System.currentTimeMillis().toInt())
+        val taskId = intent.getLongExtra(EXTRA_TASK_ID, -1L)
 
         ensureReminderChannel(context)
+
+        // 1.1.7: المتكرر يتقدّم لوقوعه التالي ويُجدول مهما كان
+        // مصير الإشعار (حتى محجوبًا) فلا يعلق فائتًا. التقدّم
+        // آمن التكرار: استحقاق مستقبلي = لا فعل.
+        if (taskId > 0) {
+            val pending = goAsync()
+            val appContext = context.applicationContext
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    ReminderPolicyManager.advanceRecurringTask(appContext, taskId)
+                } catch (_: Exception) {
+                    // فحص الفائت/الإقلاع يعيدان التقدّم لاحقًا.
+                } finally {
+                    pending.finish()
+                }
+            }
+        }
 
         val canNotify = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(
@@ -65,6 +86,8 @@ class ReminderReceiver : BroadcastReceiver() {
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_MESSAGE = "extra_message"
         const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
+        /** 1.1.7: صف المهمة في Room لتقدّم المتكرر بعد الإطلاق. */
+        const val EXTRA_TASK_ID = "extra_task_id"
 
         fun ensureReminderChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

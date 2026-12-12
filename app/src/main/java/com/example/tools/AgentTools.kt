@@ -125,11 +125,18 @@ val AGENT_TOOL_DECLARATIONS: List<AgentToolDeclaration> = listOf(
     ),
     AgentToolDeclaration(
         name = "set_reminder",
-        description = "Save a reminder with a title and a time. Local and deterministic — no screen needed.",
+        description = "Save a reminder with a title and a time. Local and deterministic — no screen needed. " +
+            "For a repeating reminder pass recurrence: DAILY, or WEEKLY:2,4 with day numbers " +
+            "1=Sunday..7=Saturday (only when the user asked it to repeat).",
         parameters = listOf(
             ToolParameter("title", "string", "Reminder title", true),
             ToolParameter("hour", "int", "Hour, 0..23", true),
-            ToolParameter("minute", "int", "Minute, 0..59", true)
+            ToolParameter("minute", "int", "Minute, 0..59", true),
+            ToolParameter(
+                "recurrence", "string",
+                "Optional repeat: DAILY or WEEKLY:2,4 (1=Sunday..7=Saturday); omit for one-time",
+                false
+            )
         ),
         actionType = StepActionType.SET_REMINDER
     ),
@@ -396,6 +403,12 @@ fun toolCallToStep(
         // executor can send end-to-end and verify delivery.
         recipientAr = if (call.name == "send_message") call.args["recipient"].orEmpty() else "",
         // v1.0.30: index-based input keeps its text in its own field.
-        inputTextAr = if (call.name == "input_text") call.args["text"].orEmpty() else ""
+        inputTextAr = if (call.name == "input_text") call.args["text"].orEmpty() else "",
+        // 1.1.7: تكرار التذكير كما قرره النموذج؛ المنفّذ يتحقق.
+        recurrencePattern = if (call.name == "set_reminder") {
+            call.args["recurrence"].orEmpty().trim().take(32)
+        } else {
+            ""
+        }
     )
 }

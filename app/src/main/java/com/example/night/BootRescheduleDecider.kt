@@ -1,5 +1,7 @@
 package com.example.night
 
+import com.example.executor.ScheduledTaskPolicy
+
 /**
  * Agent ai v1.0.22 — الدفعة 2 (الوكيل الليلي): منطق إعادة جدولة التذكيرات.
  *
@@ -40,7 +42,9 @@ data class BootReminderTask(
     /** 1.1.5: موقوف بيد علي — لا إعادة جدولة ولا إطلاق فائت. */
     val isPaused: Boolean = false,
     /** هل نوع المهمة REMINDER أو ALARM (من AgentTaskEntity.taskType)؟ */
-    val isReminderOrAlarm: Boolean = true
+    val isReminderOrAlarm: Boolean = true,
+    /** 1.1.7: صيغة التكرار (DAILY/WEEKLY:…) أو null لمرة واحدة. */
+    val recurrencePattern: String? = null
 )
 
 enum class BootSkipReason {
@@ -154,13 +158,43 @@ object BootRescheduleDecider {
         ) {
             return BootDecision.Skip(task, BootSkipReason.NO_DUE_TIME)
         }
-        val dueMillis = task.dueAtMillis ?: computeDueMillis(task.hour, task.minute, nowMillis)
+        // 1.1.7: متكرر بلا استحقاق محفوظ — وقوعه التالي من
+        // ساعته/أيامه لا احتياط «+10 دقائق».
+        val recurringNext = if (task.dueAtMillis == null) {
+            ScheduledTaskPolicy.nextOccurrenceMillis(
+                task.recurrencePattern, task.hour, task.minute, nowMillis
+            )
+        } else {
+            null
+        }
+        val dueMillis = task.dueAtMillis ?: recurringNext
+            ?: computeDueMillis(task.hour, task.minute, nowMillis)
         val requestCode = requestCodeFor(task)
         return if (dueMillis < nowMillis) {
             // O3: فائت تعني due < now فقط (مثل F33)؛ due == now تُعاد
             // جدولتها في وقتها فتُطلق فوراً. الفائت المعلَّم أصلاً يُتخطى
             // — سبق عرضه مرة، فلا إطلاق مكرر عند أي إقلاع لاحق.
-            if (task.isMissed) {
+            // 1.1.7 استثناء المتكرر: المعلَّم فائتًا يتقدّم لوقوعه
+            // التالي ويُجدول (المنفّذ يحفظ الاستحقاق الجديد) بدل
+            // تخطيه للأبد؛ وغير المعلَّم يُعلَن فائتًا مرة ثم يقدّمه
+            // المستقبِل بعد الإطلاق.
+            val advanced = if (task.isMissed) {
+                ScheduledTaskPolicy.advanceDueMillis(
+                    task.recurrencePattern, task.hour, task.minute,
+                    dueMillis, nowMillis
+                )
+            } else {
+                null
+            }
+            if (advanced != null) {
+                BootDecision.Reschedule(
+                    task = task,
+                    triggerAtMillis = advanced,
+                    requestCode = requestCode,
+                    title = REMINDER_TITLE_PREFIX + task.title,
+                    message = task.title
+                )
+            } else if (task.isMissed) {
                 BootDecision.Skip(task, BootSkipReason.ALREADY_MISSED)
             } else {
                 BootDecision.FireMissedSoon(

@@ -3911,7 +3911,8 @@ class CommandsViewModel(
                         requestCode = generatedCode,
                         dueAtMillis = due,
                         title = "${taskType.titleAr}: $title",
-                        message = title
+                        message = title,
+                        taskId = rowId
                     )
                 }.getOrDefault(false to false)
                 if (scheduledOk) {
@@ -4828,15 +4829,125 @@ class CommandsViewModel(
     fun toggleTaskCompleted(taskId: Long, completed: Boolean) {
         viewModelScope.launch {
             val task = chatHistoryRepository.getTaskById(taskId)
-            chatHistoryRepository.setTaskCompleted(taskId, completed)
-            if (task == null) return@launch
+            if (task == null) {
+                chatHistoryRepository.setTaskCompleted(taskId, completed)
+                return@launch
+            }
             val code = task.alarmRequestCode ?: alarmRequestCodeForRowId(taskId)
+            val policy = com.example.executor.ScheduledTaskPolicy
+            if (completed && policy.isRecurring(task.recurrencePattern)) {
+                // 1.1.7: إكمال المتكرر يكمل وقوعه الحالي فقط
+                // ويتقدّم للتالي ويجدوله — لا يقتل السلسلة صامتًا.
+                // إيقاف السلسلة بالإيقاف المؤقت أو الإلغاء.
+                val now = System.currentTimeMillis()
+                val next = policy.advanceDueMillis(
+                    task.recurrencePattern, task.hour, task.minute,
+                    task.dueAtMillis ?: now, now
+                )
+                if (next != null) {
+                    val advanced = task.copy(
+                        dueAtMillis = next, isMissed = false, isCompleted = false
+                    )
+                    chatHistoryRepository.createTask(advanced)
+                    if (!task.isPaused) rescheduleTaskAlarm(advanced)
+                    chatHistoryRepository.addAgentMessage(
+                        text = "أكملت وقوع «${task.title}» الحالي، " +
+                            "${policy.recurrenceLabelAr(task.recurrencePattern)} " +
+                            "و${policy.nextRunLabelAr(next, false, false, false, now)}. " +
+                            "لإيقاف السلسلة أوقفها مؤقتًا أو ألغها من بطاقتها.",
+                        type = ChatMessageType.TEXT
+                    )
+                    return@launch
+                }
+            }
+            chatHistoryRepository.setTaskCompleted(taskId, completed)
             if (completed) {
                 // 1.1.5 إصلاح: الإكمال كان يترك المنبه حيًا فينطلق
                 // تذكير «مكتمل». يُلغى الآن فعليًا.
                 commandExecutor.cancelScheduledReminder(code)
             } else if (!task.isPaused) {
+                // 1.1.7: فك إكمال متكرر فات استحقاقه يتقدّم لوقوع
+                // مستقبلي بدل بقائه ماضيًا بلا منبه.
+                val now = System.currentTimeMillis()
+                val due = task.dueAtMillis
+                if (due != null && due <= now &&
+                    policy.isRecurring(task.recurrencePattern)
+                ) {
+                    val next = policy.advanceDueMillis(
+                        task.recurrencePattern, task.hour, task.minute, due, now
+                    )
+                    if (next != null) {
+                        val advanced = task.copy(
+                            dueAtMillis = next, isMissed = false,
+                            isCompleted = false
+                        )
+                        chatHistoryRepository.createTask(advanced)
+                        rescheduleTaskAlarm(advanced)
+                        return@launch
+                    }
+                }
                 rescheduleTaskAlarm(task)
+            }
+        }
+    }
+
+    /**
+     * 1.1.7: تغيير التكرار من البطاقة — makeDaily يجعله يوميًا
+     * (فائت/ماضٍ يتقدّم لوقوع مستقبلي ويُجدول)، وإلا يوقف
+     * التكرار ويبقي الوقوع التالي تذكير مرة واحدة. أيام أسبوعية
+     * محددة تبقى بأمر للنموذج.
+     */
+    fun setTaskRecurrenceDaily(taskId: Long, makeDaily: Boolean) {
+        viewModelScope.launch {
+            val task = chatHistoryRepository.getTaskById(taskId) ?: return@launch
+            if (task.isCompleted || task.isCancelled) return@launch
+            val policy = com.example.executor.ScheduledTaskPolicy
+            val now = System.currentTimeMillis()
+            if (makeDaily) {
+                val due = task.dueAtMillis
+                val cal = java.util.Calendar.getInstance().apply {
+                    if (due != null) timeInMillis = due
+                }
+                val hour = task.hour ?: cal.get(java.util.Calendar.HOUR_OF_DAY)
+                val minute = task.minute ?: cal.get(java.util.Calendar.MINUTE)
+                val nextDue = when {
+                    due == null -> policy.nextOccurrenceMillis(
+                        "DAILY", hour, minute, now, inclusive = false
+                    )
+                    due <= now -> policy.advanceDueMillis(
+                        "DAILY", hour, minute, due, now
+                    )
+                    else -> due
+                } ?: return@launch
+                val updated = task.copy(
+                    recurrencePattern = "DAILY",
+                    dueAtMillis = nextDue,
+                    hour = hour,
+                    minute = minute,
+                    isMissed = false
+                )
+                chatHistoryRepository.createTask(updated)
+                if (!task.isPaused) rescheduleTaskAlarm(updated)
+                chatHistoryRepository.addAgentMessage(
+                    text = "صار «${task.title}» يتكرر يوميًا، و" +
+                        "${policy.nextRunLabelAr(nextDue, false, false, false, now)}.",
+                    type = ChatMessageType.TEXT
+                )
+            } else {
+                val updated = task.copy(recurrencePattern = null)
+                chatHistoryRepository.createTask(updated)
+                if (!task.isPaused) rescheduleTaskAlarm(updated)
+                val due = task.dueAtMillis
+                chatHistoryRepository.addAgentMessage(
+                    text = "أوقفت تكرار «${task.title}»" +
+                        if (due != null && due > now) {
+                            " — يبقى تذكير مرة واحدة: " +
+                                "${policy.nextRunLabelAr(due, false, false, false, now)}."
+                        } else {
+                            "."
+                        },
+                    type = ChatMessageType.TEXT
+                )
             }
         }
     }
@@ -4862,16 +4973,46 @@ class CommandsViewModel(
                         rescheduleTaskAlarm(task)
                     com.example.executor.ScheduledTaskPolicy.ResumeDecision.DEFERRED_MISSED -> {
                         // فات وقته أثناء الإيقاف: تأجيل معلَن لا صمت.
-                        chatHistoryRepository.createTask(task.copy(isPaused = false, isMissed = true))
                         com.example.executor.ScheduledRunLogStore(appContext).record(
                             task.title,
                             com.example.executor.ScheduledRunOutcome.DEFERRED_MISSED
                         )
-                        chatHistoryRepository.addAgentMessage(
-                            text = "استأنفت «${task.title}» لكن وقته فات أثناء " +
-                                "الإيقاف، فسجّلته فائتًا متأخرًا بدل إطلاقه صامتًا.",
-                            type = ChatMessageType.TEXT
-                        )
+                        val policy = com.example.executor.ScheduledTaskPolicy
+                        val now = System.currentTimeMillis()
+                        val next = if (policy.isRecurring(task.recurrencePattern)) {
+                            policy.advanceDueMillis(
+                                task.recurrencePattern, task.hour, task.minute,
+                                task.dueAtMillis ?: now, now
+                            )
+                        } else {
+                            null
+                        }
+                        if (next != null) {
+                            // 1.1.7: متكرر فات أثناء الإيقاف — إعلان
+                            // مرة، تقدّم للوقوع التالي وجدولته.
+                            val advanced = task.copy(
+                                isPaused = false, isMissed = false,
+                                dueAtMillis = next
+                            )
+                            chatHistoryRepository.createTask(advanced)
+                            rescheduleTaskAlarm(advanced)
+                            chatHistoryRepository.addAgentMessage(
+                                text = "استأنفت «${task.title}» لكن وقوعه فات " +
+                                    "أثناء الإيقاف، فسجّلته فائتًا وجدولت " +
+                                    "التالي — " +
+                                    "${policy.nextRunLabelAr(next, false, false, false, now)}.",
+                                type = ChatMessageType.TEXT
+                            )
+                        } else {
+                            chatHistoryRepository.createTask(
+                                task.copy(isPaused = false, isMissed = true)
+                            )
+                            chatHistoryRepository.addAgentMessage(
+                                text = "استأنفت «${task.title}» لكن وقته فات أثناء " +
+                                    "الإيقاف، فسجّلته فائتًا متأخرًا بدل إطلاقه صامتًا.",
+                                type = ChatMessageType.TEXT
+                            )
+                        }
                     }
                     com.example.executor.ScheduledTaskPolicy.ResumeDecision.NO_TIME -> Unit
                 }
@@ -4887,7 +5028,8 @@ class CommandsViewModel(
             requestCode = code,
             dueAtMillis = due,
             title = "${AgentTaskType.entries.firstOrNull { it.name == task.taskType }?.titleAr ?: "تذكير"}: ${task.title}",
-            message = task.title
+            message = task.title,
+            taskId = task.id
         )
     }
 
@@ -7171,7 +7313,8 @@ class CommandsViewModel(
         requestCode: Int,
         dueAtMillis: Long,
         title: String,
-        message: String
+        message: String,
+        taskId: Long = -1L
     ): Pair<Boolean, Boolean> {
         return try {
             ReminderReceiver.ensureReminderChannel(appContext)
@@ -7180,6 +7323,8 @@ class CommandsViewModel(
                 putExtra(ReminderReceiver.EXTRA_TITLE, title)
                 putExtra(ReminderReceiver.EXTRA_MESSAGE, message)
                 putExtra(ReminderReceiver.EXTRA_NOTIFICATION_ID, requestCode)
+                // 1.1.7: المستقبِل يقدّم المتكرر بعد الإطلاق.
+                if (taskId > 0) putExtra(ReminderReceiver.EXTRA_TASK_ID, taskId)
             }
             val pendingIntent = PendingIntent.getBroadcast(
                 appContext,
@@ -7212,6 +7357,7 @@ class CommandsViewModel(
                     put("isCompleted", task.isCompleted)
                     put("isPaused", task.isPaused)
                     put("isMissed", task.isMissed)
+                    put("recurrencePattern", task.recurrencePattern ?: "")
                 }
             )
         }

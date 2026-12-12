@@ -108,4 +108,20 @@ class Slice1ToolsTest {
         assertTrue(text.contains("مفعّل"))
         assertTrue(text.contains("حدود"))
     }
+
+    // 1.1.7: تكرار التذكير يصل من الأداة إلى الخطوة.
+    @Test
+    fun setReminder_recurrenceReachesStep() {
+        val weekly = call(
+            """{"name":"set_reminder","args":{"title":"رياضة","hour":8,"minute":0,"recurrence":"WEEKLY:2,4"}}"""
+        )
+        val step = toolCallToStep(weekly!!, 1)
+        assertEquals(StepActionType.SET_REMINDER, step?.actionType)
+        assertEquals("WEEKLY:2,4", step?.recurrencePattern)
+        assertEquals(8, step?.hour)
+        val oneOff = call(
+            """{"name":"set_reminder","args":{"title":"دواء","hour":9,"minute":30}}"""
+        )
+        assertEquals("", toolCallToStep(oneOff!!, 1)?.recurrencePattern)
+    }
 }

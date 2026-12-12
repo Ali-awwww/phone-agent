@@ -1010,6 +1010,44 @@ class InteractionFlowsTest {
         assertEquals(false, paused)
     }
 
+    // 1.1.7: بطاقة متكرر تقول تكرارها، وزر التكرار يبدّله بضغطة.
+    @Test
+    fun recurringTaskCardShowsLabelAndTogglesRecurrenceByTap() {
+        var recurrence by androidx.compose.runtime.mutableStateOf<String?>("WEEKLY:2,4")
+        setThemedContent {
+            Column(modifier = Modifier.padding(16.dp)) {
+                com.example.ui.components.ChatTaskCardRow(
+                    task = com.example.ui.components.ChatTaskCardItem(
+                        id = 43,
+                        title = "رياضة",
+                        taskType = com.example.data.local.AgentTaskType.REMINDER,
+                        dueAtMillis = System.currentTimeMillis() + 3_600_000L,
+                        isCompleted = false,
+                        recurrencePattern = recurrence
+                    ),
+                    onToggleComplete = {},
+                    onCancel = {},
+                    onToggleRecurrence = {
+                        recurrence = if (recurrence == null) "DAILY" else null
+                    }
+                )
+            }
+        }
+        composeRule.onNodeWithText(
+            "يتكرر أسبوعيًا: الاثنين، الأربعاء", substring = true
+        ).assertExists()
+        composeRule.onNodeWithTag("chat_task_recurrence_43")
+            .assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(null, recurrence)
+        composeRule.onNodeWithTag("chat_task_recurrence_43").performClick()
+        composeRule.waitForIdle()
+        assertEquals("DAILY", recurrence)
+        composeRule.onNodeWithText(
+            "يتكرر يوميًا", substring = true
+        ).assertExists()
+    }
+
     // 1.1.6: بطاقة خطة بعد إيقاف وسط التنفيذ — تقرير
     // الاسترداد ظاهر (أُنجز/لم يُنجز/التالي)، وزر التنفيذ
     // يستأنف بضغطة علي وحدها لا تلقائيًا.

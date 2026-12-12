@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.ScreenSearchDesktop
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -134,7 +135,9 @@ data class ChatTaskCardItem(
     val dueAtMillis: Long?,
     val isCompleted: Boolean,
     val isPaused: Boolean = false,
-    val isMissed: Boolean = false
+    val isMissed: Boolean = false,
+    /** 1.1.7: DAILY/WEEKLY:… أو null لمرة واحدة. */
+    val recurrencePattern: String? = null
 )
 
 /**
@@ -480,6 +483,8 @@ fun ChatMessageBubble(
     onToggleTaskCompleted: (taskId: Long, completed: Boolean) -> Unit,
     onCancelTask: (taskId: Long) -> Unit,
     onToggleTaskPaused: (taskId: Long, paused: Boolean) -> Unit = { _, _ -> },
+    /** 1.1.7: true = اجعله يوميًا، false = أوقف التكرار. */
+    onToggleTaskRecurrence: (taskId: Long, makeDaily: Boolean) -> Unit = { _, _ -> },
     onTakeOverPlayClick: () -> Unit,
     onExplainFeatureClick: () -> Unit,
     // 1.0.61: تثبيت أمر علي كمفضلة من رسالته نفسها.
@@ -649,7 +654,8 @@ fun ChatMessageBubble(
                                 dueAtMillis = live.dueAtMillis,
                                 isCompleted = live.isCompleted,
                                 isPaused = live.isPaused,
-                                isMissed = live.isMissed
+                                isMissed = live.isMissed,
+                                recurrencePattern = live.recurrencePattern
                             )
                         } else {
                             // إذا أُلغي من القائمة الحية نُبقيه غير معروض أو نعرضه فقط إذا لا توجد مهام حية مختلفة
@@ -663,7 +669,14 @@ fun ChatMessageBubble(
                                     task = task,
                                     onToggleComplete = { onToggleTaskCompleted(task.id, !task.isCompleted) },
                                     onCancel = { onCancelTask(task.id) },
-                                    onTogglePaused = { onToggleTaskPaused(task.id, !task.isPaused) }
+                                    onTogglePaused = { onToggleTaskPaused(task.id, !task.isPaused) },
+                                    onToggleRecurrence = {
+                                        onToggleTaskRecurrence(
+                                            task.id,
+                                            !com.example.executor.ScheduledTaskPolicy
+                                                .isRecurring(task.recurrencePattern)
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -810,8 +823,13 @@ internal fun ChatTaskCardRow(
     task: ChatTaskCardItem,
     onToggleComplete: () -> Unit,
     onCancel: () -> Unit,
-    onTogglePaused: () -> Unit = {}
+    onTogglePaused: () -> Unit = {},
+    onToggleRecurrence: () -> Unit = {}
 ) {
+    val isRecurring = com.example.executor.ScheduledTaskPolicy
+        .isRecurring(task.recurrencePattern)
+    val recurrenceText = com.example.executor.ScheduledTaskPolicy
+        .recurrenceLabelAr(task.recurrencePattern)
     // 1.1.5: تشغيل تالٍ واضح (يوم + ساعة + بقي كم) وحالة صريحة
     // بدل ساعة مجردة لا تقول اليوم أم غدًا ولا فائت أم موقوف.
     val dueText = remember(task.dueAtMillis, task.isCompleted, task.isPaused, task.isMissed) {
@@ -834,10 +852,15 @@ internal fun ChatTaskCardRow(
             if (task.isCompleted) StatusSuccess.copy(alpha = 0.5f) else AppleSeparator
         )
     ) {
-        Row(
+        // 1.1.7: سطر الوصف بعرض البطاقة تحت العنوان — أربعة
+        // أزرار تحكم كانت تخنق عمود النص فيلتف كل كلمتين.
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -852,45 +875,38 @@ internal fun ChatTaskCardRow(
                 )
             }
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = task.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (task.isCompleted) AppleTextSecondary else AppleTextPrimary,
-                    textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = when (task.taskType) {
-                            AgentTaskType.ALARM -> Icons.Rounded.Alarm
-                            AgentTaskType.REMINDER -> Icons.Rounded.NotificationsActive
-                            AgentTaskType.TASK -> Icons.Rounded.TaskAlt
-                        },
-                        contentDescription = null,
-                        tint = AppleTealSoft,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Text(
-                        text = buildString {
-                            append(task.taskType.titleAr)
-                            if (!dueText.isNullOrBlank()) {
-                                append(" • $dueText")
-                            }
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AppleTealSoft,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                }
-            }
+            Text(
+                text = task.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (task.isCompleted) AppleTextSecondary else AppleTextPrimary,
+                textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
 
             if (task.dueAtMillis != null && !task.isCompleted) {
+                // 1.1.7: تغيير التكرار من البطاقة بلا منتقي معقد —
+                // متكرر: إيقاف التكرار (يبقى الوقوع التالي مرة
+                // واحدة)؛ مرة واحدة: اجعله يوميًا. أيام أسبوعية
+                // محددة تبقى بأمر للنموذج.
+                IconButton(
+                    onClick = onToggleRecurrence,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("chat_task_recurrence_${task.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Repeat,
+                        contentDescription = if (isRecurring) {
+                            "إيقاف تكرار ${task.title}"
+                        } else {
+                            "جعل ${task.title} يتكرر يوميًا"
+                        },
+                        tint = if (isRecurring) AppleTeal else AppleTextSecondary
+                    )
+                }
                 IconButton(
                     onClick = onTogglePaused,
                     modifier = Modifier
@@ -929,6 +945,36 @@ internal fun ChatTaskCardRow(
                 Spacer(Modifier.width(2.dp))
                 Text("إلغاء", style = MaterialTheme.typography.labelSmall)
             }
+        }
+        Row(
+            modifier = Modifier.padding(start = 54.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = when (task.taskType) {
+                    AgentTaskType.ALARM -> Icons.Rounded.Alarm
+                    AgentTaskType.REMINDER -> Icons.Rounded.NotificationsActive
+                    AgentTaskType.TASK -> Icons.Rounded.TaskAlt
+                },
+                contentDescription = null,
+                tint = AppleTealSoft,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = buildString {
+                    append(task.taskType.titleAr)
+                    if (recurrenceText.isNotBlank()) {
+                        append(" • $recurrenceText")
+                    }
+                    if (!dueText.isNullOrBlank()) {
+                        append(" • $dueText")
+                    }
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = AppleTealSoft
+            )
+        }
         }
     }
 }
@@ -971,7 +1017,9 @@ private fun parseTaskCards(payloadJson: String): List<ChatTaskCardItem> {
                             dueAtMillis = due,
                             isCompleted = completed,
                             isPaused = obj.optBoolean("isPaused", false),
-                            isMissed = obj.optBoolean("isMissed", false)
+                            isMissed = obj.optBoolean("isMissed", false),
+                            recurrencePattern = obj.optString("recurrencePattern")
+                                .takeIf { it.isNotBlank() }
                         )
                     )
                 }

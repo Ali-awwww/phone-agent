@@ -192,4 +192,28 @@ class ChatIntentRouterTest {
             assertTrue(route(it) is ChatRouteIntent.StartGameplay)
         }
     }
+
+    // ---- 1.1.7: التذكير المتكرر للنموذج صاحب القرار ----
+
+    @Test
+    fun `recurring reminder routes to model plan not one-off`() {
+        assertTrue(route("ذكّرني كل يوم الساعة 8 بالدواء")
+            is ChatRouteIntent.ExecuteCommandPlan)
+        assertTrue(route("ذكرني كل اثنين وأربعاء الساعة 8 بالرياضة")
+            is ChatRouteIntent.ExecuteCommandPlan)
+        assertTrue(route("تذكير يوميا الساعة 9 بالماء")
+            is ChatRouteIntent.ExecuteCommandPlan)
+        assertTrue(route("remind me every monday at 8 to exercise")
+            is ChatRouteIntent.ExecuteCommandPlan)
+    }
+
+    @Test
+    fun `one-off reminder and cancel recurring stay deterministic`() {
+        assertTrue(route("ذكّرني غدا الساعة 8 بالدواء")
+            is ChatRouteIntent.CreateTaskOrReminder)
+        assertTrue(route("الغي التذكير اليومي")
+            is ChatRouteIntent.CancelTaskOrReminder)
+        assertTrue(route("ما هو التذكير اليومي؟")
+            is ChatRouteIntent.ConversationalChat)
+    }
 }

@@ -437,6 +437,24 @@ object ChatIntentRouter {
             return ChatRouteIntent.ListTasksAndReminders
         }
         detectCancelTaskRequest(norm)?.let { return it }
+        // 1.1.7: سؤال معلوماتي عن التذكير («ما هو التذكير
+        // اليومي؟») محادثة لا إنشاء — كلمة «تذكير» وحدها كانت
+        // تلتقطه كأمر إنشاء.
+        if (Regex("^(?:ما\\s*(?:هو|هي|معني)|اشرح|كيف يعمل|what\\s+is)(?:\\s|$)")
+                .containsMatchIn(norm) &&
+            (norm.contains("تذكير") || norm.contains("منبه") ||
+                norm.contains("reminder"))
+        ) {
+            return ChatRouteIntent.ConversationalChat(raw)
+        }
+        // 1.1.7: أمر تذكير متكرر («ذكّرني كل يوم 8 بالدواء»،
+        // «كل اثنين وأربعاء…») يذهب للنموذج صاحب القرار ليقرر
+        // التكرار وأيامه — الموجّه الحتمي لا يخترع تكرارًا ولا
+        // ينزّله صامتًا لتذكير مرة واحدة. الإلغاء والعرض أعلاه
+        // يبقيان كما هما، والسؤال المعلوماتي يبقى محادثة.
+        if (isRecurringReminderCommand(norm)) {
+            return ChatRouteIntent.ExecuteCommandPlan(raw)
+        }
         detectTaskIntentOrPrompt(raw, norm)?.let { return it }
 
         // 4.5 أوامر محلية فورية بلا نموذج أو شبكة (الواي فاي، الاتصال، فتح تطبيق، وضع الرنين،
@@ -880,6 +898,38 @@ object ChatIntentRouter {
         val targetWords = listOf("تذكير", "تذكيرات", "مهام", "مهمات", "منبه", "منبهات", "reminder", "task", "alarm")
         val matchesShorthand = norm in listOf("تذكيراتي", "مهامي", "التذكيرات", "المهام", "المنبهات", "منبهاتي")
         return matchesShorthand || (listWords.any { norm.contains(it) } && targetWords.any { norm.contains(it) })
+    }
+
+    /**
+     * 1.1.7: أمر تذكير/منبه/مهمة فيه عبارة تكرار صريحة على النص
+     * المطبَّع (ألف موحّدة، تشكيل محذوف). التوجيه للنموذج فقط —
+     * لا حساب تكرار هنا، النموذج يقرر النمط والأيام.
+     */
+    private fun isRecurringReminderCommand(norm: String): Boolean {
+        if (Regex("^(?:ما\\s*(?:هو|هي|معني)|اشرح|كيف|what\\s+is)(?:\\s|$)")
+                .containsMatchIn(norm)
+        ) {
+            return false
+        }
+        val reminderWords = listOf(
+            "ذكرني", "اذكرني", "فكرني", "نبهني", "تذكير", "منبه", "مهمة",
+            "remind", "alarm"
+        )
+        if (reminderWords.none { norm.contains(it) }) return false
+        val recurrencePhrases = listOf(
+            "كل يوم", "كل صباح", "كل مساء", "كل ليلة", "كل اسبوع",
+            "يوميا", "اسبوعيا", "يتكرر", "تكرار", "متكرر",
+            "كل احد", "كل الاحد", "كل اثنين", "كل الاثنين",
+            "كل ثلاثاء", "كل الثلاثاء", "كل اربعاء", "كل الاربعاء",
+            "كل خميس", "كل الخميس", "كل جمعة", "كل الجمعة",
+            "كل سبت", "كل السبت",
+            "daily", "every day", "every morning", "every evening",
+            "weekly", "every week", "recurring", "repeats",
+            "every sunday", "every monday", "every tuesday",
+            "every wednesday", "every thursday", "every friday",
+            "every saturday"
+        )
+        return recurrencePhrases.any { norm.contains(it) }
     }
 
     private fun detectCancelTaskRequest(norm: String): ChatRouteIntent.CancelTaskOrReminder? {

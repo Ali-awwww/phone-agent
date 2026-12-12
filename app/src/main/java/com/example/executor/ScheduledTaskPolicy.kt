@@ -10,8 +10,10 @@ import java.util.Locale
  * حالة صريحة، تشغيل تالٍ واضح (اليوم/غدًا/تاريخ + ساعة + بقي كم)،
  * وقرار الاستئناف بعد إيقاف مؤقت. بلا أندرويد — قابل للاختبار.
  *
- * حدود مصرّحة: التكرار (recurrencePattern) عمود قديم لا يُضبط من أي
- * مسار إنشاء اليوم، فلا يُعرض «يتكرر» كذبًا؛ كل مهمة تشغيل واحد.
+ * 1.1.7: التكرار صار فعليًا — `recurrencePattern` بصيغة
+ * «DAILY» أو «WEEKLY:2,4» (أرقام Calendar.DAY_OF_WEEK:
+ * 1=الأحد … 7=السبت). حساب التشغيل التالي هنا نقي، والتقدّم
+ * بعد إطلاق/فوات عند المستقبِل وفحص الفائت والإقلاع.
  * الشبكة/الحصة لا تمس التذكير المحلي (منبه نظام) — التأجيل المعلَن
  * يخص فوات الوقت (هاتف مغلق/إذن إشعارات) لا الشبكة.
  */
@@ -96,5 +98,128 @@ object ScheduledTaskPolicy {
         dueAtMillis == null -> ResumeDecision.NO_TIME
         dueAtMillis < nowMillis -> ResumeDecision.DEFERRED_MISSED
         else -> ResumeDecision.RESCHEDULE
+    }
+
+    // ---- 1.1.7: التكرار اليومي/الأسبوعي ----
+
+    sealed interface Recurrence {
+        data object Daily : Recurrence
+        /** أيام Calendar.DAY_OF_WEEK (1=الأحد … 7=السبت)، غير فارغة. */
+        data class Weekly(val days: Set<Int>) : Recurrence
+    }
+
+    private val DAY_NAMES_AR = listOf(
+        "", "الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"
+    )
+
+    private val DAY_TOKENS = mapOf(
+        "1" to 1, "sun" to 1, "sunday" to 1,
+        "2" to 2, "mon" to 2, "monday" to 2,
+        "3" to 3, "tue" to 3, "tuesday" to 3,
+        "4" to 4, "wed" to 4, "wednesday" to 4,
+        "5" to 5, "thu" to 5, "thursday" to 5,
+        "6" to 6, "fri" to 6, "friday" to 6,
+        "7" to 7, "sat" to 7, "saturday" to 7
+    )
+
+    /**
+     * تحليل صيغة التكرار المخزنة/الواردة من النموذج. فارغ = مرة
+     * واحدة (null بلا خطأ)؛ صيغة غير مفهومة = null أيضًا وعلى
+     * المستدعي أن يميّز: نص غير فارغ رجع null فهو خطأ صريح لا
+     * يُنزَّل صامتًا لمرة واحدة. أسبوعي بكل الأيام = يومي.
+     */
+    fun parseRecurrence(pattern: String?): Recurrence? {
+        val raw = pattern?.trim()?.lowercase().orEmpty()
+        if (raw.isEmpty()) return null
+        if (raw == "daily" || raw == "day") return Recurrence.Daily
+        if (raw == "weekly") return null // أسبوعي بلا أيام لا معنى له
+        if (!raw.startsWith("weekly:")) return null
+        val days = raw.removePrefix("weekly:")
+            .split(',', ' ', ';')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { DAY_TOKENS[it] ?: return null }
+            .toSet()
+        if (days.isEmpty()) return null
+        return if (days.size == 7) Recurrence.Daily else Recurrence.Weekly(days)
+    }
+
+    /** الصيغة القانونية للحفظ، أو null إن لم تكن صالحة/فارغة. */
+    fun canonicalRecurrence(pattern: String?): String? =
+        when (val parsed = parseRecurrence(pattern)) {
+            null -> null
+            Recurrence.Daily -> "DAILY"
+            is Recurrence.Weekly ->
+                "WEEKLY:" + parsed.days.sorted().joinToString(",")
+        }
+
+    fun isRecurring(pattern: String?): Boolean = parseRecurrence(pattern) != null
+
+    /** «يتكرر يوميًا» / «يتكرر أسبوعيًا: الاثنين، الأربعاء» / فارغ. */
+    fun recurrenceLabelAr(pattern: String?): String =
+        when (val parsed = parseRecurrence(pattern)) {
+            null -> ""
+            Recurrence.Daily -> "يتكرر يوميًا"
+            is Recurrence.Weekly -> "يتكرر أسبوعيًا: " +
+                parsed.days.sorted().joinToString("، ") { DAY_NAMES_AR[it] }
+        }
+
+    /**
+     * أول وقوع عند ساعة/دقيقة بعد [afterMillis] (شاملًا إن
+     * [inclusive]) — اليوم إن لم يفت وقته وكان يومًا مختارًا،
+     * وإلا أقرب يوم مختار تالٍ. null لصيغة غير صالحة/وقت ناقص.
+     */
+    fun nextOccurrenceMillis(
+        pattern: String?,
+        hour: Int?,
+        minute: Int?,
+        afterMillis: Long,
+        inclusive: Boolean = true
+    ): Long? {
+        val recurrence = parseRecurrence(pattern) ?: return null
+        if (hour == null || minute == null) return null
+        if (hour !in 0..23 || minute !in 0..59) return null
+        val threshold = if (inclusive) afterMillis else afterMillis + 1
+        for (offset in 0..7) {
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = afterMillis
+                add(Calendar.DAY_OF_YEAR, offset)
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, minute)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val dayMatches = when (recurrence) {
+                Recurrence.Daily -> true
+                is Recurrence.Weekly ->
+                    cal.get(Calendar.DAY_OF_WEEK) in recurrence.days
+            }
+            if (dayMatches && cal.timeInMillis >= threshold) {
+                return cal.timeInMillis
+            }
+        }
+        return null
+    }
+
+    /**
+     * الوقوع التالي بعد إطلاق/فوات/إكمال الوقوع الحالي: لا يعود
+     * للوقوع نفسه أبدًا، ويتخطى الوقوعات الفائتة الوسيطة (تُعلَن
+     * مرة واحدة عند الفوات لا تنطلق متراكمة). الساعة/الدقيقة من
+     * المهمة إن وُجدتا وإلا من وقت الاستحقاق نفسه.
+     */
+    fun advanceDueMillis(
+        pattern: String?,
+        hour: Int?,
+        minute: Int?,
+        currentDueMillis: Long,
+        nowMillis: Long
+    ): Long? {
+        val dueCal = Calendar.getInstance().apply { timeInMillis = currentDueMillis }
+        val effectiveHour = hour ?: dueCal.get(Calendar.HOUR_OF_DAY)
+        val effectiveMinute = minute ?: dueCal.get(Calendar.MINUTE)
+        val after = maxOf(nowMillis, currentDueMillis + 1)
+        return nextOccurrenceMillis(
+            pattern, effectiveHour, effectiveMinute, after, inclusive = true
+        )
     }
 }

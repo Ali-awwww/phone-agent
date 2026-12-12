@@ -1421,7 +1421,17 @@ class PhoneAgentScreenshotsTest {
                     task = com.example.ui.components.ChatTaskCardItem(
                         1, "دواء الصباح",
                         com.example.data.local.AgentTaskType.REMINDER,
-                        now + 3_600_000L, false
+                        now + 3_600_000L, false,
+                        recurrencePattern = "DAILY"
+                    ),
+                    onToggleComplete = {}, onCancel = {}
+                )
+                com.example.ui.components.ChatTaskCardRow(
+                    task = com.example.ui.components.ChatTaskCardItem(
+                        4, "رياضة الاثنين والأربعاء",
+                        com.example.data.local.AgentTaskType.REMINDER,
+                        now + 86_400_000L, false,
+                        recurrencePattern = "WEEKLY:2,4"
                     ),
                     onToggleComplete = {}, onCancel = {}
                 )

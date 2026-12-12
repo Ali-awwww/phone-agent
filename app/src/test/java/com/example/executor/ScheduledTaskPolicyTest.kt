@@ -6,6 +6,7 @@ import com.example.night.BootReminderTask
 import com.example.night.BootRescheduleDecider
 import com.example.night.BootSkipReason
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -105,5 +106,177 @@ class ScheduledTaskPolicyTest {
         assertEquals("ماء", entries[0].title)
         assertEquals("دواء", entries[2].title)
         assertTrue(entries[1].lineAr().contains("تأجل"))
+    }
+
+    // ---- 1.1.7: التكرار اليومي/الأسبوعي ----
+
+    @Test
+    fun recurrenceParseCanonicalAndLabels() {
+        assertEquals("DAILY", ScheduledTaskPolicy.canonicalRecurrence("daily"))
+        assertEquals(
+            "WEEKLY:2,4",
+            ScheduledTaskPolicy.canonicalRecurrence("weekly:wed, mon")
+        )
+        assertEquals(
+            "DAILY",
+            ScheduledTaskPolicy.canonicalRecurrence("WEEKLY:1,2,3,4,5,6,7")
+        )
+        assertNull(ScheduledTaskPolicy.canonicalRecurrence(""))
+        assertNull(ScheduledTaskPolicy.canonicalRecurrence("weekly"))
+        assertNull(ScheduledTaskPolicy.canonicalRecurrence("WEEKLY:9"))
+        assertNull(ScheduledTaskPolicy.canonicalRecurrence("monthly"))
+        assertEquals(
+            "يتكرر يوميًا", ScheduledTaskPolicy.recurrenceLabelAr("DAILY")
+        )
+        assertEquals(
+            "يتكرر أسبوعيًا: الاثنين، الأربعاء",
+            ScheduledTaskPolicy.recurrenceLabelAr("WEEKLY:4,2")
+        )
+        assertEquals("", ScheduledTaskPolicy.recurrenceLabelAr(null))
+    }
+
+    @Test
+    fun dailyNextOccurrenceTodayTomorrowAndBoundary() {
+        val morning = at(0, 7, 0)
+        assertEquals(
+            at(0, 8, 0),
+            ScheduledTaskPolicy.nextOccurrenceMillis("DAILY", 8, 0, morning)
+        )
+        assertEquals(
+            at(1, 8, 0),
+            ScheduledTaskPolicy.nextOccurrenceMillis("DAILY", 8, 0, at(0, 9, 0))
+        )
+        // عند الوقت تمامًا: شامل يعيد اليوم، حصري يعيد الغد.
+        assertEquals(
+            at(0, 8, 0),
+            ScheduledTaskPolicy.nextOccurrenceMillis("DAILY", 8, 0, at(0, 8, 0))
+        )
+        assertEquals(
+            at(1, 8, 0),
+            ScheduledTaskPolicy.nextOccurrenceMillis(
+                "DAILY", 8, 0, at(0, 8, 0), inclusive = false
+            )
+        )
+        assertNull(
+            ScheduledTaskPolicy.nextOccurrenceMillis("DAILY", null, 0, morning)
+        )
+        assertNull(
+            ScheduledTaskPolicy.nextOccurrenceMillis("DAILY", 25, 0, morning)
+        )
+    }
+
+    @Test
+    fun weeklyNextOccurrencePicksSelectedWeekday() {
+        // يوم أسبوع معروف: ابنِ اثنين (2) وأربعاء (4) من تقويم اليوم.
+        val base = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 7); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }
+        fun nextWeekday(day: Int): Long {
+            val cal = base.clone() as Calendar
+            while (cal.get(Calendar.DAY_OF_WEEK) != day) {
+                cal.add(Calendar.DAY_OF_YEAR, 1)
+            }
+            cal.set(Calendar.HOUR_OF_DAY, 8)
+            return cal.timeInMillis
+        }
+        val monday = nextWeekday(Calendar.MONDAY)
+        val wednesday = nextWeekday(Calendar.WEDNESDAY)
+        val expected = minOf(monday, wednesday)
+        assertEquals(
+            expected,
+            ScheduledTaskPolicy.nextOccurrenceMillis(
+                "WEEKLY:2,4", 8, 0, base.timeInMillis
+            )
+        )
+        // بعد وقوع اليوم المختار ينتقل للمختار التالي لا للغد العشوائي.
+        val afterExpected = expected + 60_000L
+        val following = ScheduledTaskPolicy.nextOccurrenceMillis(
+            "WEEKLY:2,4", 8, 0, afterExpected
+        )!!
+        val followingDay = Calendar.getInstance()
+            .apply { timeInMillis = following }.get(Calendar.DAY_OF_WEEK)
+        assertTrue(followingDay == Calendar.MONDAY ||
+            followingDay == Calendar.WEDNESDAY)
+        assertTrue(following > afterExpected)
+    }
+
+    @Test
+    fun advanceAfterFireMissAndEarlyComplete() {
+        // إطلاق في وقته اليوم 8 → الغد 8.
+        assertEquals(
+            at(1, 8, 0),
+            ScheduledTaskPolicy.advanceDueMillis(
+                "DAILY", 8, 0, at(0, 8, 0), at(0, 8, 0)
+            )
+        )
+        // فوات ثلاثة أيام (هاتف مغلق) → أول وقوع مستقبلي،
+        // لا إطلاق متراكم للوقوعات الوسيطة.
+        assertEquals(
+            at(1, 8, 0),
+            ScheduledTaskPolicy.advanceDueMillis(
+                "DAILY", 8, 0, at(-3, 8, 0), at(0, 9, 0)
+            )
+        )
+        // إكمال مبكر لوقوع الغد → ما بعد الغد لا اليوم.
+        assertEquals(
+            at(2, 8, 0),
+            ScheduledTaskPolicy.advanceDueMillis(
+                "DAILY", 8, 0, at(1, 8, 0), at(0, 7, 0)
+            )
+        )
+        // بلا ساعة محفوظة تُشتق من الاستحقاق نفسه.
+        assertEquals(
+            at(1, 8, 30),
+            ScheduledTaskPolicy.advanceDueMillis(
+                "DAILY", null, null, at(0, 8, 30), at(0, 8, 30)
+            )
+        )
+        assertNull(
+            ScheduledTaskPolicy.advanceDueMillis(
+                null, 8, 0, at(0, 8, 0), at(0, 8, 0)
+            )
+        )
+    }
+
+    @Test
+    fun bootRecurringMissedAdvancesAndUnmarkedFiresOnce() {
+        val now = at(0, 9, 0)
+        fun task(missed: Boolean, paused: Boolean = false) = BootReminderTask(
+            id = 9, title = "دواء", dueAtMillis = at(-2, 8, 0),
+            hour = 8, minute = 0, alarmRequestCode = null,
+            isCompleted = false, isCancelled = false,
+            isMissed = missed, isPaused = paused,
+            recurrencePattern = "DAILY"
+        )
+        // فائت غير معلَّم: يُعلَن قريبًا مرة (والمستقبِل يقدّمه).
+        assertTrue(
+            BootRescheduleDecider.decideOne(task(missed = false), now)
+                is BootDecision.FireMissedSoon
+        )
+        // فائت معلَّم أصلًا: يتقدّم للوقوع التالي ويُجدول، لا يُتخطى.
+        val advanced = BootRescheduleDecider.decideOne(task(missed = true), now)
+        assertTrue(advanced is BootDecision.Reschedule)
+        assertEquals(
+            at(1, 8, 0),
+            (advanced as BootDecision.Reschedule).triggerAtMillis
+        )
+        // موقوف متكرر: يُتخطى حتى الاستئناف.
+        val paused = BootRescheduleDecider.decideOne(
+            task(missed = true, paused = true), now
+        )
+        assertTrue(paused is BootDecision.Skip)
+        assertEquals(
+            BootSkipReason.PAUSED, (paused as BootDecision.Skip).reason
+        )
+        // متكرر بلا استحقاق محفوظ: وقوعه التالي من ساعته.
+        val noDue = BootRescheduleDecider.decideOne(
+            task(missed = false).copy(dueAtMillis = null), at(0, 7, 0)
+        )
+        assertTrue(noDue is BootDecision.Reschedule)
+        assertEquals(
+            at(0, 8, 0),
+            (noDue as BootDecision.Reschedule).triggerAtMillis
+        )
     }
 }

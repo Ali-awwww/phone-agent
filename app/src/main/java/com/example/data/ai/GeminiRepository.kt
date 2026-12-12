@@ -192,9 +192,16 @@ private class FirebaseGeminiModelClient : GeminiModelClient {
                 "requiresApproval" to Schema.boolean("true لأي إجراء حساس مثل الإرسال أو الحذف أو الدفع أو تغيير إعداد مهم"),
                 "safetyReasonAr" to Schema.string("سبب طلب الموافقة بالعربية إذا كان requiresApproval=true"),
                 "hour" to Schema.integer("الساعة بنظام 24 إن كان أمراً لمنبه أو تذكير، وإلا -1"),
-                "minute" to Schema.integer("الدقيقة إن كان أمراً لمنبه أو تذكير، وإلا -1")
+                "minute" to Schema.integer("الدقيقة إن كان أمراً لمنبه أو تذكير، وإلا -1"),
+                "recurrencePattern" to Schema.string(
+                    "تكرار التذكير إن طلبه المستخدم: DAILY لليومي أو WEEKLY:2,4 لأيام محددة " +
+                        "(1=الأحد إلى 7=السبت)، وإلا فارغ لمرة واحدة"
+                )
             ),
-            optionalProperties = listOf("hour", "minute", "safetyReasonAr", "targetAppName", "targetQueryOrText")
+            optionalProperties = listOf(
+                "hour", "minute", "recurrencePattern",
+                "safetyReasonAr", "targetAppName", "targetQueryOrText"
+            )
         ),
         description = "قائمة الخطوات المتسلسلة لتنفيذ الطلب"
     )
@@ -264,6 +271,7 @@ private class FirebaseGeminiModelClient : GeminiModelClient {
         - لا تخترع أبداً أي أسماء تطبيقات غير موجودة في قائمة التطبيقات المثبتة، ولا تخترع أسماء أزرار أو عناصر غير مقروءة من الشاشة الفعلية، ولا تخترع أرقام هواتف.
         - تحقق من الشاشة الفعلية عبر ScreenVerifier قبل كل خطوة تنفيذية وبعدها؛ وعند غياب العنصر المطلوب على الشاشة قُل بوضوح: «لم أجد هذا العنصر على الشاشة» وتوقف دون اختراع بدائل.
         - اعتمد واجهات أندرويد الرسمية أولاً ثم خدمة إمكانية الوصول عند الحاجة، واجعل requiresApproval = true لأي إجراء حساس مثل الإرسال أو الحذف أو تعديل إعداد مهم.
+        - التذكير المتكرر (كل يوم/كل اثنين وأربعاء…): خطوة SET_REMINDER واحدة بساعة/دقيقة وrecurrencePattern بصيغة DAILY أو WEEKLY:2,4 (1=الأحد إلى 7=السبت)؛ بلا تكرار مطلوب اتركه فارغًا لمرة واحدة.
     """.trimIndent()
 
     private val generalAssistantSystemInstruction: String = """
@@ -2588,7 +2596,11 @@ class GeminiRepository internal constructor(
                             if (enforcedApproval) "يتطلب هذا الإجراء موافقتك الصريحة قبل التنفيذ حمايةً لخصوصيتك." else ""
                         ),
                         hour = rawHour.takeIf { it in 0..23 },
-                        minute = rawMinute.takeIf { it in 0..59 }
+                        minute = rawMinute.takeIf { it in 0..59 },
+                        // 1.1.7: تكرار التذكير كما قرره النموذج؛
+                        // المنفّذ يتحقق ويرفض الصيغة المشوهة صراحة.
+                        recurrencePattern = obj.optString("recurrencePattern", "")
+                            .trim().take(32)
                     )
                 )
             }

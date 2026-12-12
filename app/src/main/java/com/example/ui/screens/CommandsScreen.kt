@@ -1295,6 +1295,7 @@ fun CommandsScreen(
                         onToggleTaskCompleted = remember(viewModel) { { id: Long, done: Boolean -> viewModel.toggleTaskCompleted(id, done) } },
                         onCancelTask = remember(viewModel) { { id: Long -> viewModel.cancelTaskById(id) } },
                         onToggleTaskPaused = remember(viewModel) { { id: Long, paused: Boolean -> viewModel.toggleTaskPaused(id, paused) } },
+                        onToggleTaskRecurrence = remember(viewModel) { { id: Long, daily: Boolean -> viewModel.setTaskRecurrenceDaily(id, daily) } },
                         onTakeOverPlayClick = remember(viewModel) { { viewModel.playLastGameOrAsk() } },
                         onExplainFeatureClick = remember(viewModel) { { viewModel.openPlayFeatureDialog() } },
                         isFavoriteCommand = com.example.ui.FavoriteCommands

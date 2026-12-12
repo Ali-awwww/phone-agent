@@ -568,12 +568,42 @@ class CommandExecutor(
         ReminderReceiver.ensureReminderChannel(context)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
+        // 1.1.7: تكرار قرره النموذج — صيغة مشوهة تُرفض صراحة
+        // ولا تُنزَّل صامتًا لتذكير مرة واحدة، ومتكرر بلا ساعة
+        // لا معنى له فيُطلب الوقت بدل اختراعه.
+        val recurrenceRaw = step.recurrencePattern.trim()
+        val recurrence = ScheduledTaskPolicy.canonicalRecurrence(recurrenceRaw)
+        if (recurrenceRaw.isNotEmpty() && recurrence == null) {
+            return Triple(
+                false,
+                "صيغة تكرار التذكير غير مفهومة («$recurrenceRaw») — " +
+                    "لم يُجدول شيء. قل مثلًا: «ذكّرني كل يوم الساعة 8» " +
+                    "أو «كل اثنين وأربعاء الساعة 8».",
+                null
+            )
+        }
+        if (recurrence != null && (step.hour == null || step.minute == null)) {
+            return Triple(
+                false,
+                "التذكير المتكرر يحتاج ساعة محددة — لم يُجدول شيء. " +
+                    "قل مثلًا: «ذكّرني كل يوم الساعة 8 بالدواء».",
+                null
+            )
+        }
+
+        val nowMillis = System.currentTimeMillis()
         val targetCal = Calendar.getInstance()
-        if (step.hour != null && step.minute != null) {
+        if (recurrence != null) {
+            val first = ScheduledTaskPolicy.nextOccurrenceMillis(
+                recurrence, step.hour, step.minute, nowMillis,
+                inclusive = false
+            ) ?: return Triple(false, "تعذر حساب أول وقوع للتذكير المتكرر.", null)
+            targetCal.timeInMillis = first
+        } else if (step.hour != null && step.minute != null) {
             targetCal.set(Calendar.HOUR_OF_DAY, step.hour)
             targetCal.set(Calendar.MINUTE, step.minute)
             targetCal.set(Calendar.SECOND, 0)
-            if (targetCal.timeInMillis <= System.currentTimeMillis()) {
+            if (targetCal.timeInMillis <= nowMillis) {
                 targetCal.add(Calendar.DAY_OF_YEAR, 1)
             }
         } else {
@@ -601,7 +631,8 @@ class CommandExecutor(
                         dueAtMillis = targetCal.timeInMillis,
                         hour = step.hour,
                         minute = step.minute,
-                        alarmRequestCode = null
+                        alarmRequestCode = null,
+                        recurrencePattern = recurrence
                     )
                 )
             }.getOrDefault(-1L)
@@ -627,6 +658,7 @@ class CommandExecutor(
             putExtra(ReminderReceiver.EXTRA_TITLE, "تذكير: ${step.titleAr}")
             putExtra(ReminderReceiver.EXTRA_MESSAGE, message)
             putExtra(ReminderReceiver.EXTRA_NOTIFICATION_ID, reminderId)
+            if (taskRowId > 0) putExtra(ReminderReceiver.EXTRA_TASK_ID, taskRowId)
         }
         val pendingIntent = PendingIntent.getBroadcast(
             context,
@@ -676,10 +708,19 @@ class CommandExecutor(
             // v1.0.25 (75a): same honesty rule as CommandsViewModel — the
             // inexact fallback (setAndAllowWhileIdle) must not be reported
             // as an exact scheduling.
-            val scheduledAr = if (canExact) {
-                "تم جدولة تذكير «$message» للساعة $formattedTime."
+            val recurrenceAr = ScheduledTaskPolicy.recurrenceLabelAr(recurrence)
+            val nextAr = if (recurrence != null) {
+                val next = ScheduledTaskPolicy.nextRunLabelAr(
+                    targetCal.timeInMillis, false, false, false, nowMillis
+                )
+                " $recurrenceAr، و$next."
             } else {
-                "تم جدولة تذكير «$message» للساعة $formattedTime — قد يتأخر قليلاً لأن إذن المنبه الدقيق غير ممنوح."
+                ""
+            }
+            val scheduledAr = if (canExact) {
+                "تم جدولة تذكير «$message» للساعة $formattedTime.$nextAr"
+            } else {
+                "تم جدولة تذكير «$message» للساعة $formattedTime — قد يتأخر قليلاً لأن إذن المنبه الدقيق غير ممنوح.$nextAr"
             }
             val honestAr = if (sessionOnly) {
                 "$scheduledAr (مجدول لهذه الجلسة فقط — تعذّر حفظه في قائمتك، وسيفقد عند إعادة تشغيل الهاتف.)"
